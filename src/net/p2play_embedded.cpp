@@ -4,7 +4,10 @@
 #include "p2play_embedded.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstring>
+#include "net_http.h"
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -28,6 +31,43 @@ namespace pplay::P2PlayEmbedded {
         bool g_shuttingDown = false;
         std::string g_dataDir;
         std::string g_ownerPassword;
+        std::atomic<int> g_httpPort{8660};
+        bool g_loopbackOnly = true;
+
+        int fetchPoster(const char *url, const char *resolve, char *body, size_t capacity, size_t *written,
+                        char *contentType, size_t contentTypeCapacity, char *location, size_t locationCapacity,
+                        char *error, size_t errorCapacity, void *) {
+            if (written) *written = 0;
+            auto copy = [](char *out, size_t cap, const std::string &value) {
+                if (!out || cap == 0) return;
+                const size_t n = std::min(cap - 1, value.size());
+                std::memcpy(out, value.data(), n);
+                out[n] = '\0';
+            };
+            pplay::Http::Request request;
+            request.url = url ? url : "";
+            request.context = "http://127.0.0.1:" + std::to_string(g_httpPort.load());
+            request.resolve = resolve ? resolve : "";
+            request.timeout = 20;
+            request.maxSize = capacity;
+            request.useNetworkCredentials = false;
+            request.followRedirects = false;
+            request.useProxy = false;
+            request.headers = {"Accept: */*"};
+            pplay::Http::Response response = pplay::Http::perform(request);
+            if (response.body.size() > capacity) {
+                copy(error, errorCapacity, "poster response exceeds configured limit");
+                return 0;
+            }
+            if (!response.body.empty() && body) {
+                std::memcpy(body, response.body.data(), response.body.size());
+                if (written) *written = response.body.size();
+            }
+            copy(contentType, contentTypeCapacity, "");
+            copy(location, locationCapacity, response.location);
+            copy(error, errorCapacity, response.error);
+            return static_cast<int>(response.status);
+        }
 
         void logLine(const char *line, void *) {
             Utility::log(Utility::LogLevel::Info, std::string("P2Play: ") + (line != nullptr ? line : ""));
@@ -60,18 +100,22 @@ namespace pplay::P2PlayEmbedded {
         void startWorkerLocked() {
             const std::string dataDir = g_dataDir;
             const std::string password = g_ownerPassword;
+            const int httpPort = g_httpPort.load();
+            const bool loopbackOnly = g_loopbackOnly;
             g_workerMode = WorkerMode::Starting;
             g_workerDone = false;
             g_workerSuccess = false;
-            g_worker = std::thread([dataDir, password]() {
+            g_worker = std::thread([dataDir, password, httpPort, loopbackOnly]() {
                 const std::string platform = platformName();
                 p2play_config config{};
                 config.data_dir = dataDir.c_str();
-                config.http_port = 8090;
+                config.http_port = httpPort;
+                config.loopback_only = loopbackOnly ? 1 : 0;
                 config.console = consoleBuild() ? 1 : 0;
                 config.platform = platform.c_str();
                 config.log = logLine;
                 config.owner_password = password.c_str();
+                config.http_get = fetchPoster;
                 const auto startedAt = std::chrono::steady_clock::now();
                 Utility::log(Utility::LogLevel::Info, "P2Play: embedded core start requested");
                 const int result = p2play_start(&config);
@@ -104,18 +148,22 @@ namespace pplay::P2PlayEmbedded {
         }
     }
 
-    bool activate(const std::string &dataDir, const std::string &ownerPassword) {
+    bool activate(const std::string &dataDir, const std::string &ownerPassword, int httpPort, bool loopbackOnly) {
+        if (httpPort < 1 || httpPort > 65535) return false;
         bool stopAccepting = false;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             if (g_shuttingDown) return false;
-            const bool changed = g_dataDir != dataDir || g_ownerPassword != ownerPassword;
+            const bool changed = g_dataDir != dataDir || g_ownerPassword != ownerPassword ||
+                                 g_httpPort.load() != httpPort || g_loopbackOnly != loopbackOnly;
             const bool wasWanted = g_wanted;
             g_wanted = true;
 
             if (changed) {
                 g_dataDir = dataDir;
                 g_ownerPassword = ownerPassword;
+                g_httpPort = httpPort;
+                g_loopbackOnly = loopbackOnly;
                 g_failed = false;
                 if (g_running && !g_draining) {
                     g_draining = true;
@@ -233,7 +281,7 @@ namespace pplay::P2PlayEmbedded {
     bool isReady() {
         std::lock_guard<std::mutex> lock(g_mutex);
         return g_running && g_wanted && !g_draining && g_workerMode == WorkerMode::None &&
-               p2play_http_port() == 8090;
+               p2play_http_port() == g_httpPort.load();
     }
 
     bool waitUntilReady(int timeoutSeconds) {

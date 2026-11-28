@@ -56,7 +56,7 @@ Auto = Auto
 Value = Value
 
 # Networks
-Name = Name
+Network name = Network name
 URL = URL
 User = User
 Password = Password
@@ -72,6 +72,11 @@ No servers found = No servers found
 Search again = Search again
 SMB: access denied = SMB: access denied
 SMB: wrong user name or password = SMB: wrong user name or password
+Owner password = Owner password
+Instance = Instance
+Built-in = Built-in
+External = External
+Share network = Share network
 <empty> = <empty>
 
 # Accent colors
@@ -222,9 +227,7 @@ Dropped frames = Dropped frames
 Render = Render
 Volume = Volume
 Speed = Speed
-TorrServer.Silo = TorrServer.Silo (testing)
-P2Play = P2Play (testing)
-P2Play_embedded = P2Play embedded (testing)
+P2Play = P2Play (alpha)
 
 # Languages
 Belarusian = Belarusian
@@ -533,3 +536,23 @@ Adding torrent = Adding torrent
 Add a P2Play network before opening this link = Add a P2Play network before opening this link
 Local section = Local section
 The Local section in the menu = The Local section in the menu
+
+Embedded HTTP port = Embedded HTTP port
+Local access only = Local access only
+Port must be between 1 and 65535. = Port must be between 1 and 65535.
+
+TorrServer = TorrServer
+Samba = Samba
+FTP = FTP
+HTTP = HTTP
+WebDAV = WebDAV
+DLNA = DLNA
+Embedded P2Play did not become ready; check the owner password. = Embedded P2Play did not become ready; check the owner password.
+Import network = Import network
+Network imported = Network imported
+Set an external server address before sharing this built-in network. = Set an external server address before sharing this built-in network.
+This network link is invalid or unsupported. = This network link is invalid or unsupported.
+Edit title… = Edit title…
+Edit category… = Edit category…
+Remove from my library… = Remove from my library…
+
