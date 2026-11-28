@@ -60,6 +60,10 @@ namespace pplay::P2Play {
         bool viewed = false;
     };
 
+    bool isServiceEntry(const std::string &path);
+    bool keepsDirectoryOrder(const std::string &path);
+    std::string parentDirectory(const std::string &path);
+    std::string removeTorrentAction(const std::string &path);
     bool isSearchPromptPath(const std::string &path);
     bool isSearchResultsPath(const std::string &path);
     bool isContinueWatchingPath(const std::string &path);

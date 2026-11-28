@@ -151,14 +151,14 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
         if (segments.size() < 2 || segments[0] != ".p2play") return parts;
         const std::string libraryPath = appendPath(appendPath(rootPath, ".p2play"), "library");
         if (segments[1] == "library") {
-            parts.push_back({pplay::tr("My torrents"), libraryPath});
+            parts.push_back({pplay::tr("Library"), libraryPath});
             if (segments.size() >= 4 && segments[2].rfind("q-", 0) != 0) {
                 const std::string hash = segments[2];
                 const std::string title = segments[3];
                 const std::string torrentPath = pplay::P2Play::directTorrentPath(rootPath, hash, title);
                 parts.push_back({encoding::fix(title), torrentPath});
                 for (size_t i = 4; i < segments.size(); ++i) {
-                    const std::string target = appendPath(torrentPath, pplay::Http::escape(segments[i]));
+                    const std::string target = appendPath(parts.back().path, pplay::Http::escape(segments[i]));
                     parts.push_back({segments[i] == pplay::TorrServe::ALL_FILES ? pplay::tr(segments[i]) :
                                      encoding::fix(segments[i]), target});
                 }
@@ -166,13 +166,20 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
             return parts;
         }
         if (segments[1] == "file" && segments.size() >= 6) {
-            parts.push_back({pplay::tr("My torrents"), libraryPath});
+            parts.push_back({pplay::tr("Library"), libraryPath});
             const std::string torrentPath = pplay::P2Play::directTorrentPath(rootPath, segments[2], segments[4]);
             parts.push_back({encoding::fix(segments[4]), torrentPath});
             for (size_t i = 5; i < segments.size(); ++i) {
                 const std::string target = appendPath(torrentPath, pplay::Http::escape(segments[i]));
                 parts.push_back({encoding::fix(segments[i]), target});
             }
+            return parts;
+        }
+        if (segments[1] == "search" && segments.size() >= 3) {
+            parts.push_back({pplay::tr("Browse tags"), appendPath(appendPath(rootPath, ".p2play"), "tags")});
+            const std::string label = segments.size() == 4 && segments[2] == "tag"
+                                          ? encoding::fix(segments[3]) : pplay::tr("All records");
+            parts.push_back({label, path});
             return parts;
         }
         if (segments[1] == "results" || segments[1] == "result" || segments[1] == "record") {
@@ -182,13 +189,16 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
                 std::string label = segments[1] == "results" ? segments[2] : segments[2].substr(0, 12);
                 const std::string target = appendPath(appendPath(rootPath, ".p2play"), segments[1]);
                 std::string itemPath = appendPath(target, pplay::Http::escape(segments[2]));
+                if (segments[1] == "results" && segments.size() == 4)
+                    itemPath = appendPath(itemPath, pplay::Http::escape(segments[3]));
                 parts.push_back({encoding::fix(label), itemPath});
             }
             return parts;
         }
         if (segments[1] == "list" || segments[1] == "disabled") {
             const std::string listsPath = appendPath(appendPath(rootPath, ".p2play"), "lists");
-            parts.push_back({pplay::tr("My lists"), listsPath});
+            parts.push_back({pplay::tr("Lists"), appendPath(appendPath(rootPath, ".p2play"), "catalogs")});
+            parts.push_back({pplay::tr("Downloaded lists"), listsPath});
             if (segments.size() >= 3) {
                 const std::string label = pplay::tr("List") + " " + segments[2].substr(0, 12);
                 const std::string target = appendPath(appendPath(rootPath, ".p2play"), segments[1]);
@@ -196,10 +206,16 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
             }
             return parts;
         }
+        if (segments[1] == "lists" || segments[1] == "discover") {
+            parts.push_back({pplay::tr("Lists"), appendPath(appendPath(rootPath, ".p2play"), "catalogs")});
+        }
         std::string section = segments[1] == "search" ? "Search torrents" :
-                              segments[1] == "progress" ? "Continue watching" :
-                              segments[1] == "discover" ? "Discover" :
-                              segments[1] == "lists" ? "My lists" : encoding::fix(segments[1]);
+                              segments[1] == "progress" ? "History" :
+                              segments[1] == "discover" ? "Find lists" :
+                              segments[1] == "lists" ? "Downloaded lists" :
+                              segments[1] == "catalogs" ? "Lists" :
+                              segments[1] == "tags" ? "Browse tags" :
+                              segments[1] == "add" ? "Add torrent" : encoding::fix(segments[1]);
         const std::string sectionPath = appendPath(appendPath(rootPath, ".p2play"), pplay::Http::escape(segments[1]));
         parts.push_back({pplay::tr(section), sectionPath});
         for (size_t i = 2; i < segments.size(); ++i) {

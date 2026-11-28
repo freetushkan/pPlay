@@ -19,6 +19,7 @@
 #include "skin.h"
 #include "external_tracks.h"
 #include "saved.h"
+#include "p2play.h"
 
 using namespace c2d;
 
@@ -26,6 +27,9 @@ std::string FilerItem::iconOf(const MediaFile &file) {
     // opened as directories
     if (pplay::Playlists::isPlaylist(file.path)) {
         return "playlist.png";
+    }
+    if (pplay::P2Play::isServiceEntry(file.path)) {
+        return "network.png";
     }
     if (file.type == Io::Type::Directory) {
         return "file_folder.png";

@@ -409,6 +409,9 @@ void DetailsView::updateHints() {
         if (!empty) {
             add(Input::A, open, Action::Open);
         }
+        if (!pplay::P2Play::removeTorrentAction(file.path).empty()) {
+            add(0, "Remove from my library…", Action::RemoveP2PlayTorrent);
+        }
         // buttons only (no key)
         if (resume) {
             add(0, "Start over", Action::StartOver);

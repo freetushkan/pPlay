@@ -50,7 +50,8 @@ public:
         DeletePlaylist,
         RemoveFromPlaylist,
         ResetFolder,
-        WatchedFolder
+        WatchedFolder,
+        RemoveP2PlayTorrent
     };
 
     DetailsView(Main *main, const c2d::FloatRect &rect);

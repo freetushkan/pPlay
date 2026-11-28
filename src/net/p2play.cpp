@@ -640,7 +640,7 @@ namespace {
     }
 
     std::string dateLabel(int64_t date) {
-        if (date <= 0) return "Unknown date";
+        if (date <= 0) return pplay::tr("Unknown date");
         const std::time_t value = static_cast<std::time_t>(date);
         std::tm tm{};
         if (!gmtime_r(&value, &tm)) return std::to_string(date);
@@ -675,6 +675,52 @@ namespace pplay::P2Play {
         };
         const auto label = labels.find(id);
         return label == labels.end() ? id : pplay::tr(label->second);
+    }
+
+    bool isServiceEntry(const std::string &path) {
+        const auto p = pathParts(path);
+        return p.size() >= 2 && p[0] == ".p2play" &&
+            (p[1] == "action" || (p.size() == 2 && p[1] != "file"));
+    }
+
+    bool keepsDirectoryOrder(const std::string &path) {
+        const auto p = pathParts(path);
+        return p.empty() || (p.size() == 2 && p[0] == ".p2play" &&
+            (p[1] == "add" || p[1] == "catalogs"));
+    }
+
+    std::string parentDirectory(const std::string &path) {
+        const auto root = rootOf(path);
+        auto p = pathParts(path);
+        if (root.empty() || p.empty() || p[0] != ".p2play") return {};
+        if (p.size() == 1) return root;
+        const auto section = p[1];
+        auto target = [&](const std::string &page) { return virtualPath(root, {".p2play", page}); };
+        if (section == "library") {
+            if (p.size() == 2) return root;
+            if (p.size() <= 4 || p[2].rfind("q-", 0) == 0) return target("library");
+            p.pop_back();
+            return virtualPath(root, p);
+        }
+        if (section == "file") return libraryDirectoryForFile(path);
+        if (section == "discover" && p.size() > 2) return target("discover");
+        if (section == "discover" || section == "lists") return target("catalogs");
+        if (section == "disabled" || section == "list") return target("lists");
+        if (section == "search" && p.size() > 2) return target("tags");
+        if (section == "results" && p.size() == 4 && listKey(p[3])) return catalogPath(path, p[3]);
+        if (section == "direct") return target("library");
+        if (section == "action" && p.size() >= 3 && (p[2] == "add-file" || p[2] == "add-link")) return target("add");
+        return root;
+    }
+
+    std::string removeTorrentAction(const std::string &path) {
+        const auto p = pathParts(path);
+        if (p.size() < 3 || p[0] != ".p2play") return {};
+        if ((p[1] != "library" || p.size() > 4) && p[1] != "direct") return {};
+        const auto &hash = p[2];
+        if ((hash.size() != 40 && hash.size() != 64) ||
+            !std::all_of(hash.begin(), hash.end(), [](unsigned char c) { return std::isxdigit(c) != 0; })) return {};
+        return virtualPath(rootOf(path), {".p2play", "action", "remove", hash});
     }
 
     bool isSearchPromptPath(const std::string &path) {
@@ -1049,13 +1095,39 @@ namespace pplay::P2Play {
         };
 
         if (parts.empty()) {
-            files.push_back(directory("My torrents", virtualPath(context, {".p2play", "library"})));
-            files.push_back(directory(pplay::tr("Search torrents"), virtualPath(context, {".p2play", "search"})));
-            files.push_back(directory("Continue watching", virtualPath(context, {".p2play", "progress"})));
-            files.push_back(directory(pplay::tr("Find lists"), virtualPath(context, {".p2play", "discover"})));
-            files.push_back(directory(pplay::tr("My lists"), virtualPath(context, {".p2play", "lists"})));
-            files.push_back(directory(pplay::tr("Browse tags"), virtualPath(context, {".p2play", "tags"})));
+            auto section = [&](const char *id, const char *label) {
+                files.push_back(directory(pplay::tr(label), virtualPath(context, {".p2play", id})));
+            };
+            section("library", "Library");
+            section("progress", "History");
+#if defined(__ANDROID__) || defined(__LINUX__)
+            section("add", "Add torrent");
+#else
+            files.emplace_back(pplay::tr("Add .torrent file…"),
+                virtualPath(context, {".p2play", "action", "add-file"}), c2d::Io::Type::File, 0);
+#endif
+            section("search", "Search torrents");
+            section("tags", "Browse tags");
+            section("catalogs", "Lists");
             return files;
+        }
+        if (parts.size() == 2 && parts[0] == ".p2play") {
+            if (parts[1] == "catalogs") {
+                files.push_back(directory(pplay::tr("Downloaded lists"), virtualPath(context, {".p2play", "lists"})));
+                files.push_back(directory(pplay::tr("Find lists"), virtualPath(context, {".p2play", "discover"})));
+                return files;
+            }
+            if (parts[1] == "add") {
+                files.emplace_back(pplay::tr("Add magnet or link…"),
+                    virtualPath(context, {".p2play", "action", "add-link"}), c2d::Io::Type::File, 0);
+                files.emplace_back(pplay::tr("Add .torrent file…"),
+                    virtualPath(context, {".p2play", "action", "add-file"}), c2d::Io::Type::File, 0);
+                return files;
+            }
+            if (parts[1] == "search") {
+                files.push_back(directory(pplay::tr("Search torrents"), virtualPath(context, {".p2play", "search"})));
+                return files;
+            }
         }
         if (parts[0] != ".p2play") {
             fail("Unknown P2Play virtual path");
@@ -1145,11 +1217,7 @@ namespace pplay::P2Play {
             std::vector<LibraryTorrent> library;
             if (!getLibrary(context, timeout, &library, &failure, query)) { fail(failure); return files; }
             if (parts.size() == 2) {
-                files.emplace_back("Add magnet or link…",
-                    virtualPath(context, {".p2play", "action", "add-link"}), c2d::Io::Type::File, 0);
-                files.emplace_back("Add .torrent file…",
-                    virtualPath(context, {".p2play", "action", "add-file"}), c2d::Io::Type::File, 0);
-                files.emplace_back("Search / filter / sort…",
+                files.emplace_back(pplay::tr("Search / filter / sort…"),
                     virtualPath(context, {".p2play", "action", "filter-library"}), c2d::Io::Type::File, 0);
             }
             for (const auto &torrent : library) {
@@ -1328,12 +1396,17 @@ namespace pplay::P2Play {
                 if (value.is_array()) {
                     for (const auto &tag : value) {
                         if (tag.is_string() && !tag.get<std::string>().empty()) {
-                            tags.insert(tag.get<std::string>());
+                            const auto text = tag.get<std::string>();
+                            auto folded = text;
+                            std::transform(folded.begin(), folded.end(), folded.begin(),
+                                [](unsigned char c) { return std::tolower(c); });
+                            if (folded.rfind("imdb:", 0) != 0 && folded.rfind("kp:", 0) != 0)
+                                tags.insert(text);
                         }
                     }
                 }
             }
-            files.push_back(directory("All records", virtualPath(context, {".p2play", "search", "all"})));
+            files.push_back(directory(pplay::tr("All records"), virtualPath(context, {".p2play", "search", "all"})));
             for (const auto &tag : tags) {
                 files.push_back(directory(tag, virtualPath(context, {".p2play", "search", "tag", tag})));
             }

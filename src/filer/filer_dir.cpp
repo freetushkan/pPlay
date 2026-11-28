@@ -198,6 +198,11 @@ bool Filer::getDir(const std::string &p) {
     folderCovers[path] = cover.empty() || smb ? "" : "dir:" + cover;
     details->setFolderCover(folderCovers[path]);
 
+    const auto network = pplay::Io::get()->getNetworkType(path);
+    const bool p2playOrder = (network == pplay::Io::NetworkType::P2Play ||
+                             network == pplay::Io::NetworkType::P2PlayEmbedded) &&
+                            pplay::P2Play::keepsDirectoryOrder(path);
+
     // all the torrent files: by index, a name met twice with its directory
     if (pplay::TorrServe::isAllFiles(path)) {
         std::map<std::string, int> names;
@@ -210,17 +215,19 @@ bool Filer::getDir(const std::string &p) {
                 file.label = file.name + " (" + (dir.empty() ? "/" : dir) + ")";
             }
         }
-    } else if (!playlist && !pplay::P2Play::isSearchResultsPath(path) &&
+    } else if (!playlist && !p2playOrder && !pplay::P2Play::isSearchResultsPath(path) &&
                !pplay::P2Play::isContinueWatchingPath(path)) {
         std::sort(files.begin(), files.end(), compare);
         // a torrent root: its all files first
         std::stable_partition(files.begin(), files.end(),
                               [](const MediaFile &f) { return pplay::TorrServe::isAllFiles(f.path); });
     }
-    std::stable_partition(files.begin(), files.end(), [](const MediaFile &f) {
-        std::string action;
-        return pplay::P2Play::isSearchPromptPath(f.path) || pplay::P2Play::libraryAction(f.path, &action);
-    });
+    if (!p2playOrder) {
+        std::stable_partition(files.begin(), files.end(), [](const MediaFile &f) {
+            std::string action;
+            return pplay::P2Play::isSearchPromptPath(f.path) || pplay::P2Play::libraryAction(f.path, &action);
+        });
+    }
 
     files.erase(std::remove_if(files.begin(), files.end(),
                                [](const MediaFile &f) { return f.name == ".." || f.name == "."; }),
@@ -325,11 +332,15 @@ void Filer::exit() {
         if (isTopLevel(p)) {
             return;
         }
-        while (!p.empty() && p.back() != '/') {
-            p.erase(p.size() - 1);
-        }
-        if (p.size() > 1 && Utility::endsWith(p, "/")) {
-            p.erase(p.size() - 1);
+        const auto network = pplay::Io::get()->getNetworkType(p);
+        const auto parent = (network == pplay::Io::NetworkType::P2Play ||
+                             network == pplay::Io::NetworkType::P2PlayEmbedded)
+                                ? pplay::P2Play::parentDirectory(p) : std::string();
+        if (!parent.empty()) {
+            p = parent;
+        } else {
+            const auto slash = p.find_last_of('/');
+            p = slash == std::string::npos ? std::string() : p.substr(0, std::max<size_t>(1, slash));
         }
     }
 
