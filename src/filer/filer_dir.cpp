@@ -179,7 +179,9 @@ bool Filer::getDir(const std::string &p) {
             rank = r;
             cover = file.path;
         }
-        bool wanted = file.type != Io::Type::File || playlist || all;
+        std::string action;
+        bool wanted = file.type != Io::Type::File || playlist || all ||
+                      pplay::P2Play::libraryAction(file.path, &action);
         for (auto &e: ext) {
             wanted = wanted || Utility::endsWith(file.name, e, false);
         }
@@ -216,7 +218,8 @@ bool Filer::getDir(const std::string &p) {
                               [](const MediaFile &f) { return pplay::TorrServe::isAllFiles(f.path); });
     }
     std::stable_partition(files.begin(), files.end(), [](const MediaFile &f) {
-        return pplay::P2Play::isSearchPromptPath(f.path);
+        std::string action;
+        return pplay::P2Play::isSearchPromptPath(f.path) || pplay::P2Play::libraryAction(f.path, &action);
     });
 
     files.erase(std::remove_if(files.begin(), files.end(),

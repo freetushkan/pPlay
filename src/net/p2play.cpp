@@ -371,37 +371,10 @@ namespace {
         }
     }
 
-    bool statusForList(const std::string &root, const std::string &context, const std::string &pubkey,
-                       int timeout, json *status, std::string *error) {
-        const std::string route = "/api/v1/lists/" + pplay::Http::escape(pubkey) + "/status";
-        if (!apiJson(root, context, route, "GET", noBody(), timeout, status, error)) {
-            return false;
-        }
-        if (!status->contains("name")) {
-            json ignored;
-            if (!apiJson(root, context, "/api/v1/lists/" + pplay::Http::escape(pubkey), "POST",
-                         json::object(), timeout, &ignored, error)) {
-                return false;
-            }
-            for (int attempt = 0; attempt < 16; ++attempt) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(500));
-                if (!apiJson(root, context, route, "GET", noBody(), timeout, status, error)) {
-                    return false;
-                }
-                if (status->contains("name")) {
-                    return true;
-                }
-                const auto net = status->value("net", json::object());
-                if (net.is_object() && net.value("error", json()).is_string() &&
-                    !net["error"].get<std::string>().empty()) {
-                    *error = "P2Play subscription failed: " + net["error"].get<std::string>();
-                    return false;
-                }
-            }
-            *error = "P2Play subscription is pending; reopen this catalog in a few seconds";
-            return false;
-        }
-        return true;
+    bool listKey(const std::string &key) {
+        return key.size() == 64 && std::all_of(key.begin(), key.end(), [](unsigned char c) {
+            return std::isxdigit(c) != 0;
+        });
     }
 
     bool openTorrent(const std::string &root, const std::string &context, const std::string &recordHash,
@@ -705,6 +678,79 @@ namespace pplay::P2Play {
         return true;
     }
 
+    std::string discoverPath(const std::string &contextPath, const std::string &query) {
+        const auto root = rootOf(contextPath);
+        if (root.empty()) return {};
+        return query.empty() ? virtualPath(root, {".p2play", "discover"})
+                             : virtualPath(root, {".p2play", "discover", query});
+    }
+
+    std::string catalogPath(const std::string &contextPath, const std::string &key) {
+        const auto root = rootOf(contextPath);
+        if (root.empty() || !listKey(key)) return {};
+        std::string normalized = key;
+        std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+                       [](unsigned char c) { return std::tolower(c); });
+        return virtualPath(root, {".p2play", "list", normalized});
+    }
+
+    bool getListPolicy(const std::string &contextPath, const std::string &key, int timeout,
+                       ListPolicy *policy, std::string *error) {
+        const auto context = rootOf(contextPath);
+        if (context.empty() || !listKey(key)) { *error = "Invalid list key or network"; return false; }
+        json answer;
+        if (!apiJson(cleanRoot(context), context, "/api/v1/lists/" + key + "/policy", "GET",
+                     noBody(), timeout, &answer, error)) return false;
+        const auto settings = answer.is_object() ? answer.value("policy", json()) : json();
+        const json *files = nullptr;
+        if (!settings.is_object() || !settings.value("record_bytes", json()).is_number_integer() ||
+            !settings.value("shards", json()).is_array() || !arrayAt(answer, "files", &files)) {
+            *error = "Invalid P2Play list policy response";
+            return false;
+        }
+        *policy = ListPolicy{};
+        policy->recordBytes = settings["record_bytes"].get<int64_t>();
+        for (const auto &name : settings["shards"]) if (name.is_string()) policy->requested.push_back(name.get<std::string>());
+        std::map<std::string, ShardInfo> byName;
+        for (const auto &file : *files) {
+            if (!file.is_object() || file.value("kind", json()) != "records" ||
+                !file.value("shard", json()).is_string() || !file.value("bytes", json()).is_number_integer() ||
+                !file.value("selected", json()).is_boolean() || !file.value("present", json()).is_boolean()) continue;
+            auto &shard = byName[file["shard"].get<std::string>()];
+            shard.name = file["shard"].get<std::string>();
+            const auto bytes = file["bytes"].get<int64_t>();
+            if (bytes < 0 || bytes > INT64_MAX - shard.bytes) continue;
+            shard.bytes += bytes;
+            if (file["present"].get<bool>()) shard.presentBytes += bytes;
+            else shard.present = false;
+            shard.selected = shard.selected && file["selected"].get<bool>();
+        }
+        for (const auto &entry : byName) policy->shards.push_back(entry.second);
+        return true;
+    }
+
+    bool changeList(const std::string &contextPath, const std::string &key, int timeout,
+                    const std::string &action, const ListPolicy &policy, std::string *error) {
+        const auto context = rootOf(contextPath);
+        if (context.empty() || !listKey(key)) { *error = "Invalid list key or network"; return false; }
+        const auto root = cleanRoot(context);
+        const auto route = "/api/v1/lists/" + key;
+        json answer;
+        if (action == "unsubscribe") return apiJson(root, context, route, "DELETE", noBody(), timeout, &answer, error);
+        if (action == "retry-list") return apiJson(root, context, route, "POST", json::object(), timeout, &answer, error);
+        if (action == "subscribe") {
+            if (!apiJson(root, context, route + "/policy", "POST", {{"shards", json::array()}},
+                         timeout, &answer, error)) return false;
+            return apiJson(root, context, route, "POST", json::object(), timeout, &answer, error);
+        }
+        if (action == "catalog-budget") return apiJson(root, context, route + "/policy", "POST",
+            {{"record_bytes", policy.recordBytes}}, timeout, &answer, error);
+        if (action == "catalog-shards") return apiJson(root, context, route + "/policy", "POST",
+            {{"shards", policy.requested}}, timeout, &answer, error);
+        *error = "Unknown list action";
+        return false;
+    }
+
     bool getCatalogLists(const std::string &contextPath, int timeout,
                          std::vector<CatalogList> *lists, std::string *error) {
         if (lists == nullptr || error == nullptr) return false;
@@ -933,11 +979,11 @@ namespace pplay::P2Play {
 
         if (parts.empty()) {
             files.push_back(directory("My torrents", virtualPath(context, {".p2play", "library"})));
-            files.push_back(directory("Search torrents", virtualPath(context, {".p2play", "search"})));
+            files.push_back(directory(pplay::tr("Search torrents"), virtualPath(context, {".p2play", "search"})));
             files.push_back(directory("Continue watching", virtualPath(context, {".p2play", "progress"})));
-            files.push_back(directory("Discover", virtualPath(context, {".p2play", "discover"})));
-            files.push_back(directory("My lists", virtualPath(context, {".p2play", "lists"})));
-            files.push_back(directory("Search by tag", virtualPath(context, {".p2play", "search"})));
+            files.push_back(directory(pplay::tr("Find lists"), virtualPath(context, {".p2play", "discover"})));
+            files.push_back(directory(pplay::tr("My lists"), virtualPath(context, {".p2play", "lists"})));
+            files.push_back(directory(pplay::tr("Browse tags"), virtualPath(context, {".p2play", "tags"})));
             return files;
         }
         if (parts[0] != ".p2play") {
@@ -1123,7 +1169,7 @@ namespace pplay::P2Play {
             }
             return files;
         }
-        if (parts.size() == 2 && parts[1] == "discover") {
+        if ((parts.size() == 2 || parts.size() == 3) && parts[1] == "discover") {
             json answer;
             if (!apiJson(root, context, "/api/v1/lists/discover", "GET", noBody(),
                          timeout, &answer, &failure)) {
@@ -1135,6 +1181,15 @@ namespace pplay::P2Play {
                 fail("P2Play discovery response is invalid");
                 return files;
             }
+            files.emplace_back(pplay::tr("Search lists…"), virtualPath(context, {".p2play", "action", "find-lists"}),
+                               c2d::Io::Type::File, 0);
+            files.emplace_back(pplay::tr("Open list by key…"), virtualPath(context, {".p2play", "action", "list-key"}),
+                               c2d::Io::Type::File, 0);
+            auto fold = [](std::string text) {
+                std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
+                return text;
+            };
+            const auto query = parts.size() == 3 ? fold(parts[2]) : std::string();
             for (const auto &item : list) {
                 if (!item.is_object() || !item.value("pubkey", json()).is_string()) {
                     continue;
@@ -1144,7 +1199,12 @@ namespace pplay::P2Play {
                 const int holders = holdersValue.is_number_integer()
                                         ? holdersValue.get<int>()
                                         : holdersValue.is_array() ? static_cast<int>(holdersValue.size()) : 0;
-                const std::string name = item.value("name", key.substr(0, 12));
+                if (!listKey(key)) continue;
+                const auto nameValue = item.value("name", json());
+                const auto name = nameValue.is_string() && !nameValue.get<std::string>().empty()
+                                  ? nameValue.get<std::string>() : key.substr(0, 12);
+                if (!query.empty() && fold(name).find(query) == std::string::npos &&
+                    fold(key).find(query) == std::string::npos) continue;
                 files.push_back(directory(name + " (" + std::to_string(holders) + ")",
                                           virtualPath(context, {".p2play", "list", key})));
             }
@@ -1171,7 +1231,7 @@ namespace pplay::P2Play {
             }
             return files;
         }
-        if (parts.size() == 2 && parts[1] == "search") {
+        if (parts.size() == 2 && parts[1] == "tags") {
             json records;
             if (!searchResults(root, context, {}, {}, timeout, &records, &failure)) {
                 fail(failure);
@@ -1211,10 +1271,38 @@ namespace pplay::P2Play {
         if (parts.size() == 3 && parts[1] == "list") {
             const std::string pubkey = parts[2];
             json status;
-            if (!statusForList(root, context, pubkey, timeout, &status, &failure)) {
-                fail(failure);
+            if (!listKey(pubkey) || !apiJson(root, context, "/api/v1/lists/" + pubkey + "/status", "GET",
+                                           noBody(), timeout, &status, &failure) || !status.is_object()) {
+                fail(failure.empty() ? "Invalid list status" : failure);
                 return files;
             }
+            auto action = [&](const std::string &label, const std::string &id) {
+                files.emplace_back(label, virtualPath(context, {".p2play", "action", id, pubkey}),
+                                   c2d::Io::Type::File, 0);
+            };
+            action(pplay::tr("Refresh list"), "refresh-list");
+            if (!status.contains("name")) {
+                const auto net = status.value("net", json::object());
+                const bool pending = net.is_object() && net.value("wanted", json(false)) == true;
+                const auto error = net.is_object() ? net.value("error", json()) : json();
+                if (error.is_string() && !error.get<std::string>().empty()) {
+                    action(pplay::tr("Retry subscription") + ": " + error.get<std::string>(), "retry-list");
+                } else if (pending) {
+                    action(pplay::tr("Waiting for list manifest…"), "refresh-list");
+                } else {
+                    action(pplay::tr("Subscribe (manifest first)"), "subscribe");
+                }
+                return files;
+            }
+            const bool meta = status.value("type", std::string("catalog")) == "meta";
+            if (!status.value("own", false)) {
+                if (!meta) {
+                    action(pplay::tr("Choose shards…"), "catalog-shards");
+                    action(pplay::tr("Catalog download limit…"), "catalog-budget");
+                }
+                action(pplay::tr("Unsubscribe…"), "unsubscribe");
+            }
+            if (!meta) action(pplay::tr("Search this list…"), "search-list");
             if (status.value("type", std::string("catalog")) == "meta") {
                 const json items = status.value("items", json::array());
                 if (!items.is_array()) {
@@ -1234,7 +1322,7 @@ namespace pplay::P2Play {
                 return files;
             }
             json records;
-            if (!searchResults(root, context, {}, {}, timeout, &records, &failure)) {
+            if (!searchResults(root, context, {}, {}, timeout, &records, &failure, {pubkey})) {
                 fail(failure);
                 return files;
             }

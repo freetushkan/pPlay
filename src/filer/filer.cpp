@@ -686,7 +686,7 @@ void Filer::searchP2Play(const std::string &entryPath) {
         if (lists.empty()) {
             main->showMessage(pplay::tr("Select lists"),
                 pplay::tr("No catalog lists are available on this server yet.") + "\n\n" +
-                pplay::tr("You can still search all records currently known to this server. To test a populated list selector, publish or subscribe to a MediaMesh catalog list; the P2Play CI mesh test creates and removes a temporary list."),
+                pplay::tr("Use Find lists to subscribe to a catalog, then choose which shards to download."),
                 pplay::tr("OK"));
         } else {
             for (size_t i = 0; i < lists.size(); ++i) {
@@ -824,6 +824,98 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
     auto *io = pplay::Io::get();
     const int timeout = io != nullptr ? io->networkTimeout(file.path) : 15;
     std::string error;
+
+    auto openVirtual = [&](const std::string &target, bool remember = true) {
+        const auto previousPath = path;
+        const int previous = item_index;
+        if (!target.empty() && getDir(target)) {
+            if (remember && target != previousPath) {
+                path_prev.push_back(previousPath);
+                item_index_prev.push_back(previous);
+            }
+            setSelection(0);
+        }
+    };
+    if (action == "find-lists" || action == "list-key" || action == "search-list") {
+        std::string query;
+        const auto prompt = action == "find-lists" ? "Search lists by name or key"
+                          : action == "list-key" ? "Enter a 64-character list key" : "Search this list";
+        if (!pplay::Keyboard::edit(pplay::tr(prompt), query, false)) return;
+        const auto first = query.find_first_not_of(" \t\r\n");
+        query = first == std::string::npos ? "" : query.substr(first, query.find_last_not_of(" \t\r\n") - first + 1);
+        if (action == "find-lists") openVirtual(pplay::P2Play::discoverPath(file.path, query));
+        else if (action == "search-list") openVirtual(pplay::P2Play::searchResultsPath(file.path, query, {hash}));
+        else {
+            const auto target = pplay::P2Play::catalogPath(file.path, query);
+            if (target.empty()) main->showMessage("P2Play", pplay::tr("Invalid list key"), pplay::tr("OK"));
+            else openVirtual(target);
+        }
+        return;
+    }
+    if (action == "refresh-list" || action == "subscribe" || action == "retry-list" ||
+        action == "unsubscribe" || action == "catalog-shards" || action == "catalog-budget") {
+        using namespace pplay::P2Play;
+        const auto target = catalogPath(file.path, hash);
+        if (action == "refresh-list") { openVirtual(target, false); return; }
+        ListPolicy policy;
+        if (action == "catalog-shards" || action == "catalog-budget") {
+            if (!getListPolicy(file.path, hash, timeout, &policy, &error)) {
+                main->showMessage("P2Play", error, pplay::tr("OK"));
+                return;
+            }
+            if (action == "catalog-budget") {
+                constexpr int64_t mib = 1024 * 1024;
+                const auto original = std::to_string(policy.recordBytes / mib);
+                auto input = original;
+                if (!pplay::Keyboard::edit(pplay::tr("Compressed records per list (0–16384 MiB)"), input, false)) return;
+                if (input == original) return;
+                if (input.empty() || input.size() > 5 || input.find_first_not_of("0123456789") != std::string::npos ||
+                    std::stoll(input) > 16384) {
+                    main->showMessage("P2Play", pplay::tr("Enter a whole number from 0 to 16384"), pplay::tr("OK"));
+                    return;
+                }
+                policy.recordBytes = std::stoll(input) * mib;
+            } else {
+                const auto budget = pplay::Utility::formatSize(policy.recordBytes);
+                const int mode = main->showMessage(pplay::tr("Choose shards"),
+                    pplay::tr("List budget:") + " " + budget + "\n" +
+                    pplay::tr("All still respects the budget. Select individual shards or clear the selection."),
+                    pplay::tr("All"), pplay::tr("Custom"));
+                if (mode == MessageBox::CANCEL) return;
+                if (mode == MessageBox::LEFT) policy.requested = {"*"};
+                else {
+                    const bool all = std::find(policy.requested.begin(), policy.requested.end(), "*") != policy.requested.end();
+                    std::vector<std::string> names;
+                    int64_t bytes = 0;
+                    for (const auto &shard : policy.shards) {
+                        const bool requested = all || std::find(policy.requested.begin(), policy.requested.end(), shard.name) != policy.requested.end();
+                        const auto state = !requested ? pplay::tr("Not selected") : !shard.selected ? pplay::tr("Over budget")
+                            : shard.present ? pplay::tr("Ready") : pplay::tr("Not fully downloaded");
+                        const auto message = shard.name + "\n" + pplay::Utility::formatSize(shard.presentBytes) + " / " +
+                            pplay::Utility::formatSize(shard.bytes) + " · " + state;
+                        const int choice = main->showMessage(pplay::tr("Choose shards"), message,
+                            pplay::tr("Include"), pplay::tr("Skip"));
+                        if (choice == MessageBox::CANCEL) return;
+                        if (choice == MessageBox::LEFT) { names.push_back(shard.name); bytes += shard.bytes; }
+                    }
+                    policy.requested = std::move(names);
+                    const auto summary = std::to_string(policy.requested.size()) + " " + pplay::tr("shards selected") + " · " +
+                        pplay::Utility::formatSize(bytes) + " / " + budget + "\n" +
+                        pplay::tr("Unselected files will be removed. Whole shards that do not fit will not download.");
+                    if (main->showMessage(pplay::tr("Apply shard selection?"), summary,
+                                          pplay::tr("Apply"), pplay::tr("Cancel")) != MessageBox::LEFT) return;
+                }
+            }
+        } else if (action == "unsubscribe" && main->showMessage(pplay::tr("Unsubscribe?"),
+                       pplay::tr("The server will remove this catalog and its locally downloaded data."),
+                       pplay::tr("Unsubscribe"), pplay::tr("Cancel")) != MessageBox::LEFT) return;
+        if (!changeList(file.path, hash, timeout, action, policy, &error)) {
+            main->showMessage("P2Play", error, pplay::tr("OK"));
+            return;
+        }
+        openVirtual(target, false);
+        return;
+    }
 
     auto openAddedTorrent = [&](const pplay::P2Play::TorrentInfo &torrent) {
         const std::string folder = pplay::P2Play::directTorrentPath(file.path, torrent.hash, torrent.title);

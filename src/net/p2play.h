@@ -28,6 +28,23 @@ namespace pplay::P2Play {
         std::vector<std::string> includes;
     };
 
+    struct ShardInfo {
+        std::string name;
+        int64_t bytes = 0, presentBytes = 0;
+        bool selected = true, present = true;
+    };
+    struct ListPolicy {
+        std::vector<std::string> requested;
+        std::vector<ShardInfo> shards;
+        int64_t recordBytes = 0;
+    };
+    std::string discoverPath(const std::string &contextPath, const std::string &query);
+    std::string catalogPath(const std::string &contextPath, const std::string &key);
+    bool getListPolicy(const std::string &contextPath, const std::string &key, int timeout,
+                       ListPolicy *policy, std::string *error);
+    bool changeList(const std::string &contextPath, const std::string &key, int timeout,
+                    const std::string &action, const ListPolicy &policy, std::string *error);
+
     struct ServerUser {
         std::string id, username;
         int rank = 0;
