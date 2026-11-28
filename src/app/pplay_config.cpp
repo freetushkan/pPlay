@@ -10,6 +10,7 @@
 #include <deque>
 #include <fstream>
 #include <map>
+#include <random>
 #include <sstream>
 #include <json.hpp>
 #include "io.h"
@@ -31,20 +32,30 @@ namespace {
 
     const char *networkSuffixes[] = {"",         "_LAST",       "_NAME", "_TYPE",      "_USER",
                                      "_PASSWORD", "_TIMEOUT", "_TLS_VERIFY", "_SYNC", "_SMB_BUFFER", "_TOKEN",
-                                     "_INSTANCE", "_EXTERNAL_URL", "_OWNER_PASSWORD"};
-    const int NETWORK_FIELDS = 14;
+                                     "_INSTANCE", "_EXTERNAL_URL", "_OWNER_PASSWORD", "_HTTP_PORT", "_LOOPBACK_ONLY"};
+    const int NETWORK_FIELDS = 16;
     // integers from this one, up to this one
     const int NETWORK_INTS = 6;
     const int NETWORK_INTS_END = 10;
 
     bool isIntField(int field) {
-        return field >= NETWORK_INTS && field < NETWORK_INTS_END;
+        return (field >= NETWORK_INTS && field < NETWORK_INTS_END) || (field >= 14 && field < 16);
+    }
+
+    std::string randomOwnerPassword() {
+        static const char hex[] = "0123456789abcdef";
+        std::random_device random;
+        std::uniform_int_distribution<int> nibble(0, 15);
+        std::string password;
+        password.reserve(32);
+        for (int i = 0; i < 32; ++i) password.push_back(hex[nibble(random)]);
+        return password;
     }
 
     // the json keys of a network
     const char *networkKeys[] = {"url",      "last",    "name",       "type", "user",
                                  "password", "timeout", "tls_verify", "sync", "smb_buffer", "token",
-                                 "instance", "external_url", "owner_password"};
+                                 "instance", "external_url", "owner_password", "http_port", "loopback_only"};
 
     // names kept for the program life: pointers given out (a deque does not move them)
     const char *networkOptionName(int index, int suffix) {
@@ -71,7 +82,11 @@ namespace {
                 {"interface", {OPT_LANGUAGE, OPT_PS5_UI_4K, OPT_TEXT_ENCODING, OPT_ACCENT_COLOR, OPT_SHOW_HIDDEN,
                                OPT_SHOW_ALL_FILES, OPT_SHOW_LOCAL, OPT_SHOW_SAVED, OPT_SHOW_PLAYLISTS, OPT_MEDIA_PROBE,
                                OPT_OSD_HIDE_TIME, OPT_SWAP_CONTROLS, OPT_UI_SCALE, OPT_OSD_SCALE, OPT_MENU_SCALE,
-                               OPT_SHOW_MENU_BUTTON}},
+                               OPT_SHOW_MENU_BUTTON
+#ifdef __ANDROID__
+                               , OPT_ANDROID_SAFE_MARGIN_LEFT, OPT_ANDROID_SAFE_MARGIN_RIGHT
+#endif
+                              }},
                 {"networks", {OPT_NETWORK_TIMEOUT, OPT_TLS_VERIFY, OPT_TS_VIEWED_SYNC, OPT_CACHE_SECS, OPT_CACHE_MB,
 #ifdef __SMB2__
                               OPT_SMB_READ_BUFFER_MB
@@ -156,6 +171,8 @@ namespace {
             case 11: // P2Play instance selector
             case 12: // remembered external endpoint while Built-in is selected
             case 13: // password of the built-in owner
+            case 14: // embedded HTTP listener port
+            case 15: // restrict the embedded listener to localhost
                 return type == NetworkType::P2Play || type == NetworkType::P2PlayEmbedded;
             default:
                 return true;
@@ -217,6 +234,18 @@ const char *PPLAYConfig::networkExternalUrlOption(int index) {
 
 const char *PPLAYConfig::networkOwnerPasswordOption(int index) {
     return networkOptionName(index, 13);
+}
+
+const char *PPLAYConfig::networkPortOption(int index) {
+    return networkOptionName(index, 14);
+}
+
+const char *PPLAYConfig::networkLoopbackOption(int index) {
+    return networkOptionName(index, 15);
+}
+
+std::string PPLAYConfig::generateOwnerPassword() {
+    return randomOwnerPassword();
 }
 
 // the user and password of an url (scheme://user[:password]@host...): smb "domain.user" as "domain\user"
@@ -394,6 +423,10 @@ PPLAYConfig::PPLAYConfig(pplay::Io *_io, int version)
     addOption({OPT_UI_SCALE, 1.0f});
     addOption({OPT_OSD_SCALE, 1.0f});
     addOption({OPT_MENU_SCALE, 1.0f});
+#ifdef __ANDROID__
+    addOption({OPT_ANDROID_SAFE_MARGIN_LEFT, 0.0f});
+    addOption({OPT_ANDROID_SAFE_MARGIN_RIGHT, 0.0f});
+#endif
     addOption({OPT_SHOW_LOCAL, (int) 1});
     addOption({OPT_SHOW_MENU_BUTTON, (int) 1});
 #ifdef __SWITCH__
@@ -530,6 +563,8 @@ void PPLAYConfig::allocateNetworks(int count) {
         for (int s = NETWORK_INTS; s < NETWORK_INTS_END; s++) {
             addOption({networkOptionName(networkSlots, s), (int) 0});
         }
+        addOption({networkPortOption(networkSlots), 8660});
+        addOption({networkLoopbackOption(networkSlots), 1});
     }
 }
 
@@ -540,6 +575,8 @@ int PPLAYConfig::networkDefault(int field) {
                          : field == 8 ? OPT_TS_VIEWED_SYNC
                                       : "SMB_READ_BUFFER_MB";
     config::Option *option = getOption(global);
+    if (field == 14) return 8660;
+    if (field == 15) return 1;
     return option != nullptr ? option->getInteger() : field == 6 ? 15 : field == 7 ? 1 : field == 8 ? 30 : 10;
 }
 
@@ -552,10 +589,13 @@ void PPLAYConfig::clearNetwork(int index) {
     getOption(networkUserOption(index))->setString("");
     getOption(networkPasswordOption(index))->setString("");
     getOption(networkTokenOption(index))->setString("");
-    getOption(networkInstanceOption(index))->setString("External");
+    getOption(networkInstanceOption(index))->setString("Built-in");
     getOption(networkExternalUrlOption(index))->setString("");
-    getOption(networkOwnerPasswordOption(index))->setString("");
+    getOption(networkOwnerPasswordOption(index))->setString(randomOwnerPassword());
     for (int s = NETWORK_INTS; s < NETWORK_INTS_END; s++) {
+        getOption(networkOptionName(index, s))->setInteger(networkDefault(s));
+    }
+    for (int s = 14; s < 16; s++) {
         getOption(networkOptionName(index, s))->setInteger(networkDefault(s));
     }
 }
@@ -694,7 +734,7 @@ bool PPLAYConfig::save() {
         nlohmann::ordered_json entry = nlohmann::ordered_json::object();
         const auto type = pplay::Io::parseNetworkType(getOption(networkTypeOption(i))->getString());
         const std::string url = getOption(networkOption(i))->getString();
-        for (int s: {2, 3, 0, 4, 5, 10, 11, 12, 13, 6, 7, 8, 9, 1}) {
+        for (int s: {2, 3, 0, 4, 5, 10, 11, 12, 13, 14, 15, 6, 7, 8, 9, 1}) {
             if (!networkFieldApplies(s, type, url)) {
                 continue;
             }
@@ -884,6 +924,11 @@ void PPLAYConfig::sanitize() {
         const bool legacyEmbedded = legacyType == "p2play_embedded" || legacyType == "p2play-embedded";
         pplay::Io::NetworkType type = pplay::Io::parseNetworkType(storedType);
         if (type == pplay::Io::NetworkType::Auto) type = pplay::Io::NetworkType::TorrServe;
+        const int embeddedPort = getOption(networkPortOption(i))->getInteger() < 1 ||
+                                 getOption(networkPortOption(i))->getInteger() > 65535
+                                 ? 8660 : getOption(networkPortOption(i))->getInteger();
+        getOption(networkPortOption(i))->setInteger(embeddedPort);
+        const std::string embeddedUrl = "http://127.0.0.1:" + std::to_string(embeddedPort);
         if (type == pplay::Io::NetworkType::TorrServe || type == pplay::Io::NetworkType::TorrServeSilo) {
             getOption(networkTypeOption(i))->setString("TorrServer");
         } else if (type == pplay::Io::NetworkType::P2Play || type == pplay::Io::NetworkType::P2PlayEmbedded) {
@@ -898,7 +943,8 @@ void PPLAYConfig::sanitize() {
                 getOption(networkInstanceOption(i))->setString("Built-in");
                 // The old embedded mode always pointed at the local daemon; do not later
                 // restore that local URL as though it were an external endpoint.
-                if (getOption(networkOption(i))->getString() == "http://127.0.0.1:8090") {
+                if (getOption(networkOption(i))->getString() == "http://127.0.0.1:8090" ||
+                    getOption(networkOption(i))->getString() == embeddedUrl) {
                     getOption(networkExternalUrlOption(i))->setString("");
                 }
             }
@@ -911,17 +957,20 @@ void PPLAYConfig::sanitize() {
                     getOption(networkExternalUrlOption(i))->setString(withoutCredentials(currentUrl));
                 }
                 const std::string externalUrl = getOption(networkExternalUrlOption(i))->getString();
-                if (!externalUrl.empty() && (currentUrl.empty() || currentUrl == "http://127.0.0.1:8090")) {
+                if (!externalUrl.empty() && (currentUrl.empty() || currentUrl == "http://127.0.0.1:8090" || currentUrl == embeddedUrl)) {
                     getOption(networkOption(i))->setString(externalUrl);
                 }
             } else {
                 // Keep an external endpoint aside; Built-in always uses the embedded listener.
                 const std::string currentUrl = withoutCredentials(getOption(networkOption(i))->getString());
-                if (!currentUrl.empty() && currentUrl != "http://127.0.0.1:8090" &&
+                if (!currentUrl.empty() && currentUrl != "http://127.0.0.1:8090" && currentUrl != embeddedUrl &&
                     getOption(networkExternalUrlOption(i))->getString().empty()) {
                     getOption(networkExternalUrlOption(i))->setString(currentUrl);
                 }
-                getOption(networkOption(i))->setString("http://127.0.0.1:8090");
+                getOption(networkOption(i))->setString(embeddedUrl);
+                if (getOption(networkOwnerPasswordOption(i))->getString().empty()) {
+                    getOption(networkOwnerPasswordOption(i))->setString(randomOwnerPassword());
+                }
             }
         } else {
             getOption(networkTypeOption(i))->setString(pplay::Io::networkTypeName(type));
@@ -934,6 +983,9 @@ void PPLAYConfig::sanitize() {
         clampNetwork(networkTlsOption(i), 0, 1);
         clampNetwork(networkSyncOption(i), 10, 600);
         clampNetwork(networkSmbBufferOption(i), 1, 100);
+        int port = getOption(networkPortOption(i))->getInteger();
+        if (port < 1 || port > 65535) getOption(networkPortOption(i))->setInteger(8660);
+        clampNetwork(networkLoopbackOption(i), 0, 1);
     }
     if (getOption(OPT_LAST_MODULE)->getString().empty()) {
         getOption(OPT_LAST_MODULE)->setString("LOCAL");

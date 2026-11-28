@@ -173,7 +173,10 @@ int PosterLoader::downloadThread(void *data) {
         ok = false;
         error = "not an image";
     }
-    if (ok) {
+    // Embedded P2Play covers are already owned by the embedded server on disk.
+    // Keep the existing cache behavior for all other directory and HTTP posters.
+    const bool embeddedP2PlayCover = dir && self->downloadUrl.find("p2play_embedded/covers/") != std::string::npos;
+    if (ok && !embeddedP2PlayCover) {
         ok = pplay::PosterCache::store(self->downloadUrl, body, &error);
     }
     pplay::Utility::log(pplay::Utility::LogLevel::Info,

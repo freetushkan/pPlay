@@ -177,7 +177,9 @@ void DetailsView::setFile(const MediaFile &f) {
     // offline: the cached ones only (local pictures too), nothing asked from the network
     bool offline = pplay::Offline::isOffline(file.path);
     const bool catalogResult = pplay::P2Play::isSearchResultPath(file.path);
-    for (auto &url: {info.cover, file.type == Io::Type::File ? folderCover : "", catalogResult ? std::string() : info.poster}) {
+    const std::string p2playCover = catalogResult ? std::string() : pplay::P2Play::coverPath(file.path);
+    for (auto &url: {info.cover, p2playCover, file.type == Io::Type::File ? folderCover : "",
+                     catalogResult ? std::string() : info.poster}) {
         bool local = c2d::Utility::startWith(url, "dir:") && url.find("://") == std::string::npos;
         if (!url.empty() && (!offline || local || !pplay::PosterCache::find(url).empty())) {
             posterUrls.push_back(url);
