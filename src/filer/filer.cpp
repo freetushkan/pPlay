@@ -641,12 +641,14 @@ void Filer::run(DetailsView::Action action) {
 }
 
 namespace {
-    std::string p2playTorrentSummary(const pplay::P2Play::TorrentInfo &torrent) {
+    std::string p2playTorrentSummary(const pplay::P2Play::TorrentInfo &torrent,
+                                    const std::string &provenance = {}) {
         std::ostringstream out;
         out << (torrent.title.empty() ? pplay::tr("Torrent") : torrent.title);
         if (torrent.size > 0) out << "\n" << pplay::tr("Size") << ": "
                                   << pplay::Utility::formatSize(static_cast<uint64_t>(torrent.size));
-        out << "\n" << pplay::tr("Files") << ": " << torrent.files.size();
+        if (!provenance.empty()) out << "\n" << pplay::tr("Catalog sources") << ": " << provenance;
+        if (!torrent.files.empty()) out << "\n" << pplay::tr("Files") << ": " << torrent.files.size();
         const size_t count = std::min<size_t>(torrent.files.size(), 18);
         for (size_t i = 0; i < count; ++i) {
             const auto &file = torrent.files[i];
@@ -762,7 +764,7 @@ void Filer::showP2PlayRecord(const MediaFile &file) {
         return;
     }
     main->getStatus()->hide();
-    int action = main->showMessage(pplay::tr("Torrent details"), p2playTorrentSummary(torrent),
+    int action = main->showMessage(pplay::tr("Torrent details"), p2playTorrentSummary(torrent, record.provenance),
                                    pplay::tr("Add"), pplay::tr("Cancel"));
     if (action != MessageBox::LEFT) return;
     main->getStatus()->show("Wait", pplay::tr("Adding torrent"), true);
@@ -891,7 +893,7 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
                         const bool requested = all || std::find(policy.requested.begin(), policy.requested.end(), shard.name) != policy.requested.end();
                         const auto state = !requested ? pplay::tr("Not selected") : !shard.selected ? pplay::tr("Over budget")
                             : shard.present ? pplay::tr("Ready") : pplay::tr("Not fully downloaded");
-                        const auto message = shard.name + "\n" + pplay::Utility::formatSize(shard.presentBytes) + " / " +
+                        const auto message = shardLabel(shard.name) + "\n" + pplay::Utility::formatSize(shard.presentBytes) + " / " +
                             pplay::Utility::formatSize(shard.bytes) + " · " + state;
                         const int choice = main->showMessage(pplay::tr("Choose shards"), message,
                             pplay::tr("Include"), pplay::tr("Skip"));

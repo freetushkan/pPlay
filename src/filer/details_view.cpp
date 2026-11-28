@@ -249,6 +249,8 @@ void DetailsView::applyCatalogDetails(const pplay::P2Play::CatalogDetails &catal
     if (catalog.size > 0) out << pplay::tr("Size") << ": "
                               << pplay::Utility::formatSize(static_cast<uint64_t>(catalog.size)) << "\n";
     if (catalog.files > 0) out << pplay::tr("Files") << ": " << catalog.files << "\n";
+    if (!catalog.provenance.empty()) out << pplay::tr("Catalog sources") << ": "
+                                         << encoding::fix(catalog.provenance) << "\n";
     if (!catalog.tags.empty()) {
         out << pplay::tr("Tags") << ": ";
         for (size_t i = 0; i < catalog.tags.size(); ++i) {

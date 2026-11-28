@@ -507,6 +507,19 @@ Delete user = Delete user
 User deleted = User deleted
 
 # P2Play catalog search and torrent details
+Catalog sources = Catalog sources
+Default shard = Default shard
+Movies = Movies
+UHD movies = UHD movies
+TV series = TV series
+Anime = Anime
+Cartoons = Cartoons
+Documentaries = Documentaries
+TV shows = TV shows
+Other = Other
+Lossless music = Lossless music
+Lossy music = Lossy music
+Other music = Other music
 Published = Published
 Tags = Tags
 Torrent = Torrent
@@ -556,3 +569,5 @@ Edit title… = Edit title…
 Edit category… = Edit category…
 Remove from my library… = Remove from my library…
 
+
+Music = Music

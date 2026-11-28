@@ -9,6 +9,7 @@
 #include <ctime>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <set>
@@ -377,6 +378,61 @@ namespace {
         });
     }
 
+    int catalogFileCount(const json &record) {
+        const auto count = record.find("files");
+        if (count == record.end() || !count->is_number_integer()) return 0;
+        if (count->is_number_unsigned()) {
+            const auto value = count->get<uint64_t>();
+            return value <= std::numeric_limits<int>::max() ? static_cast<int>(value) : 0;
+        }
+        const auto value = count->get<int64_t>();
+        return value > 0 && value <= std::numeric_limits<int>::max() ? static_cast<int>(value) : 0;
+    }
+
+    using ListNames = std::map<std::string, std::string>;
+
+    std::string catalogProvenance(const json &record, const ListNames &names = {},
+                                  const std::vector<std::string> &scope = {}) {
+        struct Source { std::string name, shard; };
+        std::map<std::string, Source> sources;
+        const json *items = nullptr;
+        if (arrayAt(record, "lists", &items)) {
+            for (const auto &key : *items) {
+                if (!key.is_string()) continue;
+                const auto id = key.get<std::string>();
+                if (listKey(id)) sources.try_emplace(id);
+            }
+        }
+        // Record details already return source cards. A core can also include these
+        // in search, with an optional raw shard ID on each card.
+        if (arrayAt(record, "sources", &items)) {
+            for (const auto &item : *items) {
+                if (!item.is_object() || !item.value("pubkey", json()).is_string()) continue;
+                const auto id = item["pubkey"].get<std::string>();
+                if (!listKey(id)) continue;
+                auto &source = sources[id];
+                if (item.value("name", json()).is_string()) source.name = item["name"].get<std::string>();
+                if (item.value("shard", json()).is_string()) source.shard = item["shard"].get<std::string>();
+            }
+        }
+        // The legacy top-level shard is ambiguous for a merged hit, even if the
+        // UI filters that hit down to a single source afterward.
+        if (sources.size() == 1 && sources.begin()->second.shard.empty() &&
+            record.value("shard", json()).is_string()) {
+            sources.begin()->second.shard = record["shard"].get<std::string>();
+        }
+        std::string label;
+        for (const auto &[id, source] : sources) {
+            if (!scope.empty() && std::find(scope.begin(), scope.end(), id) == scope.end()) continue;
+            if (!label.empty()) label += "; ";
+            const auto name = names.find(id);
+            label += !source.name.empty() ? source.name :
+                     name != names.end() && !name->second.empty() ? name->second : id.substr(0, 12);
+            if (!source.shard.empty()) label += " / " + pplay::P2Play::shardLabel(source.shard);
+        }
+        return label;
+    }
+
     bool openTorrent(const std::string &root, const std::string &context, const std::string &recordHash,
                      int timeout, json *torrent, std::string *error) {
         const std::string key = root + '\n' + recordHash;
@@ -609,6 +665,18 @@ namespace {
 
 namespace pplay::P2Play {
 
+    std::string shardLabel(const std::string &id) {
+        static const std::map<std::string, const char *> labels = {
+            {"default", "Default shard"}, {"movies", "Movies"}, {"series", "TV series"},
+            {"movies-uhd", "UHD movies"}, {"anime", "Anime"}, {"cartoons", "Cartoons"}, {"documentaries", "Documentaries"},
+            {"tv", "TV shows"}, {"video", "Video"}, {"other", "Other"},
+            {"music-lossless", "Lossless music"}, {"music-lossy", "Lossy music"},
+            {"music-other", "Other music"}, {"music", "Music"},
+        };
+        const auto label = labels.find(id);
+        return label == labels.end() ? id : pplay::tr(label->second);
+    }
+
     bool isSearchPromptPath(const std::string &path) {
         const auto p = pathParts(path);
         return p.size() == 2 && p[0] == ".p2play" && p[1] == "search";
@@ -775,9 +843,10 @@ namespace pplay::P2Play {
                 !std::all_of(list.pubkey.begin(), list.pubkey.end(), [](unsigned char c) {
                     return std::isxdigit(c) != 0;
                 })) continue;
-            list.name = item.value("name", list.pubkey.substr(0, 12));
-            list.description = item.value("description", std::string());
-            list.meta = item.value("type", std::string("catalog")) == "meta";
+            list.name = item.value("name", json()).is_string() ?
+                item["name"].get<std::string>() : list.pubkey.substr(0, 12);
+            if (item.value("description", json()).is_string()) list.description = item["description"].get<std::string>();
+            list.meta = item.value("type", json()) == "meta";
             if (list.meta) {
                 const json children = item.value("items", json::array());
                 if (children.is_array()) for (const auto &child : children) {
@@ -817,7 +886,8 @@ namespace pplay::P2Play {
         details->title = source.value("title", std::string("Untitled"));
         details->size = source.value("size", int64_t(0));
         details->date = source.value("date", int64_t(0));
-        details->files = source.value("files", 0);
+        details->files = catalogFileCount(source);
+        details->provenance = catalogProvenance(source);
         const json tags = source.value("tags", json::array());
         if (tags.is_array()) {
             for (const auto &tag : tags) {
@@ -909,7 +979,8 @@ namespace pplay::P2Play {
             record->title = source.value("title", std::string("Untitled"));
             record->size = source.value("size", int64_t(0));
             record->date = source.value("date", int64_t(0));
-            record->files = source.value("files", 0);
+            record->files = catalogFileCount(source);
+            record->provenance = catalogProvenance(source);
             const json tags = source.value("tags", json::array());
             if (tags.is_array()) for (const auto &tag : tags) if (tag.is_string()) record->tags.push_back(tag.get<std::string>());
         }
@@ -1135,12 +1206,26 @@ namespace pplay::P2Play {
             std::stable_sort(ordered.begin(), ordered.end(), [](const json &a, const json &b) {
                 return a.value("date", int64_t(0)) > b.value("date", int64_t(0));
             });
+            ListNames names;
+            if (std::any_of(ordered.begin(), ordered.end(), [](const json &record) {
+                    const json *lists = nullptr;
+                    return arrayAt(record, "lists", &lists) && !lists->empty();
+                })) {
+                // One best-effort lookup for the whole result set, never one request per hit.
+                std::vector<CatalogList> catalogs;
+                std::string listError;
+                if (getCatalogLists(context, timeout, &catalogs, &listError)) {
+                    for (const auto &catalog : catalogs) names.emplace(catalog.pubkey, catalog.name);
+                }
+            }
             for (const auto &record : ordered) {
                 const std::string hash = record.value("hash", std::string());
                 if (hash.empty()) continue;
-                files.push_back(directory(dateLabel(record.value("date", int64_t(0))) + "  |  " +
-                                          record.value("title", std::string("Untitled")),
-                                          virtualPath(context, {".p2play", "result", hash})));
+                const auto provenance = catalogProvenance(record, names, selectedLists);
+                auto label = dateLabel(record.value("date", int64_t(0))) + "  |  " +
+                             record.value("title", std::string("Untitled"));
+                if (!provenance.empty()) label += "  |  " + provenance;
+                files.push_back(directory(label, virtualPath(context, {".p2play", "result", hash})));
             }
             return files;
         }

@@ -14,10 +14,10 @@ namespace pplay::P2Play {
 
     struct TorrentFile { int index = -1; std::string path; int64_t size = 0; };
     struct TorrentInfo { std::string hash, title; int64_t size = 0; std::vector<TorrentFile> files; };
-    struct CatalogRecord { std::string hash, title; int64_t size = 0, date = 0; int files = 0; std::vector<std::string> tags; };
+    struct CatalogRecord { std::string hash, title; int64_t size = 0, date = 0; int files = 0; std::vector<std::string> tags; std::string provenance; };
     struct CatalogDetails {
         std::string title, description, posterBytes, posterCacheKey;
-        std::string descriptionError, posterError;
+        std::string descriptionError, posterError, provenance;
         int64_t size = 0, date = 0;
         int files = 0;
         std::vector<std::string> tags;
@@ -33,6 +33,8 @@ namespace pplay::P2Play {
         int64_t bytes = 0, presentBytes = 0;
         bool selected = true, present = true;
     };
+    // Display only: policy matching and POSTs must use the raw shard ID.
+    std::string shardLabel(const std::string &id);
     struct ListPolicy {
         std::vector<std::string> requested;
         std::vector<ShardInfo> shards;
