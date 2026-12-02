@@ -155,14 +155,24 @@ void Main::show(MenuType type) {
             return;
         }
         std::string root = Paths::ensureTrailingSlash(network);
-        std::string path = config->getOption(PPLAYConfig::networkLastOption(currentModuleIndex))->getString();
-        if (pplayIo->getDeviceType(path) == pplay::Io::DeviceType::Local || !c2d::Utility::startWith(path, root)
-            || path.empty()) {
+        const char *lastOption = PPLAYConfig::networkLastOption(currentModuleIndex);
+        std::string path = config->getOption(lastOption)->getString();
+        const auto networkType = pplayIo->getNetworkType(root);
+        const bool p2playNetwork = networkType == pplay::Io::NetworkType::P2Play ||
+                                   networkType == pplay::Io::NetworkType::P2PlayEmbedded;
+        if (pplayIo->getDeviceType(path) == pplay::Io::DeviceType::Local ||
+            !c2d::Utility::startWith(path, root) || path.empty()) {
             path = root;
         }
-        std::string dirPath = pplay::Io::get()->getDeviceType(path) == pplay::Io::DeviceType::P2Play
-                                      ? pplay::P2Play::libraryDirectoryForFile(path)
-                                      : std::string();
+        if (p2playNetwork &&
+            !pplay::P2Play::isLibraryListingPath(path) &&
+            !pplay::P2Play::isLibraryDirectoryPath(path)) {
+            // Migrate old saved catalog/list/search locations before getDir() can
+            // block startup on a remote enumeration. Only the native library is restored.
+            path = root;
+            config->getOption(lastOption)->setString(path);
+        }
+        std::string dirPath = p2playNetwork ? pplay::P2Play::directoryForRestore(path) : std::string();
         if (dirPath.empty()) dirPath = Paths::extractDirPath(path);
         if (!filer->getDir(dirPath)) {
             if (!filer->getDir(root)) {
@@ -367,7 +377,23 @@ void Main::syncLastLocation() {
     if (currentModuleIndex == 0) return;
     MediaFile selected = filer->getSelection();
     std::string selectedPath = selected.path.empty() ? filer->getPath() + "/.." : selected.path;
-    std::string path = Paths::normalizePath(selectedPath);
+    // P2Play stores only the native library location. Every other virtual catalog
+    // (and temporary local file-picker path) collapses to the configured server root.
+    bool p2playNetwork = false;
+    std::string p2playRoot;
+    if (currentModuleIndex > 0) {
+        p2playRoot = Paths::ensureTrailingSlash(
+            config->getOption(PPLAYConfig::networkOption(currentModuleIndex))->getString());
+        const auto type = pplayIo->getNetworkType(p2playRoot);
+        p2playNetwork = type == pplay::Io::NetworkType::P2Play ||
+                        type == pplay::Io::NetworkType::P2PlayEmbedded;
+    }
+    const std::string currentPath = filer->getPath();
+    const bool keepLibraryLocation = p2playNetwork &&
+        (pplay::P2Play::isLibraryListingPath(currentPath) ||
+         pplay::P2Play::isLibraryDirectoryPath(currentPath));
+    std::string path = Paths::normalizePath(
+        p2playNetwork ? (keepLibraryLocation ? currentPath : p2playRoot) : selectedPath);
 
     if (currentModuleIndex > 0) {
         pplay::Utility::log(

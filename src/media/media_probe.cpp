@@ -128,7 +128,13 @@ static bool unreachable(const std::string &path) {
 }
 
 void MediaProbe::request(const MediaFile &file) {
-    // A known stream layout may still have no usable duration.
+    auto *io = pplay::Io::get();
+    // P2Play owns all media probing on its server, including embedded MediaMesh.
+    // The local MediaProbe remains available for TorrServer and other transports.
+    if (io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play) {
+        pending = false;
+        return;
+    }
     if (!pplay::Utility::isMedia(file) || file.mediaInfo.duration > 0
         || c2d::Utility::endsWith(file.name, ".m3u", false) || c2d::Utility::endsWith(file.name, ".m3u8", false)
         || tried.count(file.path) > 0 || unreachable(file.path)) {
@@ -151,7 +157,9 @@ void MediaProbe::requestDuration(const MediaFile &file) {
 }
 
 void MediaProbe::requestBackground(const MediaFile &file) {
-    if (!pplay::Utility::isMedia(file) || file.mediaInfo.duration > 0
+    auto *io = pplay::Io::get();
+    if ((io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play)
+        || !pplay::Utility::isMedia(file) || file.mediaInfo.duration > 0
         || c2d::Utility::endsWith(file.name, ".m3u", false) || c2d::Utility::endsWith(file.name, ".m3u8", false)
         || tried.count(file.path) > 0 || unreachable(file.path)) {
         return;
@@ -220,6 +228,15 @@ bool MediaProbe::poll(MediaFile *file) {
 int MediaProbe::run(void *data) {
     auto *self = (MediaProbe *) data;
     auto *io = pplay::Io::get();
+    // Defensive guard: even a stale queued job must never open a P2Play stream locally.
+    if (io != nullptr &&
+        io->getDeviceType(io->originalPath(self->job.path)) == pplay::Io::DeviceType::P2Play) {
+        self->failed = true;
+        self->error = "P2Play media probing is server-owned";
+        self->probed = true;
+        self->done = true;
+        return 0;
+    }
     const bool restoreTransientState = io != nullptr && io->prepareMediaProbe(self->job.path);
     const std::string url = io != nullptr ? io->mediaProbeUrl(self->job.path) : self->job.path;
     std::string error;
@@ -227,25 +244,19 @@ int MediaProbe::run(void *data) {
     bool failed = true;
     pplay::Utility::log(pplay::Utility::LogLevel::Info, "MediaProbe: start " + url);
     {
-        // one at a time with the other network threads (Switch)
+        // TorrServer and other non-P2Play transports retain the original local FFmpeg path.
         pplay::Utility::NetworkLock lock;
         AVFormatContext *ctx = pplay::AvOpen::open(url, &error);
         if (ctx != nullptr) {
             pplay::Utility::log(pplay::Utility::LogLevel::Debug, "MediaProbe: opened");
             std::vector<AVDictionary *> options(ctx->nb_streams, nullptr);
-            for (auto &option: options) {
-                av_dict_set(&option, "threads", "1", 0);
-            }
+            for (auto &option: options) av_dict_set(&option, "threads", "1", 0);
             int res = avformat_find_stream_info(ctx, options.empty() ? nullptr : options.data());
-            for (auto &option: options) {
-                av_dict_free(&option);
-            }
+            for (auto &option: options) av_dict_free(&option);
             pplay::Utility::log(pplay::Utility::LogLevel::Debug, "MediaProbe: stream info read");
             info = read(ctx);
             failed = res < 0 || (info.videos.empty() && info.audios.empty());
-            if (failed && error.empty()) {
-                error = res < 0 ? "no stream info" : "no streams";
-            }
+            if (failed && error.empty()) error = res < 0 ? "no stream info" : "no streams";
             if (info.hasCover()) {
                 std::string coverError;
                 pplay::Cover::save(ctx, url, &coverError);
@@ -255,9 +266,7 @@ int MediaProbe::run(void *data) {
     }
     // errors (network...) not cached: tried again
     info.known = !failed;
-    if (!failed) {
-        info.save(self->job);
-    }
+    if (!failed) info.save(self->job);
     self->failed = failed;
     self->error = error;
     self->job.mediaInfo = info;

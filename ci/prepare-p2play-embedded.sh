@@ -39,15 +39,20 @@ git -C "$CORE" submodule sync --recursive
 git -C "$CORE" submodule update --init --recursive
 # pPlay-owned compatibility fix for the workflow-selected embedded core. Idempotent on CI caches;
 # refuse an incompatible checkout instead of silently building without the fix.
-PATCH="$ROOT/ci/patches/p2play-http-shutdown.patch"
-if git -C "$CORE" apply --reverse --check "$PATCH" 2>/dev/null; then
-    : # already applied
-elif git -C "$CORE" apply --check "$PATCH"; then
-    git -C "$CORE" apply "$PATCH"
-else
-    echo "Embedded HTTP shutdown patch does not match P2Play checkout" >&2
-    exit 1
-fi
+apply_core_patch() {
+    local patch="$1"
+    local label="$2"
+    if git -C "$CORE" apply --reverse --check "$patch" 2>/dev/null; then
+        : # already applied
+    elif git -C "$CORE" apply --check "$patch"; then
+        git -C "$CORE" apply "$patch"
+    else
+        echo "Embedded $label patch does not match P2Play checkout" >&2
+        exit 1
+    fi
+}
+apply_core_patch "$ROOT/ci/patches/p2play-http-shutdown.patch" "HTTP shutdown"
+python3 "$ROOT/ci/patch-p2play-catalog-tags.py" "$CORE"
 "$CORE/ci/boost-headers.sh" "$BOOST_VERSION" "$BOOST"
 
 export P2PLAY_EMBEDDED_SOURCE_DIR="$CORE"

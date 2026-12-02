@@ -23,6 +23,7 @@
         android:appCategory="video"
         android:banner="@drawable/banner"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:hardwareAccelerated="true"
         android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="true"

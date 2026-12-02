@@ -44,6 +44,16 @@ namespace {
                 return 0;
         }
     }
+
+    // mpv property notifications are intentionally coalesced and are not
+    // guaranteed for every change. The watchdog needs fresh samples even when
+    // no PROPERTY_CHANGE arrives, so keep these values asynchronously reconciled.
+    bool pollContinuously(const std::string &name) {
+        return name == "playback-time" || name == "estimated-frame-number" ||
+               name == "demuxer-cache-duration" || name == "paused-for-cache" ||
+               name == "cache-speed" || name == "pause" ||
+               name == "idle-active" || name == "eof-reached";
+    }
 }
 
 void Mpv::watchProperties() {
@@ -71,14 +81,19 @@ void Mpv::pollProperties() {
     const auto now = std::chrono::steady_clock::now();
     for (const auto &watchedProperty: watched) {
         auto &p = props[watchedProperty.first];
-        if (!p.watched || p.pending || now < p.nextPoll || (p.known && now >= refreshUntil)) continue;
+        const bool continuous = pollContinuously(watchedProperty.first);
+        if (!p.watched || p.pending || now < p.nextPoll ||
+            (!continuous && p.known && now >= refreshUntil)) continue;
         // Dedicated ids cannot collide with observation, commands or external-track replies.
         const uint64_t id = 0x50524F5000000000ULL + ++propertyQueryId;
         if (mpv_get_property_async(handle, id, watchedProperty.first, watchedProperty.second) >= 0) {
             p.pending = id;
             propertyQueries.emplace(id, PropertyQuery{watchedProperty.first, refreshGeneration, p.version});
         }
-        p.nextPoll = now + std::chrono::milliseconds(50);
+        // 120 ms is frequent enough for stall detection while avoiding a synchronous
+        // read or per-frame mpv core wakeup. Other properties are reconciled only
+        // after a state-changing command/event.
+        p.nextPoll = now + std::chrono::milliseconds(continuous ? 120 : 50);
     }
 }
 
@@ -98,6 +113,15 @@ bool Mpv::propertyReply(mpv_event *event) {
     p.snapshotOk = event->error >= 0 && reply && reply->format != MPV_FORMAT_NONE && reply->data;
     p.snapshotKnown = true;
     if (p.snapshotOk) p.snapshot = valueOf(reply->format, reply->data);
+
+    if (pollContinuously(query.name)) {
+        // Keep the normal cache fresh beyond the short post-command reconciliation
+        // window. The generation/version checks above ensure this reply cannot
+        // overwrite a newer observer update or a different playback state.
+        p.ok = p.snapshotOk;
+        if (p.ok) p.value = p.snapshot;
+        p.known = true;
+    }
     return true;
 }
 

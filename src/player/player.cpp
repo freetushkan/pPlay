@@ -38,6 +38,8 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
     Vector2f pos = main->getSize();
     Player::setPosition(pos);
     Player::setOrigin(Origin::BottomRight);
+    // Store offsets from the bottom-right corner, not absolute screen coordinates.
+    miniaturePosition = {-16 * main->getScaling().x, -16 * main->getScaling().y};
 
     tweenScale = new TweenScale({0.25f, 0.25f}, {1.0f, 1.0f}, 0.5f);
     Player::add(tweenScale);
@@ -196,11 +198,8 @@ bool Player::load(const MediaFile &f, bool firstTry, const std::string &options)
         holdFrom = -1;
     }
     reloadPending = false;
-    watchTime = -1;
-    watchFrame = -1;
-    watchCache = -1;
-    stallClock.restart();
-    progressClock.restart();
+    watchClock.restart();
+    playbackWatchdog.reset(0.0);
     lastProgressSave = 0;
     lastKnownDuration = 0;
     lastKnownPosition = 0;
@@ -347,19 +346,20 @@ void Player::onLoadEvent() {
 }
 
 void Player::updateFrame() {
-    float scale = getScale().x;
-    float alpha = isVisible() ? std::max(0.0f, std::min(1.0f, (1 - scale) / 0.75f)) : 0;
-    if (alpha <= 0) {
+    const float scale = getScale().x;
+    const float alpha = isVisible() ? std::max(0.0f, std::min(1.0f, (1 - scale) / 0.75f)) : 0;
+    if (alpha <= 0 || fullscreen) {
         frame->setVisibility(Visibility::Hidden);
         return;
     }
-    // in the parent's coordinates (as the frame): no window scaling (a resized window)
-    FloatRect bounds = getTransform().transformRect(getLocalBounds());
+    // In the parent's coordinates (as the frame): no window scaling (a resized window).
+    const FloatRect bounds = getTransform().transformRect(getLocalBounds());
     frame->setPosition(std::round(bounds.left), std::round(bounds.top));
     frame->setSize(std::round(bounds.left + bounds.width) - std::round(bounds.left),
                    std::round(bounds.top + bounds.height) - std::round(bounds.top));
     Color color = COLOR_ACCENT;
-    color.a = (uint8_t) (255 * alpha);
+    // The unselected miniature uses the same subdued accent as the current breadcrumb.
+    color.a = (uint8_t) (255 * alpha * (miniatureSelected ? 1.0f : 0.28f));
     frame->setOutlineColor(color);
     frame->setVisibility(Visibility::Visible);
 }
@@ -388,6 +388,11 @@ void Player::refreshPlaybackQueue() {
 }
 
 void Player::onUpdate() {
+    if (miniatureSelected && miniatureSnapPending &&
+        miniatureMoveClock.getElapsedTime().asMilliseconds() >= 350) {
+        miniatureSnapPending = false;
+        snapMiniatureToNearestEdge();
+    }
     updateServerProgress();
     mpv->setKeepOpen(!isPlaylistFile()
                      && main->getConfig()->getOption(OPT_PLAYBACK_MODE)->getInteger() == 0
@@ -528,7 +533,6 @@ void Player::resume() {
         // Keep the EOF latch until the observed eof-reached flag clears;
         // otherwise the next update could pause the just-restarted file again.
         mpv->seekTo(0, true);
-        progressClock.restart();
         lastProgressSave = 0;
     }
     mpv->resume();
@@ -572,6 +576,84 @@ bool Player::isFullscreen() {
     return fullscreen;
 }
 
+void Player::selectMiniature() {
+    if (fullscreen || mpv->isStopped()) return;
+    miniatureSelected = true;
+    setVisibility(Visibility::Visible, true);
+}
+
+void Player::deselectMiniature() {
+    miniatureSelected = false;
+    miniatureSnapPending = false;
+}
+
+void Player::moveMiniature(float dx, float dy, bool animate) {
+    if (fullscreen || (dx == 0.0f && dy == 0.0f)) return;
+    const Vector2f window = main->getSize();
+    const Vector2f size = getSize() * 0.25f;
+    const float minX = std::min(0.0f, size.x - window.x);
+    const float minY = std::min(0.0f, size.y - window.y);
+    miniaturePosition.x = std::max(minX, std::min(0.0f, miniaturePosition.x + dx));
+    miniaturePosition.y = std::max(minY, std::min(0.0f, miniaturePosition.y + dy));
+
+    // Leaving the weak (15%) edge zone makes the position user-controlled and
+    // prevents automatic relocation when the active panel changes.
+    const float edgeZone = window.x * 0.15f;
+    if (miniatureDock == MiniatureDock::Right && miniaturePosition.x < -edgeZone) {
+        miniatureDock = MiniatureDock::Free;
+    } else if (miniatureDock == MiniatureDock::Left
+               && miniaturePosition.x > minX + edgeZone) {
+        miniatureDock = MiniatureDock::Free;
+    }
+
+    const Vector2f target = window + miniaturePosition;
+    if (animate) {
+        tweenPosition->setFromTo(getPosition(), target, 0.12f);
+        tweenPosition->play(TweenDirection::Forward, true);
+        miniatureSnapPending = true;
+        miniatureMoveClock.restart();
+    } else {
+        // Do not restart a short tween on every touch/mouse motion event: it
+        // continually resets before becoming visible, so the miniature appears stuck.
+        tweenPosition->setState(TweenState::Stopped);
+        setPosition(target);
+        miniatureSnapPending = false;
+    }
+}
+
+void Player::snapMiniatureToNearestEdge() {
+    miniatureSnapPending = false;
+    if (fullscreen) return;
+    const Vector2f window = main->getSize();
+    const Vector2f size = getSize() * 0.25f;
+    const float minX = std::min(0.0f, size.x - window.x);
+    const float edgeZone = window.x * 0.15f;
+    if (miniaturePosition.x >= -edgeZone) {
+        miniatureDock = MiniatureDock::Right;
+        miniaturePosition.x = 0;
+    } else if (miniaturePosition.x <= minX + edgeZone) {
+        miniatureDock = MiniatureDock::Left;
+        miniaturePosition.x = minX;
+    } else {
+        miniatureDock = MiniatureDock::Free;
+    }
+    const Vector2f target = window + miniaturePosition;
+    tweenPosition->setFromTo(getPosition(), target, 0.18f);
+    tweenPosition->play(TweenDirection::Forward, true);
+}
+
+void Player::alignMiniatureWithPanel(bool detailsFocused) {
+    if (fullscreen || miniatureDock == MiniatureDock::Free) return;
+    const Vector2f window = main->getSize();
+    const Vector2f size = getSize() * 0.25f;
+    // Details are on the right, so dock left; the file list is on the left, so dock right.
+    miniatureDock = detailsFocused ? MiniatureDock::Left : MiniatureDock::Right;
+    miniaturePosition.x = detailsFocused ? std::min(0.0f, size.x - window.x) : 0.0f;
+    const Vector2f target = window + miniaturePosition;
+    tweenPosition->setFromTo(getPosition(), target, 0.28f);
+    tweenPosition->play(TweenDirection::Forward, true);
+}
+
 void Player::setFullscreen(bool fs, bool hide) {
 
     if (fs == fullscreen) {
@@ -584,22 +666,28 @@ void Player::setFullscreen(bool fs, bool hide) {
     fullscreen = fs;
 
     if (!fullscreen) {
+        miniatureSelected = false;
+        miniatureSnapPending = false;
         if (hide) {
             setVisibility(Visibility::Hidden, true);
         } else {
             tweenScale->play(TweenDirection::Backward);
-            tweenPosition->play(TweenDirection::Backward);
+            tweenPosition->setFromTo(getPosition(), main->getSize() + miniaturePosition, 0.5f);
+            tweenPosition->play(TweenDirection::Forward, true);
         }
         osd->hide();
         hideMenus();
         main->getFiler()->setVisibility(Visibility::Visible, true);
         main->getStatusBar()->setVisibility(Visibility::Visible, true);
     } else {
+        miniatureSelected = false;
+        miniatureSnapPending = false;
         main->getFiler()->setVisibility(Visibility::Hidden, true);
         main->getStatusBar()->setVisibility(Visibility::Visible, true);
         setVisibility(Visibility::Visible, true);
         tweenScale->play(TweenDirection::Forward);
-        tweenPosition->play(TweenDirection::Forward);
+        tweenPosition->setFromTo(getPosition(), main->getSize(), 0.5f);
+        tweenPosition->play(TweenDirection::Forward, true);
         osd->peek();
     }
 }

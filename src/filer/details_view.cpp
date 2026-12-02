@@ -3,6 +3,7 @@
 //
 
 #include <algorithm>
+#include <iomanip>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -13,6 +14,8 @@
 #include "worker.h"
 #include "io.h"
 #include "p2play.h"
+#include "p2play_identifier_tag.h"
+#include "p2play_list_ui.h"
 #include "encodings.h"
 #include "clip_rect.h"
 #include "filer.h"
@@ -23,6 +26,7 @@
 #include "poster_cache.h"
 #include "offline.h"
 #include "details_info.h"
+#include "details_poster_order.h"
 #include "details_view.h"
 #include "folder_marks.h"
 #include "text_wrap.h"
@@ -31,6 +35,8 @@
 #include "saved.h"
 #include "playlists.h"
 #include "media_info.h"
+#include "format_rate.h"
+#include "pointer_transform.h"
 
 using namespace c2d;
 
@@ -39,7 +45,16 @@ struct CatalogDetailsJob {
     int timeout = 15;
     unsigned int generation = 0;
     pplay::P2Play::CatalogDetails details;
-    std::string error;
+    std::string error, refreshError;
+    bool tagsOnly = false;
+    bool refreshMetadata = false;
+    bool setTorrentPoster = false;
+    bool torrentPosterSet = false;
+    bool detailsLoaded = false;
+    bool providerRefresh = false;
+    pplay::P2Play::FileMediaInfo fileMedia;
+    std::string fileMediaError;
+    bool fileMediaLoaded = false;
     bool ok = false;
     std::atomic<bool> done{false};
 };
@@ -47,8 +62,55 @@ struct CatalogDetailsJob {
 namespace {
     int loadCatalogDetails(void *data) {
         auto *job = static_cast<CatalogDetailsJob *>(data);
-        job->ok = pplay::P2Play::getCatalogDetails(job->path, job->hash, job->timeout,
-                                                   &job->details, &job->error);
+        if (job->setTorrentPoster) {
+            job->torrentPosterSet = pplay::P2Play::setFileAsTorrentPoster(job->path, job->timeout, &job->error);
+            job->ok = job->torrentPosterSet;
+            if (job->torrentPosterSet) {
+                job->detailsLoaded = pplay::P2Play::getLibraryTorrentDetails(
+                    job->path, job->hash, job->timeout, &job->details, &job->refreshError);
+            }
+        } else if (job->tagsOnly) {
+            job->ok = pplay::P2Play::getLibraryTorrentDetails(job->path, job->hash, job->timeout,
+                                                              &job->details, &job->error);
+            job->detailsLoaded = job->ok;
+            // P2Play probes the selected file on the server. One GET reads its cache
+            // and starts the server-side probe itself on a cache miss.
+            if (pplay::P2Play::isLibraryFilePath(job->path)) {
+                job->fileMediaLoaded = pplay::P2Play::getFileMediaInfo(
+                    job->path, job->timeout, &job->fileMedia, &job->fileMediaError);
+            }
+        } else {
+            job->ok = pplay::P2Play::getCatalogDetails(job->path, job->hash, job->timeout,
+                                                       &job->details, &job->error);
+            job->detailsLoaded = job->ok;
+        }
+        if (job->ok && job->refreshMetadata && job->tagsOnly) {
+            bool hasProviderId = false;
+            for (const auto &tag : job->details.tags) {
+                pplay::P2PlayIdentifierTag::Identifier identifier;
+                if (pplay::P2PlayIdentifierTag::parseIdentifierTagOrLegacy(tag, &identifier) &&
+                    (identifier.provider == "imdb" || identifier.provider == "kinopoisk")) {
+                    hasProviderId = true;
+                    break;
+                }
+            }
+            const bool metadataRefreshQueued = pplay::P2Play::requestMetadataRefresh(
+                job->path, job->timeout, &job->refreshError);
+            job->providerRefresh = hasProviderId && metadataRefreshQueued;
+            if (metadataRefreshQueued) {
+                pplay::P2Play::CatalogDetails refreshed;
+                std::string refreshDetailsError;
+                if (pplay::P2Play::getLibraryTorrentDetails(job->path, job->hash, job->timeout,
+                                                            &refreshed, &refreshDetailsError)) {
+                    job->details = std::move(refreshed);
+                    job->detailsLoaded = true;
+                } else {
+                    if (!job->refreshError.empty()) job->refreshError += "; ";
+                    job->refreshError += refreshDetailsError.empty()
+                        ? "updated torrent details could not be reloaded" : refreshDetailsError;
+                }
+            }
+        }
         job->done.store(true, std::memory_order_release);
         return 0;
     }
@@ -121,8 +183,15 @@ DetailsView::~DetailsView() {
     delete (catalogJob);
     catalogJob = nullptr;
     delete (loader);
-    delete (posterTexture);
+    loader = nullptr;
+    if (poster != nullptr && placeholder != nullptr) {
+        poster->setTexture(placeholder, true);
+    }
+    Texture *ownedPoster = posterTexture;
+    posterTexture = nullptr;
+    if (ownedPoster != nullptr) delete ownedPoster;
     delete (placeholder);
+    placeholder = nullptr;
 }
 
 bool DetailsView::isResettable(const MediaFile &file) {
@@ -144,7 +213,12 @@ bool DetailsView::isWatched(const MediaFile &file, double position) {
 }
 
 void DetailsView::setFile(const MediaFile &f) {
-    const bool changed = f.path != file.path || f.name != file.name;
+    const bool changed = f.path != file.path || f.name != file.name || f.type != file.type;
+    const pplay::DetailsInfo info = pplay::DetailsInfo::of(f);
+    const bool displayInfoChanged = changed || info.title != fileInfoTitle || info.details != fileInfoDetails;
+    const bool artworkChanged = changed || info.cover != posterFileCover ||
+                                info.poster != posterInfoUrl || folderCover != posterFolderCover;
+    std::shared_ptr<pplay::P2Play::CatalogDetails> cachedCatalogDetails;
     if (changed) {
         scroll = scrollShown = 0;
         posterError.clear();
@@ -152,45 +226,121 @@ void DetailsView::setFile(const MediaFile &f) {
         catalogPending = false;
         catalogRequestPath.clear();
         catalogRequestHash.clear();
+        catalogRequestTagsOnly = false;
+        catalogSetTorrentPosterRequested = false;
         // looked at: kept by the cleanups
         if (f.type == Io::Type::File) {
             MediaInfo::touch(f);
             pplay::Saved::touch(f.path);
         }
-        if (pplay::P2Play::isSearchResultPath(f.path)) {
-            catalogRequestHash = pplay::P2Play::searchResultHash(f.path);
-            if (!catalogRequestHash.empty()) {
-                catalogRequestPath = f.path;
-                auto *io = pplay::Io::get();
-                catalogRequestTimeout = io != nullptr ? io->networkTimeout(f.path) : 15;
+        catalogRequestHash = pplay::P2Play::catalogRecordHashForDetails(f.path);
+        if (!catalogRequestHash.empty()) {
+            catalogRequestPath = f.path;
+            catalogRequestTagsOnly = !pplay::P2Play::isSearchResultPath(f.path);
+            auto *io = pplay::Io::get();
+            catalogRequestTimeout = io != nullptr ? io->networkTimeout(f.path) : 15;
+            const std::string baseCacheKey =
+                pplay::P2Play::catalogDetailsCacheKey(f.path, catalogRequestHash);
+            const std::string cacheKey = baseCacheKey +
+                (catalogRequestTagsOnly ? "\n:library" : "\n:catalog");
+            const bool cachedDetailsFound = !baseCacheKey.empty() &&
+                !catalogMetadataRefreshRequested && !catalogMetadataRefreshPending &&
+                catalogDetailsCache.get(cacheKey, &cachedCatalogDetails);
+            const bool cachedPosterAvailable = !cachedCatalogDetails ||
+                cachedCatalogDetails->posterCacheKey.empty() ||
+                !pplay::PosterCache::find(cachedCatalogDetails->posterCacheKey).empty();
+            const bool needsServerFileMedia = f.type == Io::Type::File &&
+                pplay::P2Play::isLibraryFilePath(f.path) && !f.mediaInfo.p2playProbeDone &&
+                pplay::Utility::isMedia(f);
+            if (!cachedDetailsFound || !cachedPosterAvailable || needsServerFileMedia) {
+                cachedCatalogDetails.reset();
                 catalogPending = true;
                 catalogRequestClock.restart();
             }
         }
     }
+
     file = f;
-    pplay::DetailsInfo info = pplay::DetailsInfo::of(file);
-    heading = info.title;
-    details = info.details;
-    // the file own cover, the directory one, the torrent one: the next one if it fails
-    posterUrls.clear();
-    // offline: the cached ones only (local pictures too), nothing asked from the network
-    bool offline = pplay::Offline::isOffline(file.path);
-    const bool catalogResult = pplay::P2Play::isSearchResultPath(file.path);
-    const std::string p2playCover = catalogResult ? std::string() : pplay::P2Play::coverPath(file.path);
-    for (auto &url: {info.cover, p2playCover, file.type == Io::Type::File ? folderCover : "",
-                     catalogResult ? std::string() : info.poster}) {
-        bool local = c2d::Utility::startWith(url, "dir:") && url.find("://") == std::string::npos;
-        if (!url.empty() && (!offline || local || !pplay::PosterCache::find(url).empty())) {
-            posterUrls.push_back(url);
+    if (displayInfoChanged) {
+        heading = info.title;
+        details = info.details;
+        fileInfoTitle = info.title;
+        fileInfoDetails = info.details;
+    }
+
+    if (artworkChanged) {
+        posterUrls.clear();
+        filePosterCount = 0;
+        const bool offline = pplay::Offline::isOffline(file.path);
+        const bool catalogResult = pplay::P2Play::isSearchResultPath(file.path);
+        const std::string p2playFileCover = catalogResult || file.type != Io::Type::File ||
+            !file.mediaInfo.p2playHasCover
+            ? std::string() : pplay::P2Play::fileCoverPath(file.path);
+        const std::string p2playCover = catalogResult ? std::string() : pplay::P2Play::coverPath(file.path);
+        std::set<std::string> uniquePosters;
+        auto addPoster = [&](const std::string &url, bool fileSpecific) {
+            const bool local = c2d::Utility::startWith(url, "dir:") && url.find("://") == std::string::npos;
+            if (!url.empty() && uniquePosters.insert(url).second &&
+                (!offline || local || !pplay::PosterCache::find(url).empty())) {
+                posterUrls.push_back(url);
+                if (fileSpecific) ++filePosterCount;
+            }
+        };
+        if (pplay::P2Play::isLibraryFilePath(file.path)) {
+            // P2Play has already applied the torrent-wide source order on the server:
+            // in-torrent images, embedded artwork in every video, or audio-only files,
+            // then a frame from the main video as the final fallback.
+            // That canonical result must precede the selected-file artwork fallback.
+            addPoster(p2playCover, true);
+            addPoster(p2playFileCover, true);
+            addPoster(info.cover, true);
+            addPoster(file.type == Io::Type::File ? folderCover : "", false);
+            addPoster(catalogResult ? std::string() : info.poster, false);
+        } else {
+            // TorrServer and every other transport keep their original local poster order.
+            addPoster(info.cover, true);
+            addPoster(p2playFileCover, true);
+            addPoster(p2playCover, false);
+            addPoster(file.type == Io::Type::File ? folderCover : "", false);
+            addPoster(catalogResult ? std::string() : info.poster, false);
+        }
+
+        if (changed && cachedCatalogDetails) {
+            applyCatalogDetails(*cachedCatalogDetails, true);
+        } else if (!catalogRequestHash.empty() &&
+               !catalogMetadataRefreshRequested && !catalogMetadataRefreshPending) {
+            const std::string baseCacheKey =
+                pplay::P2Play::catalogDetailsCacheKey(file.path, catalogRequestHash);
+            const std::string cacheKey = baseCacheKey +
+                (catalogRequestTagsOnly ? "\n:library" : "\n:catalog");
+            if (!baseCacheKey.empty() &&
+                catalogDetailsCache.get(cacheKey, &cachedCatalogDetails) && cachedCatalogDetails) {
+                applyCatalogDetails(*cachedCatalogDetails, true);
+            }
+        }
+
+        const std::string wanted = nextPoster();
+        if (wanted != shownPoster) hidePoster();
+        posterUrl = wanted;
+        loader->request(posterUrl == shownPoster ? "" : posterUrl, file.path);
+        posterFileCover = info.cover;
+        posterFolderCover = folderCover;
+        posterInfoUrl = info.poster;
+    } else if (!catalogRequestHash.empty() &&
+               !catalogMetadataRefreshRequested && !catalogMetadataRefreshPending) {
+        // setSelection() feeds the same file back after input actions and media-probe updates.
+        // Refresh catalog text, but do not reset poster candidates, hide the Sprite, or free
+        // the GL texture while the visible artwork identity is unchanged.
+        const std::string baseCacheKey =
+            pplay::P2Play::catalogDetailsCacheKey(file.path, catalogRequestHash);
+        const std::string cacheKey = baseCacheKey +
+            (catalogRequestTagsOnly ? "\n:library" : "\n:catalog");
+        if (!baseCacheKey.empty() &&
+            catalogDetailsCache.get(cacheKey, &cachedCatalogDetails) && cachedCatalogDetails) {
+            applyCatalogDetails(*cachedCatalogDetails, false);
         }
     }
-    std::string wanted = nextPoster();
-    if (wanted != shownPoster) {
-        hidePoster();
-    }
-    posterUrl = wanted;
-    loader->request(posterUrl == shownPoster ? "" : posterUrl, file.path);
+
     updateHints();
     layout();
 }
@@ -212,6 +362,11 @@ void DetailsView::startCatalogDetails() {
     catalogJob->hash = catalogRequestHash;
     catalogJob->timeout = catalogRequestTimeout;
     catalogJob->generation = catalogGeneration;
+    catalogJob->tagsOnly = catalogRequestTagsOnly;
+    catalogJob->refreshMetadata = catalogMetadataRefreshRequested;
+    catalogJob->setTorrentPoster = catalogSetTorrentPosterRequested;
+    catalogMetadataRefreshRequested = false;
+    catalogSetTorrentPosterRequested = false;
     catalogPending = false;
     catalogWorker = new pplay::Worker(loadCatalogDetails, catalogJob);
 }
@@ -223,16 +378,119 @@ void DetailsView::pollCatalogDetails() {
         delete catalogWorker;
         catalogWorker = nullptr;
         const bool current = catalogJob->generation == catalogGeneration &&
-                             catalogJob->path == file.path &&
-                             pplay::P2Play::isSearchResultPath(file.path);
-        if (current && catalogJob->ok) {
-            applyCatalogDetails(catalogJob->details);
+                             pplay::P2Play::catalogRecordHashForDetails(file.path) == catalogJob->hash;
+        if (current && (catalogJob->ok || catalogJob->fileMediaLoaded)) {
+            if (catalogJob->ok) {
+                if (catalogJob->providerRefresh) catalogProviderRefreshQueued = true;
+                const bool awaitingProviderRefresh = catalogMetadataRefreshPending && catalogProviderRefreshQueued &&
+                    catalogJob->details.metadataUpdated <= catalogMetadataRefreshBaseline &&
+                    catalogMetadataRefreshClock.getElapsedTime().asMilliseconds() < 90000;
+                if (!awaitingProviderRefresh) {
+                    const std::string baseCacheKey =
+                        pplay::P2Play::catalogDetailsCacheKey(catalogJob->path, catalogJob->hash);
+                    const std::string cacheKey = baseCacheKey +
+                        (catalogJob->tagsOnly ? "\n:library" : "\n:catalog");
+                    if (catalogJob->detailsLoaded) {
+                        if (!baseCacheKey.empty()) {
+                            auto cached = std::make_shared<pplay::P2Play::CatalogDetails>(catalogJob->details);
+                            // Images live in the global disk cache; avoid retaining up to 2 MiB per result in RAM.
+                            cached->posterBytes.clear();
+                            catalogDetailsCache.put(cacheKey, std::move(cached));
+                        }
+                        applyCatalogDetails(catalogJob->details);
+                    }
+                    catalogMetadataRefreshPending = false;
+                    catalogProviderRefreshQueued = false;
+                    if (!catalogJob->refreshError.empty()) {
+                        pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                            "P2Play metadata/action refresh: " + catalogJob->refreshError);
+                    }
+                    if (catalogJob->setTorrentPoster && catalogJob->torrentPosterSet) {
+                        main->getStatus()->show("Info", pplay::tr("Torrent poster updated"));
+                    } else if (catalogJob->refreshMetadata) {
+                        main->getStatus()->show(catalogJob->refreshError.empty() ? "Info" : "Error",
+                            pplay::tr(catalogJob->refreshError.empty()
+                                          ? "Metadata updated" : "Metadata update incomplete"));
+                    }
+                }
+            }
+            if (catalogJob->fileMediaLoaded && catalogJob->path == file.path) {
+                const auto &remote = catalogJob->fileMedia;
+                MediaInfo media;
+                media.known = remote.known;
+                media.p2playProbeDone = true;
+                media.p2playHasCover = remote.hasCover;
+                media.p2playCanSetTorrentPoster = remote.canSetTorrentPoster;
+                media.duration = remote.duration;
+                media.format = remote.format;
+                media.title = remote.title;
+                media.artist = remote.artist;
+                media.album = remote.album;
+                media.date = remote.date;
+                media.genre = remote.genre;
+                media.coverUrl = remote.hasCover
+                    ? pplay::P2Play::fileCoverPath(catalogJob->path) : std::string();
+                auto copyTracks = [](const std::vector<pplay::P2Play::MediaTrack> &source,
+                                     std::vector<MediaInfo::Track> *target) {
+                    for (const auto &item : source) {
+                        MediaInfo::Track track;
+                        track.id = item.id;
+                        track.type = item.type;
+                        track.title = item.title;
+                        track.language = item.language;
+                        track.codec = item.codec;
+                        track.channels = item.channels;
+                        track.layout = item.layout;
+                        track.sample_rate = item.sampleRate;
+                        track.width = item.width;
+                        track.height = item.height;
+                        track.fps = item.fps;
+                        track.bit_rate = item.bitRate;
+                        track.isDefault = item.isDefault;
+                        track.forced = item.forced;
+                        track.albumart = item.albumArt;
+                        target->push_back(std::move(track));
+                    }
+                };
+                copyTracks(remote.videos, &media.videos);
+                copyTracks(remote.audios, &media.audios);
+                copyTracks(remote.subtitles, &media.subtitles);
+                file.mediaInfo = std::move(media);
+                // Rebuild Details from the server response. The torrent-level poster
+                // remains first; this file cover is only the selected-file fallback.
+                setFile(file);
+            } else if (!catalogJob->fileMediaError.empty()) {
+                pplay::Utility::log(pplay::Utility::LogLevel::Debug,
+                                    "P2Play selected-file media: " + catalogJob->fileMediaError);
+            }
         } else if (current && !catalogJob->error.empty()) {
             pplay::Utility::log(pplay::Utility::LogLevel::Info,
                                 "P2Play catalog details: " + catalogJob->error);
+            catalogMetadataRefreshPending = false;
+            if (catalogJob->refreshMetadata) {
+                main->getStatus()->show("Error", pplay::tr("Metadata update failed"));
+            }
+            if (catalogJob->setTorrentPoster) {
+                main->getStatus()->show("Error", pplay::tr("Could not set torrent poster"));
+            }
         }
         delete catalogJob;
         catalogJob = nullptr;
+    }
+    if (catalogMetadataRefreshRequested && catalogWorker == nullptr && !catalogPending) {
+        catalogPending = true;
+        catalogRequestClock.restart();
+    }
+    if (catalogMetadataRefreshPending && catalogWorker == nullptr && !catalogPending) {
+        const int64_t elapsed = catalogMetadataRefreshClock.getElapsedTime().asMilliseconds();
+        if (elapsed >= 90000) {
+            catalogMetadataRefreshPending = false;
+            pplay::Utility::log(pplay::Utility::LogLevel::Info, "P2Play provider metadata refresh timed out");
+            main->getStatus()->show("Error", pplay::tr("Metadata update timed out"));
+        } else if (elapsed >= 1500) {
+            catalogPending = true;
+            catalogRequestClock.restart();
+        }
     }
     // Debounce fast navigation through a search result list before issuing HTTP requests.
     if (catalogWorker == nullptr && catalogPending &&
@@ -241,47 +499,131 @@ void DetailsView::pollCatalogDetails() {
     }
 }
 
-void DetailsView::applyCatalogDetails(const pplay::P2Play::CatalogDetails &catalog) {
-    if (!catalog.title.empty()) heading = encoding::fix(catalog.title);
+void DetailsView::applyCatalogDetails(const pplay::P2Play::CatalogDetails &catalog, bool updatePoster) {
+    const bool searchResult = pplay::P2Play::isSearchResultPath(file.path);
+    const bool libraryTorrent = !pplay::P2Play::removeTorrentAction(file.path).empty();
+    const bool catalogEntry = searchResult || libraryTorrent;
+    if (catalogEntry && !catalog.title.empty()) heading = encoding::fix(catalog.title);
+
+    std::vector<std::string> categories;
+    std::vector<pplay::P2PlayIdentifierTag::Identifier> identifiers;
+    for (const auto &tag : catalog.tags) {
+        pplay::P2PlayIdentifierTag::Identifier identifier;
+        if (pplay::P2PlayIdentifierTag::parseIdentifierTagOrLegacy(tag, &identifier)) {
+            identifiers.push_back(std::move(identifier));
+        } else if (tag.rfind("id:", 0) != 0) {
+            categories.push_back(tag);
+        }
+    }
+
     std::ostringstream out;
-    const std::string date = catalogDate(catalog.date);
-    if (!date.empty()) out << pplay::tr("Published") << ": " << date << "\n";
-    if (catalog.size > 0) out << pplay::tr("Size") << ": "
-                              << pplay::Utility::formatSize(static_cast<uint64_t>(catalog.size)) << "\n";
-    if (catalog.files > 0) out << pplay::tr("Files") << ": " << catalog.files << "\n";
-    if (!catalog.provenance.empty()) out << pplay::tr("Catalog sources") << ": "
-                                         << encoding::fix(catalog.provenance) << "\n";
-    if (!catalog.tags.empty()) {
+    if (libraryTorrent) {
+        double downloadSpeed = 0.0;
+        if (pplay::P2Play::libraryDownloadSpeed(file.path, &downloadSpeed)) {
+            const std::string formatted = pplay::RateFormat::bytesPerSecond(downloadSpeed);
+            if (!formatted.empty()) out << pplay::tr("Download speed") << ": " << formatted << "\n";
+        }
+    }
+    if (catalogEntry) {
+        const std::string date = catalogDate(catalog.date);
+        if (!date.empty()) out << pplay::tr("Published") << ": " << date << "\n";
+        if (catalog.size > 0) out << pplay::tr("Size") << ": "
+                                  << pplay::Utility::formatSize(static_cast<uint64_t>(catalog.size)) << "\n";
+        if (catalog.files > 0) out << pplay::tr("Files") << ": " << catalog.files << "\n";
+        if (!catalog.provenance.empty()) out << pplay::tr("Catalog sources") << ": "
+                                             << encoding::fix(catalog.provenance) << "\n";
+    }
+    if (catalog.imdbRating > 0.0) {
+        std::ostringstream rating;
+        rating << pplay::tr("IMDb rating") << ": " << std::fixed << std::setprecision(1)
+               << catalog.imdbRating;
+        if (catalog.imdbVotes > 0) rating << " (" << catalog.imdbVotes << " " << pplay::tr("votes") << ")";
+        out << rating.str() << "\n";
+    }
+    if (catalog.kinopoiskRating > 0.0) {
+        std::ostringstream rating;
+        rating << pplay::tr("Kinopoisk rating") << ": " << std::fixed << std::setprecision(2)
+               << catalog.kinopoiskRating;
+        if (catalog.kinopoiskVotes > 0) rating << " (" << catalog.kinopoiskVotes << " " << pplay::tr("votes") << ")";
+        out << rating.str() << "\n";
+    }
+    for (const auto &identifier : identifiers) {
+        std::string label = identifier.provider == "imdb" ? pplay::tr("IMDb") :
+                            identifier.provider == "kinopoisk" ? pplay::tr("Kinopoisk") :
+                            identifier.provider;
+        if (identifier.provider != "imdb" && identifier.provider != "kinopoisk") {
+            std::transform(label.begin(), label.end(), label.begin(), [](unsigned char ch) {
+                return static_cast<char>(std::toupper(ch));
+            });
+        }
+        out << label << ": " << encoding::fix(identifier.value) << "\n";
+    }
+    if (!categories.empty()) {
         out << pplay::tr("Tags") << ": ";
-        for (size_t i = 0; i < catalog.tags.size(); ++i) {
+        for (size_t i = 0; i < categories.size(); ++i) {
             if (i) out << ", ";
-            out << encoding::fix(catalog.tags[i]);
+            out << encoding::fix(pplay::tr(pplay::P2PlayListUi::catalogTagTranslationKey(categories[i])));
         }
         out << "\n";
     }
+    if (libraryTorrent) {
+        const std::string hash = pplay::P2Play::catalogRecordHashForDetails(file.path);
+        if (!hash.empty()) out << pplay::tr("Infohash") << ": " << hash << "\n";
+    }
     const std::string metadata = out.str();
-    if (!catalog.description.empty()) {
-        details = metadata + (metadata.empty() ? "" : "\n") + encoding::fix(catalog.description);
-    } else {
-        details = metadata;
-    }
-
-    if (!catalog.posterBytes.empty() && !catalog.posterCacheKey.empty()) {
-        std::string cacheError;
-        if (pplay::PosterCache::store(catalog.posterCacheKey, catalog.posterBytes, &cacheError)) {
-            failedPosters.erase(catalog.posterCacheKey);
-            posterUrls.insert(posterUrls.begin(), catalog.posterCacheKey);
+    if (catalogEntry) {
+        if (!catalog.description.empty()) {
+            details = metadata + (metadata.empty() ? "" : "\n") + encoding::fix(catalog.description);
         } else {
-            posterError = cacheError;
+            details = metadata;
         }
-    } else if (!catalog.posterError.empty()) {
-        posterError = catalog.posterError;
+    } else if (!metadata.empty()) {
+        details += (details.empty() ? "" : "\n") + metadata;
     }
 
-    const std::string wanted = nextPoster();
-    if (wanted != shownPoster) hidePoster();
-    posterUrl = wanted;
-    loader->request(posterUrl == shownPoster ? "" : posterUrl, file.path);
+    if (updatePoster) {
+        auto insertCatalogPoster = [&](const std::string &key) {
+            auto existing = std::find(posterUrls.begin(), posterUrls.end(), key);
+            if (existing != posterUrls.end()) {
+                const size_t existingIndex = static_cast<size_t>(std::distance(posterUrls.begin(), existing));
+                if (existingIndex < filePosterCount) return; // already present as file-attached artwork
+                posterUrls.erase(existing);
+            }
+            const bool serverSelectedArtwork = catalog.posterSource == "client" ||
+                catalog.posterSource == "probe" ||
+                c2d::Utility::startWith(catalog.posterSource, "torrent:") ||
+                c2d::Utility::startWith(catalog.posterSource, "embedded:");
+            const size_t index = serverSelectedArtwork ? 0 :
+                pplay::DetailsPosterOrder::catalogPosterInsertIndex(
+                    libraryTorrent, filePosterCount, posterUrls.size());
+            posterUrls.insert(posterUrls.begin() + static_cast<std::vector<std::string>::difference_type>(index), key);
+        };
+    
+        if (!catalog.posterBytes.empty() && !catalog.posterCacheKey.empty()) {
+            std::string cacheError;
+            if (pplay::PosterCache::store(catalog.posterCacheKey, catalog.posterBytes, &cacheError)) {
+                failedPosters.erase(catalog.posterCacheKey);
+                insertCatalogPoster(catalog.posterCacheKey);
+            } else {
+                posterError = cacheError;
+            }
+        } else if (!catalog.posterCacheKey.empty() &&
+                   (catalog.posterCacheKey.rfind("https://", 0) == 0 ||
+                    !pplay::PosterCache::find(catalog.posterCacheKey).empty())) {
+            // Cached metadata retains only the image key; the bytes remain on disk.
+            // A provider URL is HTTPS-only and PosterLoader stores its image on disk.
+            failedPosters.erase(catalog.posterCacheKey);
+            insertCatalogPoster(catalog.posterCacheKey);
+        } else if (!catalog.posterError.empty()) {
+            posterError = catalog.posterError;
+        }
+    
+        const std::string wanted = nextPoster();
+        if (wanted != shownPoster) hidePoster();
+        posterUrl = wanted;
+        loader->request(posterUrl == shownPoster ? "" : posterUrl, file.path);
+    }
+
     layout();
 }
 
@@ -289,7 +631,8 @@ void DetailsView::onPointerDown(const Vector2f &position) {
     pointerDown = true;
     pointerDragging = false;
     pointerStart = pointerLast = position;
-    pointerOnHints = hints->getGlobalBounds().contains(position);
+    const auto detailsPointer = pplay::PointerTransform::fromParent(position).child(*this);
+    pointerOnHints = detailsPointer.child(*hints).contains(*hints);
 }
 
 void DetailsView::onPointerMove(const Vector2f &position) {
@@ -308,7 +651,8 @@ void DetailsView::cancelPointer() {
 
 DetailsView::Action DetailsView::onPointerUp(const Vector2f &position) {
     if (!pointerDown) return Action::None;
-    const bool hintsArea = pointerOnHints || hints->getGlobalBounds().contains(position);
+    const auto detailsPointer = pplay::PointerTransform::fromParent(position).child(*this);
+    const bool hintsArea = pointerOnHints || detailsPointer.child(*hints).contains(*hints);
     const bool dragged = pointerDragging;
     pointerDown = pointerDragging = pointerOnHints = false;
     if (dragged) return Action::None;
@@ -324,7 +668,7 @@ DetailsView::Action DetailsView::onPointerUp(const Vector2f &position) {
         return Action::None;
     }
 
-    const int hit = hints->indexAt(position);
+    const int hit = hints->indexAt(detailsPointer.child(*hints).localPosition());
     if (!focused) {
         // The first tap enters button mode and transfers focus to the action
         // that was actually clicked. "Details" becomes the text/content focus.
@@ -362,8 +706,12 @@ void DetailsView::setFocused(bool value) {
         return;
     }
     focused = value;
+    // A docked miniature stays opposite the active side panel; free placement is untouched.
+    main->getPlayer()->alignMiniatureWithPanel(focused);
     // marks changed meanwhile: listed again
-    if (focused && file.type == Io::Type::Directory && !Filer::isPlaceholder(file) && file.name != "..") {
+    if (focused && file.type == Io::Type::Directory && !Filer::isPlaceholder(file) && file.name != ".." &&
+        (pplay::Io::get()->getDeviceType(file.path) != pplay::Io::DeviceType::P2Play ||
+         pplay::P2Play::isLibraryDirectoryPath(file.path))) {
         pplay::FolderMarks::request(file, true);
     }
     button = -1;
@@ -380,10 +728,13 @@ void DetailsView::setFocused(bool value) {
 
 void DetailsView::updateHints() {
     bool empty = Filer::isPlaceholder(file);
+    const bool untrackedP2Play = pplay::Io::get() != nullptr &&
+        pplay::Io::get()->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
+        !pplay::P2Play::isLibraryFilePath(file.path);
     std::string open = file.type == Io::Type::Directory ? "Open" : "Play";
     bool resume = false, watched = false;
     // a kept position: where it goes on
-    if (file.type == Io::Type::File && !empty) {
+    if (file.type == Io::Type::File && !empty && !untrackedP2Play) {
         double position = pplay::TorrServe::keptPosition(file.path, main->getConfig()->getOption(OPT_TS_PROGRESS)->getInteger());
         watched = isWatched(file, position);
         if (position >= 10 && !watched) {
@@ -398,7 +749,9 @@ void DetailsView::updateHints() {
             open = pplay::tr("Continue from") + " " + time;
         }
     }
-    bool resettable = isResettable(file);
+    bool resettable = !untrackedP2Play && isResettable(file);
+    const bool removableP2PlayTorrent = !pplay::P2Play::removeTorrentAction(file.path).empty();
+    const bool refreshableP2PlayTorrent = removableP2PlayTorrent;
 
     std::vector<KeyHints::Hint> list;
     auto add = [&list](unsigned int keys, const std::string &action, Action id, bool off = false) {
@@ -409,8 +762,17 @@ void DetailsView::updateHints() {
         if (!empty) {
             add(Input::A, open, Action::Open);
         }
-        if (!pplay::P2Play::removeTorrentAction(file.path).empty()) {
-            add(0, "Remove from my library…", Action::RemoveP2PlayTorrent);
+        if (removableP2PlayTorrent) {
+            add(0, "Edit title…", Action::EditP2PlayTitle);
+            add(0, "Edit category…", Action::EditP2PlayCategory);
+            add(0, "Remove from library…", Action::RemoveP2PlayTorrent);
+        }
+        if (refreshableP2PlayTorrent) {
+            add(0, "Update metadata", Action::RefreshMetadata);
+        }
+        if (file.type == Io::Type::File && pplay::P2Play::isLibraryFilePath(file.path) &&
+            file.mediaInfo.p2playHasCover && file.mediaInfo.p2playCanSetTorrentPoster) {
+            add(0, "Set as torrent poster", Action::SetTorrentPoster);
         }
         // buttons only (no key)
         if (resume) {
@@ -423,11 +785,13 @@ void DetailsView::updateHints() {
         if (resettable) {
             add(Input::Y, "Reset progress", Action::Reset);
         }
-        if (file.type == Io::Type::File && !empty && !watched && pplay::Utility::isMedia(file)) {
+        if (file.type == Io::Type::File && !empty && !untrackedP2Play && !watched && pplay::Utility::isMedia(file)) {
             add(resettable ? 0 : Input::Y, "Mark watched", Action::Watched);
         }
         // a directory: its files listed in a thread, the buttons once known
-        if (file.type == Io::Type::Directory && !empty && file.name != "..") {
+        if (file.type == Io::Type::Directory && !empty && file.name != ".." &&
+            (pplay::Io::get()->getDeviceType(file.path) != pplay::Io::DeviceType::P2Play ||
+             pplay::P2Play::isLibraryDirectoryPath(file.path))) {
             pplay::FolderMarks::request(file);
             pplay::FolderMarks::State folder = pplay::FolderMarks::stateOf(file.path);
             if (folder.marked > 0) {
@@ -491,6 +855,7 @@ void DetailsView::updateHints() {
         if (!empty) {
             add(Input::A, open, Action::Open);
         }
+        // Torrent management actions live in the Details panel, not the file list.
         add(Input::Right, "Details", Action::Panel);
         add(Input::Up | Input::Down, "Select", Action::None);
         add(Input::B, "Back", Action::Parent);
@@ -516,9 +881,55 @@ void DetailsView::updateHints() {
     hints->setFocus(button);
 }
 
+bool DetailsView::requestSetTorrentPoster() {
+    if (file.type != Io::Type::File || !pplay::P2Play::isLibraryFilePath(file.path) ||
+        !file.mediaInfo.p2playHasCover || !file.mediaInfo.p2playCanSetTorrentPoster) return false;
+    const std::string hash = pplay::P2Play::catalogRecordHashForDetails(file.path);
+    if (hash.empty()) return false;
+    catalogRequestPath = file.path;
+    catalogRequestHash = hash;
+    catalogRequestTagsOnly = true;
+    auto *io = pplay::Io::get();
+    catalogRequestTimeout = io != nullptr ? io->networkTimeout(file.path) : 15;
+    catalogSetTorrentPosterRequested = true;
+    catalogPending = true;
+    catalogRequestClock.restart();
+    return true;
+}
+
+bool DetailsView::requestCatalogMetadataRefresh() {
+    if (pplay::P2Play::catalogRecordHashForDetails(file.path).empty()) return false;
+    catalogMetadataRefreshPending = true;
+    catalogMetadataRefreshRequested = true;
+    catalogProviderRefreshQueued = false;
+    const std::string baseCacheKey =
+        pplay::P2Play::catalogDetailsCacheKey(file.path, catalogRequestHash);
+    const std::string cacheKey = baseCacheKey +
+        (catalogRequestTagsOnly ? "\n:library" : "\n:catalog");
+    std::shared_ptr<pplay::P2Play::CatalogDetails> cachedDetails;
+    catalogMetadataRefreshBaseline = 0;
+    if (!baseCacheKey.empty() && catalogDetailsCache.get(cacheKey, &cachedDetails) &&
+        cachedDetails) {
+        catalogMetadataRefreshBaseline = cachedDetails->metadataUpdated;
+    }
+    // A forced provider refresh must not let a stale details snapshot reappear
+    // from the LRU when this torrent is opened again.
+    catalogDetailsCache.erase(cacheKey);
+    catalogMetadataRefreshClock.restart();
+    if (catalogWorker == nullptr && !catalogPending) {
+        catalogPending = true;
+        catalogRequestClock.restart();
+    }
+    return true;
+}
+
 void DetailsView::showPoster(c2d::Texture *texture) {
+    if (texture == nullptr) return;
+    if (texture == posterTexture) return;
     poster->setTexture(placeholder, true);
-    delete (posterTexture);
+    Texture *oldPoster = posterTexture;
+    posterTexture = nullptr;
+    if (oldPoster != nullptr) delete oldPoster;
     posterTexture = texture;
     poster->setTexture(posterTexture, true);
     poster->setVisibility(Visibility::Visible, true);
@@ -532,10 +943,11 @@ void DetailsView::hidePoster() {
     poster->setVisibility(Visibility::Hidden);
     posterFrame->setVisibility(Visibility::Hidden);
     if (posterTexture != nullptr) {
-        // Shape::setTexture(nullptr) is a no-op
+        // Sprite keeps a non-owning pointer. Detach it before releasing the texture.
         poster->setTexture(placeholder, true);
-        delete (posterTexture);
+        Texture *ownedPoster = posterTexture;
         posterTexture = nullptr;
+        delete ownedPoster;
     }
     shownPoster.clear();
 }
@@ -548,12 +960,9 @@ void DetailsView::layout() {
     float width = getSize().x - margin * 2;
     float gap = margin / 2;
 
-    // fixed bottom: the keys (above the minimized player), a separator
-    // (screen heights, the panel is under the path line)
-    float limit = main->getSize().y - margin - getPosition().y;
-    if (playerShown) {
-        limit = main->getSize().y * 0.75f - 16 - gap - getPosition().y;
-    }
+    // Keep the details controls at a stable bottom inset; the movable player
+    // miniature no longer reserves a dynamic strip in this panel.
+    const float limit = main->getSize().y - margin - getPosition().y;
     hints->setPosition(margin, limit - hints->getHeight());
     float separatorY = hints->getPosition().y - margin * 0.6f;
     separator->setPosition(margin, separatorY);
@@ -690,7 +1099,7 @@ void DetailsView::onUpdate() {
     float dt = frameClock.restart().asSeconds();
     pollCatalogDetails();
 
-    Texture *texture;
+    Texture *texture = nullptr;
     std::string error;
     float width = getSize().x - MARGIN * main->getScaling().x * 2;
     if (loader->poll({(int) width, (int) width * 3}, &texture, &error)) {

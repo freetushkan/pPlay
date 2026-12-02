@@ -2,3 +2,14 @@
 cmake-build-*
 build
 .secret
+# Embedded-core checkout, dependency cache and generated CI/local outputs
+/cmake-build/
+/build-*/
+/third_party/P2Play/
+/.cache/p2play-boost-headers/
+/release/
+/artifacts/
+/job.log
+/build.log
+/pplay.debug
+*.py[cod]

@@ -25,6 +25,7 @@ private:
     void onPointerBack() override;
 
     bool onOptionSlider(MenuItem *item, float part) override;
+    std::string onOptionSliderPreview(MenuItem *item, float part) override;
 
     void onOptionSliderReset(MenuItem *item) override;
     void onOptionSliderEnd(MenuItem *item) override;

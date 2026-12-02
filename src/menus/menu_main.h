@@ -48,6 +48,7 @@ public:
 
     // a network settings menu shown, that item selected
     void showNetwork(int index, const std::string &select = "");
+    void showNetworkEngineSettings(int index, const std::string &section, Menu *returnMenu);
 
     void showNetworkUsers(int index, const std::string &select = "");
     void showNetworkUserDetails(int index, const std::string &userId);
@@ -62,7 +63,7 @@ private:
                     float minValue = 0.0f, float maxValue = 0.0f, float stepValue = 1.0f, const std::string &unit = "");
 
     // the menus of a network (made once an index exists)
-    void addNetworkMenus(int index);
+    void addNetworkMenus(int index, bool showEngineSettings = true, bool showUserManagement = true);
 
     // Settings > Networks: the networks, "Add network", the network settings
     std::vector<MenuItem> networkCategoryItems();

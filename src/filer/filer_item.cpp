@@ -16,6 +16,7 @@
 #include "i18n.h"
 #include "filer.h"
 #include "clip_rect.h"
+#include "round_rect.h"
 #include "skin.h"
 #include "external_tracks.h"
 #include "saved.h"
@@ -28,8 +29,13 @@ std::string FilerItem::iconOf(const MediaFile &file) {
     if (pplay::Playlists::isPlaylist(file.path)) {
         return "playlist.png";
     }
+    if (file.type == Io::Type::Directory) {
+        const std::string serviceIcon = pplay::P2Play::directoryIcon(file.path);
+        if (!serviceIcon.empty()) return serviceIcon;
+    }
     if (pplay::P2Play::isServiceEntry(file.path)) {
-        return "network.png";
+        const std::string serviceIcon = pplay::P2Play::directoryIcon(file.path);
+        return serviceIcon.empty() ? "p2play_lists.png" : serviceIcon;
     }
     if (file.type == Io::Type::Directory) {
         return "file_folder.png";
@@ -61,6 +67,19 @@ FilerItem::FilerItem(Main *m, const c2d::FloatRect &rect, const MediaFile &f) : 
     icon->setPosition(std::round(16 * main->getScaling().x), std::round(FilerItem::getSize().y / 2));
     icon->setVisibility(Visibility::Hidden);
     FilerItem::add(icon);
+
+    // A small active-session dot sits partly over the folder's upper-right corner.
+    const float activeDotSize = std::max(5.0f, std::round(7.0f * main->getScaling().y));
+    activeDot = new RoundRect({activeDotSize, activeDotSize});
+    activeDot->setOrigin(Origin::Center);
+    activeDot->setFillColor(Color(40, 184, 108, 255));
+    activeDot->setOutlineThickness(0);
+    activeDot->setOutlineColor(Color::Transparent);
+    activeDot->setVisibility(Visibility::Hidden);
+    activeDot->setPosition(
+            std::round(16 * main->getScaling().x + iconSize - activeDotSize * 0.22f),
+            std::round(FilerItem::getSize().y / 2 - iconSize / 2 + activeDotSize * 0.22f));
+    FilerItem::add(activeDot);
 
     savedMark = new pplay::IconSprite();
     savedMark->setOrigin(Origin::Right);
@@ -135,6 +154,11 @@ void FilerItem::setFile(const MediaFile &f) {
     playKey = file.type == Io::Type::File && !file.path.empty() ? Player::keyOf(file.path) : std::string();
     viewedGeneration = pplay::TorrServe::viewedGeneration();
     savedGeneration = pplay::Saved::generation();
+    activeCheckClock.restart();
+    activeLibraryGeneration = pplay::P2Play::libraryActivityGeneration(file.path);
+    activeDot->setVisibility(file.type == Io::Type::Directory && file.name != ".." &&
+                             pplay::P2Play::isActiveLibraryTorrentDirectory(file.path)
+                                     ? Visibility::Visible : Visibility::Hidden);
     pplay::Utility::log(pplay::Utility::LogLevel::Debug, "FilerItem::setFile name=" + file.name + " path=" + file.path
                                                                  + " type=" + std::to_string((int) file.type));
 
@@ -169,8 +193,20 @@ void FilerItem::setFile(const MediaFile &f) {
     } else if (duration > 0) {
         snprintf(text, sizeof(text), "%ld:%02ld", duration / 60, duration % 60);
     }
-    // a folder: "›"
-    info->setString(file.type == Io::Type::Directory && file.name != ".." ? "›" : text);
+    // Catalog search results are directories with a torrent payload size. Keep their
+    // date-sorted order, but use the right-side slot for a subdued accent size label.
+    const bool catalogResult = file.type == Io::Type::Directory &&
+                               !pplay::P2Play::searchResultHash(file.path).empty();
+    if (catalogResult) {
+        info->setString(file.size > 0 ? pplay::Utility::formatSize(file.size) : "");
+        c2d::Color sizeColor = COLOR_ACCENT;
+        sizeColor.a = 185;
+        info->setFillColor(sizeColor);
+    } else {
+        // a folder: "›"
+        info->setString(file.type == Io::Type::Directory && file.name != ".." ? "›" : text);
+        info->setFillColor(Color(140, 148, 158, 255));
+    }
     std::string marks;
     bool both = false;
     if (file.type == Io::Type::File) {
@@ -181,7 +217,12 @@ void FilerItem::setFile(const MediaFile &f) {
     }
     // a directory: all watched (the accent), or some started (gray)
     bool partial = false;
-    if (file.type == Io::Type::Directory && file.name != ".." && !Filer::isPlaceholder(file)) {
+    auto *networkIo = pplay::Io::get();
+    const bool p2playSectionDirectory = networkIo != nullptr &&
+        networkIo->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
+        !pplay::P2Play::isLibraryDirectoryPath(file.path);
+    if (file.type == Io::Type::Directory && file.name != ".." && !Filer::isPlaceholder(file) &&
+        !p2playSectionDirectory) {
         pplay::FolderMarks::State state = pplay::FolderMarks::cached(file);
         // some watched or started: gray
         if (state.ready && state.files > 0 && (state.unwatched < state.files || state.marked > 0)) {
@@ -303,13 +344,19 @@ void FilerItem::onUpdate() {
     }
     const bool fullscreenExited = lastFullscreen && !isFullscreen;
     lastFullscreen = isFullscreen;
+    bool activeLibraryChanged = false;
+    if (file.type == Io::Type::Directory && !isFullscreen &&
+        activeCheckClock.getElapsedTime().asSeconds() >= 2.0f) {
+        activeCheckClock.restart();
+        activeLibraryChanged = pplay::P2Play::libraryActivityGeneration(file.path) != activeLibraryGeneration;
+    }
     // the TorrServer marks came (asked in the background)
     if (file.type == Io::Type::File && !isFullscreen && pplay::TorrServe::viewedGeneration() != viewedGeneration) {
         setFile(file);
     } else if (!isFullscreen && pplay::Saved::generation() != savedGeneration) {
         setFile(file);
     } else if (file.type == Io::Type::Directory && !isFullscreen
-               && (pplay::FolderMarks::rowsGeneration() != folderGeneration
+               && (pplay::FolderMarks::rowsGeneration() != folderGeneration || activeLibraryChanged
                    || folderClock.getElapsedTime().asSeconds() > 30.0f)) {
         folderGeneration = pplay::FolderMarks::rowsGeneration();
         folderClock.restart();
@@ -328,5 +375,6 @@ void FilerItem::onUpdate() {
     // the filer fade in sets all the alphas: the line follows the text
     uint8_t alpha = textTitle->getAlpha();
     watchedTrack->setFillColor(Color(COLOR_ACCENT.r, COLOR_ACCENT.g, COLOR_ACCENT.b, alpha));
+    activeDot->setAlpha(alpha);
     Rectangle::onUpdate();
 }

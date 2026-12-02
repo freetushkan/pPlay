@@ -53,6 +53,10 @@ private:
     c2d::Text *check2;
     float textX = 0, textWidth = 0;
     pplay::IconSprite *icon;
+    // a P2Play torrent's active native session: small green dot over the folder icon
+    c2d::RectangleShape *activeDot = nullptr;
+    unsigned int activeLibraryGeneration = 0;
+    c2d::C2DClock activeCheckClock;
     // saved copies inside / being saved (network rows): a floppy / a progress ring
     pplay::IconSprite *savedMark;
     // shown left of x: its width with the gap, 0 if none

@@ -9,6 +9,8 @@
 #include "key_hints.h"
 #include "skin.h"
 #include "round_rect.h"
+#include "pplay_config.h"
+#include "platform.h"
 
 using namespace c2d;
 
@@ -17,26 +19,21 @@ using namespace c2d;
 #define GAP_X 10
 #define GAP_Y 8
 
-KeyHints::KeyHints(Main *m, float width) : Rectangle({width, 0}), main(m) {}
+KeyHints::KeyHints(Main *m, float width) : Rectangle({width, 0}), main(m) {
+#ifdef __ANDROID__
+    autoGlyphsVisible = pplay::Platform::showAndroidKeyHintsByDefault();
+    const int hintMode = m->getConfig()->getOption(OPT_ANDROID_SHOW_KEY_HINTS)->getInteger();
+    glyphsVisible = hintMode < 0 ? autoGlyphsVisible : hintMode != 0;
+#endif
+}
 
 int KeyHints::idAt(int index) const {
     return index >= 0 && index < (int) hints.size() ? hints[index].id : 0;
 }
 
-int KeyHints::indexAt(const Vector2f &position) {
-    const FloatRect bounds = getGlobalBounds();
-    const Vector2f size = getSize();
-    if (bounds.width <= 0.0f || bounds.height <= 0.0f || size.x <= 0.0f || size.y <= 0.0f) {
-        return -1;
-    }
-
-    // KeyHints is transformed with DetailsView/Filer, but each RoundRect's
-    // getGlobalBounds() does not include those parent transforms. Map the
-    // pointer to this container's local space and test the child rectangles there.
-    const Vector2f local{
-            (position.x - bounds.left) * size.x / bounds.width,
-            (position.y - bounds.top) * size.y / bounds.height
-    };
+int KeyHints::indexAt(const Vector2f &local) {
+    // The caller has already transformed the pointer through Main -> Filer ->
+    // DetailsView -> KeyHints. Children are laid out in this local coordinate space.
     for (int i = 0; i < (int) items.size(); i++) {
         if (!items[i]->isVisible() || hints[i].off) {
             continue;
@@ -162,6 +159,12 @@ void KeyHints::setButtons(bool value) {
     applyColors();
 }
 
+void KeyHints::setFlatButtons(bool flat) {
+    if (flatButtons == flat) return;
+    flatButtons = flat;
+    applyColors();
+}
+
 void KeyHints::setFocus(int index) {
     focus = index < (int) items.size() ? index : (int) items.size() - 1;
     applyColors();
@@ -181,29 +184,34 @@ void KeyHints::layout() {
     for (size_t i = 0; i < items.size(); i++) {
         auto *item = items[i];
         auto *text = texts[i];
-        // keys missing on an Android remote: button only
+        // A keyless action is still a button; it simply has no controller glyph.
         bool shown = buttons || hints[i].keys == 0 || icons[i] != nullptr;
         item->setVisibility(shown ? Visibility::Visible : Visibility::Hidden);
         if (!shown) {
             continue;
         }
+        const float itemPadX = buttons || hints[i].keys == 0
+                                   ? std::round(PAD_X * main->getScaling().x) : 0;
         // the glyph a bit higher than the letters, then the action
         float iconWidth = 0;
         if (icons[i] != nullptr) {
-            // made at its size (sharp)
             icons[i]->setIcon(pplay::InputMap::buttonIcon(hints[i].keys), glyphHeight);
-            iconWidth = icons[i]->getSize().x + std::round(6 * main->getScaling().x);
-            icons[i]->setPosition(std::round(pad.x), std::round(pad.y));
+            icons[i]->setVisibility(glyphsVisible ? Visibility::Visible : Visibility::Hidden);
+            // Hidden glyphs must not reserve an empty column before the action label.
+            if (glyphsVisible) {
+                iconWidth = icons[i]->getSize().x + std::round(6 * main->getScaling().x);
+                icons[i]->setPosition(itemPadX, std::round(pad.y));
+            }
         }
         FloatRect bounds = text->getLocalBounds();
-        float w = iconWidth + bounds.left + bounds.width + pad.x * 2;
+        float w = iconWidth + bounds.left + bounds.width + itemPadX * 2;
         if (x > 0 && x + w > getSize().x) {
             x = 0;
             y += itemHeight + gap.y;
         }
         item->setSize(w, itemHeight);
         item->setPosition(x, y);
-        text->setPosition(pad.x + iconWidth, std::round((itemHeight - ref.height) / 2 - ref.top));
+        text->setPosition(itemPadX + iconWidth, std::round((itemHeight - ref.height) / 2 - ref.top));
         x += w + gap.x;
     }
     height = items.empty() ? 0 : y + itemHeight;
@@ -213,8 +221,11 @@ void KeyHints::layout() {
 void KeyHints::applyColors() {
     for (int i = 0; i < (int) items.size(); i++) {
         auto *text = texts[i];
-        if (buttons && i == focus) {
-            // darker accent for the white text
+        // Keyless actions are still listed when unfocused, but keep the same quiet
+        // text-only appearance as adjacent hints until the details panel is focused.
+        const bool button = buttons;
+        if (button && i == focus && !flatButtons) {
+            // The default footer hints use a filled chip for the focused action.
             Color accent = COLOR_ACCENT;
             items[i]->setFillColor({(uint8_t) (accent.r * 0.78f), (uint8_t) (accent.g * 0.78f),
                                     (uint8_t) (accent.b * 0.78f), accent.a});
@@ -222,23 +233,39 @@ void KeyHints::applyColors() {
             if (icons[i] != nullptr) {
                 icons[i]->setFillColor(COLOR_WHITE);
             }
-        } else if (buttons && hints[i].off) {
-            items[i]->setFillColor(Color(255, 255, 255, 12));
+        } else if (button && hints[i].off) {
+            items[i]->setFillColor(Color::Transparent);
             text->setFillColor(COLOR_GRAY_LIGHT);
             if (icons[i] != nullptr) {
                 icons[i]->setFillColor(COLOR_GRAY_LIGHT);
             }
-        } else {
-            items[i]->setFillColor(buttons ? Color(255, 255, 255, 28) : Color::Transparent);
-            text->setFillColor(buttons ? COLOR_FONT : COLOR_GRAY_LIGHT);
+        } else if (flatButtons) {
+            // Details actions are intentionally text-first, matching the neighbouring
+            // metadata rows instead of looking like a separate row of filled pills.
+            items[i]->setFillColor(Color::Transparent);
+            text->setFillColor(button && i == focus ? COLOR_ACCENT : (button ? COLOR_FONT : COLOR_GRAY_LIGHT));
             if (icons[i] != nullptr) {
-                icons[i]->setFillColor(buttons ? COLOR_FONT : COLOR_GRAY_LIGHT);
+                icons[i]->setFillColor(button && i == focus ? COLOR_ACCENT : (button ? COLOR_FONT : COLOR_GRAY_LIGHT));
+            }
+        } else {
+            items[i]->setFillColor(button ? Color(255, 255, 255, 28) : Color::Transparent);
+            text->setFillColor(button ? COLOR_FONT : COLOR_GRAY_LIGHT);
+            if (icons[i] != nullptr) {
+                icons[i]->setFillColor(button ? COLOR_FONT : COLOR_GRAY_LIGHT);
             }
         }
     }
 }
 
 void KeyHints::onUpdate() {
+#ifdef __ANDROID__
+    const int hintMode = main->getConfig()->getOption(OPT_ANDROID_SHOW_KEY_HINTS)->getInteger();
+    const bool showGlyphs = hintMode < 0 ? autoGlyphsVisible : hintMode != 0;
+    if (showGlyphs != glyphsVisible) {
+        glyphsVisible = showGlyphs;
+        layout();
+    }
+#endif
     // the accent color may change
     if (COLOR_ACCENT.r != lastAccent.r || COLOR_ACCENT.g != lastAccent.g || COLOR_ACCENT.b != lastAccent.b) {
         lastAccent = COLOR_ACCENT;

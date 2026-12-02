@@ -111,3 +111,10 @@ void Highlight::tweenTo(const c2d::Vector2f &position) {
         Transformable::setPosition(position);
     }
 }
+
+void Highlight::snapTo(const c2d::Vector2f &position) {
+    if (tween != nullptr) {
+        tween->setState(TweenState::Stopped);
+    }
+    Transformable::setPosition(position);
+}

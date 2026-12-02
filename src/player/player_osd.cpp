@@ -16,6 +16,7 @@
 #include "encodings.h"
 #include "i18n.h"
 #include "input_map.h"
+#include "pointer_transform.h"
 #include "pplay_config.h"
 
 using namespace c2d;
@@ -692,6 +693,8 @@ bool PlayerOSD::onInput(c2d::Input::Player *players) {
     }
 
     unsigned int keys = players[0].buttons;
+    const auto osdPointer = pplay::PointerTransform::fromParent(players[0].touch)
+                                    .child(*player).child(*this);
     pplay::Utility::log(pplay::Utility::LogLevel::Debug,
                         "PlayerOSD::onInput keys=" + pplay::Utility::getKeysString(keys));
     if (keys & Input::Touch) {
@@ -702,17 +705,18 @@ bool PlayerOSD::onInput(c2d::Input::Player *players) {
             pointerLongPress = false;
             pointerHoldClock.restart();
             pointerSeekClock.restart();
-            FloatRect trackBounds = track != nullptr ? track->getGlobalBounds() : FloatRect();
+            auto trackPointer = track != nullptr ? osdPointer.child(*track) : osdPointer;
+            FloatRect trackBounds = track != nullptr ? track->getLocalBounds() : FloatRect();
             float touchPad = 20 * main->getOsdScaling().y;
             trackBounds.top -= touchPad;
             trackBounds.height += touchPad * 2;
-            pointerSeeking = track != nullptr && trackBounds.contains(position);
+            pointerSeeking = track != nullptr && trackPointer.contains(trackBounds);
         } else if (!pointerSeeking) {
             float dx = position.x - pointerStart.x;
             float dy = position.y - pointerStart.y;
             const float threshold = 28 * main->getOsdScaling().x;
             if (std::fabs(dx) < threshold && std::fabs(dy) < threshold
-                && !scrim->getGlobalBounds().contains(pointerStart)
+                && !pplay::PointerTransform::fromParent(pointerStart).child(*player).child(*this).child(*scrim).contains(*scrim)
                 && pointerHoldClock.getElapsedTime().asSeconds() >= 0.45f
                 && (pointerStart.x < main->getSize().x / 3
                     || pointerStart.x > main->getSize().x * 2 / 3)) {
@@ -740,14 +744,16 @@ bool PlayerOSD::onInput(c2d::Input::Player *players) {
         if (!wasDown) {
             return true;
         }
-        FloatRect bounds = track != nullptr ? track->getGlobalBounds() : FloatRect();
+        auto trackPointer = track != nullptr ? osdPointer.child(*track) : osdPointer;
+        Vector2f trackLocal = trackPointer.localPosition();
+        FloatRect bounds = track != nullptr ? track->getLocalBounds() : FloatRect();
         float touchPad = 20 * main->getOsdScaling().y;
         bounds.top -= touchPad;
         bounds.height += touchPad * 2;
-        if (wasSeeking && track != nullptr && bounds.contains(position)) {
-            if (bounds.width > 0) {
+        if (wasSeeking && track != nullptr && trackPointer.contains(bounds)) {
+            if (track->getSize().x > 0) {
                 double duration = (double) mpv->getDuration();
-                float part = std::max(0.0f, std::min(1.0f, (position.x - bounds.left) / bounds.width));
+                float part = std::max(0.0f, std::min(1.0f, trackLocal.x / track->getSize().x));
                 if (duration > 0) {
                     mpv->seekTo(part * duration, true);
                     clock.restart();
@@ -775,7 +781,7 @@ bool PlayerOSD::onInput(c2d::Input::Player *players) {
         }
 
         // The visible play/pause glyph differs from the permanent button entry.
-        if (btn_play->isVisible() && btn_play->getGlobalBounds().contains(position)) {
+        if (btn_play->isVisible() && osdPointer.child(*btn_play).contains(*btn_play)) {
             index = (int) ButtonID::Pause;
             keys = Input::A;
         } else {
@@ -784,7 +790,7 @@ bool PlayerOSD::onInput(c2d::Input::Player *players) {
                 if ((int) i == (int) ButtonID::Pause && btn_play->isVisible()) {
                     continue;
                 }
-                if (buttons[i]->isVisible() && buttons[i]->getGlobalBounds().contains(position)) {
+                if (buttons[i]->isVisible() && osdPointer.child(*buttons[i]).contains(*buttons[i])) {
                     hit = (int) i;
                     break;
                 }
@@ -792,7 +798,7 @@ bool PlayerOSD::onInput(c2d::Input::Player *players) {
             if (hit < 0) {
                 // A tap on the video while the OSD is open pauses/resumes. Taps on the
                 // OSD's lower scrim are intentionally inert.
-                if (!scrim->getGlobalBounds().contains(position)) {
+                if (!osdPointer.child(*scrim).contains(*scrim)) {
                     player->togglePause();
                     clock.restart();
                 }

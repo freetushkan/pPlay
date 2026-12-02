@@ -32,12 +32,16 @@ public:
     pplay::IconSprite *offline = nullptr;
     c2d::Text *offlineText = nullptr;
 
+    // The global x-coordinate of the chip's left edge, including offline status text.
+    float getChipLeft() const { return chipLeft; }
+
     // the room the offline label takes in its chip
     float getOfflineWidth() const { return offlineWidth; }
 
 private:
 
     float offlineWidth = 0;
+    float chipLeft = 0;
     float safeLeft = 0, safeRight = 0;
 
     void applyAlpha();

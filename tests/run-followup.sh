@@ -4,8 +4,38 @@ cd "$(dirname "$0")/.."
 CORE="${P2PLAY_EMBEDDED_SOURCE_DIR:-$PWD/third_party/P2Play}"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/playback_watchdog.cpp -o "$TMP/watchdog"
+"$TMP/watchdog"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Isrc/net tests/p2play_activity.cpp -o "$TMP/p2play-activity"
+"$TMP/p2play-activity"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/format_rate.cpp -o "$TMP/format-rate"
+"$TMP/format-rate"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/details_directory_type.cpp -o "$TMP/details-directory-type"
+"$TMP/details-directory-type"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/input_text_mapping.cpp -o "$TMP/input-text-mapping"
+"$TMP/input-text-mapping"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/text_editing.cpp -o "$TMP/text-editing"
+"$TMP/text-editing"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/p2play_list_ui.cpp -o "$TMP/p2play-list-ui"
+"$TMP/p2play-list-ui"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/p2play_file_index.cpp -o "$TMP/p2play-file-index"
+"$TMP/p2play-file-index"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/details_cache.cpp -o "$TMP/details-cache"
+"$TMP/details-cache"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer tests/details_poster_order.cpp -o "$TMP/details-poster-order"
+"$TMP/details-poster-order"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/net_time_check.cpp -o "$TMP/net-time-check"
+"$TMP/net-time-check"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/modal_bounds.cpp -o "$TMP/modal-bounds"
+"$TMP/modal-bounds"
 # The core must have been prepared with ci/prepare-p2play-embedded.sh.
 git -C "$CORE" apply --reverse --check "$PWD/ci/patches/p2play-http-shutdown.patch"
+python3 ci/patch-p2play-catalog-tags.py --check "$CORE"
+python3 tests/p2play_catalog_metadata.py "$CORE"
+python3 tests/p2play_wait_overlay.py
+python3 tests/menu_network_focus.py
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/menus tests/menu_layout.cpp -o "$TMP/menu-layout"
+"$TMP/menu-layout"
 g++ -std=c++17 -pthread -I"$CORE/src/core" tests/p2play_http_shutdown.cpp "$CORE/src/core/http.cpp" -o "$TMP/http"
 for scenario in 0 1 2; do timeout 5 "$TMP/http" "$scenario"; done
 incs=(-Ilibcross2d/include -Ilibcross2d/source/platforms/glad/gl2/include)

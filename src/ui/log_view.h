@@ -10,6 +10,7 @@
 #include "cross2d/c2d.h"
 
 class Main;
+class RoundRect;
 
 class LogView : public c2d::RectangleShape {
 
@@ -29,15 +30,22 @@ private:
     void render();
 
     Main *main;
-    c2d::RectangleShape *box;
+    RoundRect *box;
     c2d::Text *title;
     c2d::Text *body;
     c2d::Text *hint;
     c2d::RectangleShape *scrollBar;
+    c2d::RectangleShape *backButton;
+    c2d::Text *backText;
     std::vector<std::string> lines;
     int first = 0;
     int maxLines = 1;
     c2d::Vector2f bodySize;
+    bool pointerDown = false;
+    bool pointerDragging = false;
+    c2d::Vector2f pointerStart;
+    c2d::Vector2f pointerLast;
+    float pointerScrollRemainder = 0;
 };
 
 #endif //PPLAY_LOG_VIEW_H

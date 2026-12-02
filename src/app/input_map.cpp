@@ -16,6 +16,7 @@
 
 #include "input_map.h"
 #include "i18n.h"
+#include "text_input_mapping.h"
 #include "utility.h"
 
 using c2d::Input;
@@ -69,6 +70,13 @@ namespace {
             {Input::Button::Start, SDL_SCANCODE_F1},
             {Input::Button::Select, SDL_SCANCODE_F2},
     };
+#endif
+
+#if defined(__LINUX__) || !defined(NO_KEYBOARD) || defined(__ANDROID__)
+    // Text editors temporarily disable only shortcuts that consume text characters.
+    const std::vector<Input::ButtonMapping> g_textKeyboard = pplay::TextInputMapping::forTextEntry(
+        g_keyboard, Input::Button::A, SDL_SCANCODE_SPACE,
+        Input::Button::B, SDL_SCANCODE_BACKSPACE);
 #endif
 
     // media and remote keys, handled here (SDL keycodes)
@@ -524,9 +532,6 @@ namespace {
 
     int onEvent(void *, SDL_Event *event) {
         char buf[256];
-        if (g_textInput) {
-            return 1;
-        }
 
         // SDL synthesizes mouse events for touch on Android. Do not feed those
         // alongside SDL_FINGER events: the two coordinate streams can interleave and
@@ -545,14 +550,14 @@ namespace {
         if (event->type == SDL_MOUSEBUTTONDOWN) {
             if (event->button.button == SDL_BUTTON_LEFT) {
                 { c2d::Vector2f p = mousePosition(event->button.x, event->button.y); setPointer(p.x, p.y, true, true); }
-            } else if (event->button.button == SDL_BUTTON_RIGHT) {
+            } else if (event->button.button == SDL_BUTTON_RIGHT && !g_textInput) {
                 addPending(Input::Button::B);
             }
         } else if (event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_LEFT) {
             { c2d::Vector2f p = mousePosition(event->button.x, event->button.y); setPointer(p.x, p.y, false); }
         } else if (event->type == SDL_MOUSEMOTION && g_pointerDown) {
             { c2d::Vector2f p = mousePosition(event->motion.x, event->motion.y); setPointer(p.x, p.y, true); }
-        } else if (event->type == SDL_MOUSEWHEEL) {
+        } else if (event->type == SDL_MOUSEWHEEL && !g_textInput) {
             int vertical = event->wheel.y;
             int horizontal = event->wheel.x;
 #if SDL_VERSION_ATLEAST(2, 0, 4)
@@ -584,6 +589,13 @@ namespace {
             g_pointerIsFinger = false;
             g_pointerFinger = 0;
             g_pointerTouch = 0;
+        }
+
+        // Text editors consume their own keyboard/controller events, but keep the
+        // pointer stream alive so their visible OK / Cancel controls work on touch
+        // screens and with a mouse.
+        if (g_textInput) {
+            return 1;
         }
 
         if (event->type == SDL_KEYDOWN) {
@@ -934,7 +946,13 @@ namespace pplay::InputMap {
     }
 
     void setTextInput(bool active) {
+        if (g_textInput == active) return;
         g_textInput = active;
+#ifndef NO_KEYBOARD
+        if (g_input != nullptr) {
+            g_input->setKeyboardMapping(active ? g_textKeyboard : g_keyboard);
+        }
+#endif
     }
 
     std::string toString(unsigned int buttons) {

@@ -302,6 +302,7 @@ void StatusBar::onUpdate() {
         chip->setSize(chipSize);
     }
     chip->setPosition(right, std::round(centerY));
+    chipLeft = safeLeft + right - chipSize.x;
     Rectangle::onUpdate();
 }
 

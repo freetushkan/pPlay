@@ -9,6 +9,7 @@
 #include "cross2d/c2d.h"
 #include "clip_rect.h"
 #include "icon_sprite.h"
+#include "pointer_transform.h"
 
 class RoundRect;
 
@@ -50,6 +51,8 @@ public:
     float slider = -1;
     // opens a submenu ("›" without a value)
     bool opens = false;
+    // Activate immediately on the first pointer/touch click without drawing a submenu chevron.
+    bool activateOnPointerDown = false;
     // a column before the name, as wide as badgeChars digits (the same in all the items):
     // the badge (a number), or the icon when there is one
     std::string badge;
@@ -76,13 +79,12 @@ public:
 
     void onUpdate() override;
 
-    // Pointer positions are in Main's logical coordinates. Convert through the
-    // menu/button transforms (not the transformed renderer bounds) for hit testing.
-    bool containsPointer(const c2d::Vector2f &position, const c2d::Transform &parentTransform);
-    // The normalized slider value at a pointer position, or -1 outside its track.
-    float sliderPartAt(const c2d::Vector2f &position, const c2d::Transform &parentTransform,
-                       bool dragging = false);
-    void setSliderPreview(float part);
+    // Hit testing receives the same local-transform chain used throughout the UI.
+    bool containsPointer(const pplay::PointerTransform &pointer) const;
+    // The normalized slider value at a point in this button's local coordinates.
+    float sliderPartAt(const c2d::Vector2f &localPosition, bool dragging = false);
+    void setSliderPreview(float part, const std::string &previewValue = {});
+    bool isSliderResetAt(const c2d::Vector2f &localPosition);
     void clearSliderPreview();
 
     MenuItem item;
@@ -100,9 +102,6 @@ private:
 
     void startScroll();
 
-    c2d::Vector2f pointerToLocal(const c2d::Vector2f &position,
-                                 const c2d::Transform &parentTransform) const;
-
     c2d::Text *valueText = nullptr;
     c2d::Text *badgeText = nullptr;
     c2d::RectangleShape *sliderTrack = nullptr;
@@ -110,6 +109,7 @@ private:
     RoundRect *sliderKnob = nullptr;
     bool sliderPreview = false;
     float sliderPreviewPart = 0.0f;
+    std::string sliderPreviewValue;
     Main *mainRef = nullptr;
     c2d::Vector2f scaling;
     float iconSize = 0;

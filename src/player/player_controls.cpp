@@ -27,26 +27,27 @@ bool Player::onInput(c2d::Input::Player *players) {
             return C2DObject::onInput(players);
         }
     } else if (keys & Input::Touch) {
+        // A minimized player does not own pointer gestures. The filer routes the
+        // complete press/move/release sequence so taps and drags cannot race.
+        if (!isFullscreen()) return false;
         if (!pointerDown) {
             pointerDown = true;
+            pointerDragging = false;
             pointerStart = players[0].touch;
         }
         return true;
     } else if (keys & pplay::InputMap::PointerUp) {
-        Vector2f released = players[0].touch;
-        bool wasDown = pointerDown;
-        pointerDown = false;
+        const Vector2f released = players[0].touch;
+        const bool wasDown = pointerDown;
+        const bool dragged = pointerDragging;
+        pointerDown = pointerDragging = false;
         if (wasDown && isFullscreen()) {
-            float dy = released.y - pointerStart.y;
+            const float dy = released.y - pointerStart.y;
             if (pointerStart.y <= main->getSize().y * 0.4f && dy >= 80 * main->getScaling().y) {
                 setFullscreen(false);
             } else {
                 osd->expand();
             }
-            return true;
-        }
-        if (wasDown && !isFullscreen() && !mpv->isStopped() && getGlobalBounds().contains(released)) {
-            setFullscreen(true);
             return true;
         }
     }

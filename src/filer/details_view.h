@@ -6,11 +6,14 @@
 #ifndef PPLAY_DETAILS_VIEW_H
 #define PPLAY_DETAILS_VIEW_H
 
+#include <cstddef>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
 #include "cross2d/c2d.h"
 #include "media_file.h"
+#include "details_cache.h"
 
 class Main;
 
@@ -51,7 +54,11 @@ public:
         RemoveFromPlaylist,
         ResetFolder,
         WatchedFolder,
-        RemoveP2PlayTorrent
+        EditP2PlayTitle,
+        EditP2PlayCategory,
+        RemoveP2PlayTorrent,
+        RefreshMetadata,
+        SetTorrentPoster
     };
 
     DetailsView(Main *main, const c2d::FloatRect &rect);
@@ -59,6 +66,8 @@ public:
     ~DetailsView() override;
 
     void setFile(const MediaFile &file);
+    bool requestCatalogMetadataRefresh();
+    bool requestSetTorrentPoster();
 
     // the directory picture (PosterLoader url) of the next files, "" for none
     void setFolderCover(const std::string &url) { folderCover = url; }
@@ -92,7 +101,7 @@ private:
 
     void startCatalogDetails();
     void pollCatalogDetails();
-    void applyCatalogDetails(const pplay::P2Play::CatalogDetails &details);
+    void applyCatalogDetails(const pplay::P2Play::CatalogDetails &details, bool updatePoster = true);
 
     std::string nextPoster() const;
 
@@ -110,6 +119,8 @@ private:
     MediaFile file;
     std::string posterUrl;
     std::vector<std::string> posterUrls;
+    // Number of highest-priority file-specific covers in posterUrls.
+    std::size_t filePosterCount = 0;
     std::set<std::string> failedPosters;
     std::string folderCover;
     std::string shownPoster;
@@ -123,11 +134,23 @@ private:
     int catalogRequestTimeout = 15;
     unsigned int catalogGeneration = 0;
     bool catalogPending = false;
+    bool catalogRequestTagsOnly = false;
+    bool catalogSetTorrentPosterRequested = false;
+    // Small route-aware metadata LRU. Poster bytes are never retained here: only
+    // their key is cached, while PosterCache owns the disk-backed image lifecycle.
+    pplay::BoundedDetailsCache<std::string,
+        std::shared_ptr<pplay::P2Play::CatalogDetails>, 12> catalogDetailsCache;
+    bool catalogMetadataRefreshPending = false;
+    bool catalogMetadataRefreshRequested = false;
+    bool catalogProviderRefreshQueued = false;
+    int64_t catalogMetadataRefreshBaseline = 0;
+    c2d::C2DClock catalogMetadataRefreshClock;
     c2d::C2DClock catalogRequestClock;
     unsigned int folderGeneration = 0;
+    std::string posterFileCover, posterFolderCover, posterInfoUrl;
+    std::string fileInfoTitle, fileInfoDetails;
     c2d::Texture *posterTexture = nullptr;
     c2d::Texture *placeholder;
-
     pplay::ClipRect *view;
     c2d::Rectangle *content;
     c2d::Text *title;

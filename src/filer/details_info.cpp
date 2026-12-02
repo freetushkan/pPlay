@@ -14,6 +14,7 @@
 #include "details_info.h"
 #include "text_wrap.h"
 #include "torrserve.h"
+#include "p2play.h"
 #include "dlna.h"
 #include "saved.h"
 #include "playlists.h"
@@ -168,7 +169,22 @@ pplay::DetailsInfo pplay::DetailsInfo::of(const MediaFile &file) {
         return info;
     }
 
+    const std::string sourcePath = Saved::originalOf(file.path);
     std::string text;
+    if (file.type == c2d::Io::Type::Directory) {
+        auto directoryType = TorrServe::directoryDetails(sourcePath);
+        if (directoryType == DetailsDirectoryType::Kind::Unrelated) {
+            directoryType = P2Play::directoryDetails(sourcePath);
+        }
+        if (directoryType == DetailsDirectoryType::Kind::Torrent) {
+            text += tr("Torrent") + "\n";
+        } else if (directoryType == DetailsDirectoryType::Kind::Directory ||
+                   directoryType == DetailsDirectoryType::Kind::Unrelated) {
+            // Ordinary and DLNA directories retain their existing label.
+            text += tr("Directory") + "\n";
+        }
+        // Service folders (including TorrServer's [all files]) have no type label.
+    }
     TorrServe::Info ts;
     // a saved copy: the torrent as it was listed (no network)
     std::string savedPoster;
@@ -186,7 +202,7 @@ pplay::DetailsInfo pplay::DetailsInfo::of(const MediaFile &file) {
         text += noBreak(files) + "\n";
         if (ts.fileIndex >= 0) {
             // and its directory inside the torrent
-            std::string dir = TorrServe::dirOf(Saved::originalOf(file.path));
+            std::string dir = TorrServe::dirOf(sourcePath);
             std::string name = ts.fileName + (dir.empty() ? "" : " (" + dir + ")");
             text += "\n" + pplay::TextWrap::flat(encoding::fix(name)) + "\n\n";
             std::string tags = tagLines(file.mediaInfo);
@@ -196,20 +212,24 @@ pplay::DetailsInfo pplay::DetailsInfo::of(const MediaFile &file) {
     } else {
         info.title = encoding::fix(file.name);
         // a media server picture (a saved copy: as listed)
-        info.poster = Dlna::posterOf(Saved::originalOf(file.path));
-        if (file.type == c2d::Io::Type::Directory) {
-            text += tr("Directory") + "\n";
-        } else {
+        info.poster = Dlna::posterOf(sourcePath);
+        if (file.type != c2d::Io::Type::Directory) {
             std::string tags = tagLines(file.mediaInfo);
             text += tags.empty() ? "" : tags + "\n";
             text += mediaLines(file.mediaInfo, file.size);
         }
     }
     if (file.type == c2d::Io::Type::File) {
-        info.cover = coverOf(file);
+        info.cover = !file.mediaInfo.coverUrl.empty() ? file.mediaInfo.coverUrl : coverOf(file);
         std::string last = lastPlayed(file);
         if (!last.empty()) {
             text += (text.empty() ? "" : "\n") + last;
+        }
+    }
+    if (file.type == c2d::Io::Type::Directory) {
+        const std::string description = P2Play::cachedCatalogListDescription(file.path);
+        if (!description.empty()) {
+            text += (text.empty() ? "" : "\n\n") + encoding::fix(description);
         }
     }
     while (!text.empty() && text.back() == '\n') {

@@ -32,9 +32,9 @@ import android.provider.OpenableColumns;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
-import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Environment;
 import android.provider.Settings;
 import android.text.InputFilter;
@@ -42,6 +42,9 @@ import android.text.InputType;
 import android.util.Log;
 import android.util.DisplayMetrics;
 import android.view.WindowManager;
+import android.view.KeyEvent;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 
@@ -67,6 +70,11 @@ public class PPlayActivity extends SDLActivity {
     private static final Object accessLock = new Object();
     private static boolean asking = false;
     private static boolean leftForAccess = false;
+    private static final long NATIVE_BACK_KEY_MS = 80;
+    private final Handler backHandler = new Handler(Looper.getMainLooper());
+    private final Runnable releaseNativeBack = () ->
+            SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_BACK);
+    private OnBackInvokedCallback systemBackCallback;
 
     @Override
     protected String[] getLibraries() {
@@ -87,9 +95,42 @@ public class PPlayActivity extends SDLActivity {
         // Hold native data-path initialization until storage access is resolved.
         setAsking(true);
         super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= 33) {
+            systemBackCallback = this::sendBackToNative;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, systemBackCallback);
+        }
         takeView(getIntent());
         askStorage();
         applyCutoutLayout();
+    }
+
+    private void sendBackToNative() {
+        SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_BACK);
+        backHandler.removeCallbacks(releaseNativeBack);
+        backHandler.postDelayed(releaseNativeBack, NATIVE_BACK_KEY_MS);
+    }
+
+    // Older Android releases deliver the system button through this callback;
+    // Android 13+ predictive gestures use the registered OnBackInvoked callback.
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        sendBackToNative();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && systemBackCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(systemBackCallback);
+            systemBackCallback = null;
+        }
+        backHandler.removeCallbacks(releaseNativeBack);
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager != null) {
+            manager.cancel(MEDIA_NOTIFICATION);
+        }
+        super.onDestroy();
     }
 
     @Override
@@ -283,15 +324,6 @@ public class PPlayActivity extends SDLActivity {
     private static final int MEDIA_NOTIFICATION = 1;
     private boolean mediaReceiver = false;
     private boolean notificationsAsked = false;
-
-    @Override
-    protected void onDestroy() {
-        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager != null) {
-            manager.cancel(MEDIA_NOTIFICATION);
-        }
-        super.onDestroy();
-    }
 
     private PendingIntent mediaIntent(String command, int code) {
         Intent intent = new Intent(MEDIA_ACTION).setPackage(getPackageName()).putExtra("command", command);
@@ -514,14 +546,16 @@ public class PPlayActivity extends SDLActivity {
         activity.runOnUiThread(() -> {
             final EditText edit = new EditText(activity);
             final int padding = Math.round(20 * activity.getResources().getDisplayMetrics().density);
-            int safeLeft = 0, safeRight = 0;
-            String safeInsets = getDisplaySafeInsets();
+            int safeLeft = 0, safeTop = 0, safeRight = 0, safeBottom = 0;
+            String safeInsets = getDisplayTextEditorSafeInsets();
             String[] safeParts = safeInsets.split(",");
-            if (safeParts.length == 2) {
+            if (safeParts.length == 4) {
                 try { safeLeft = Math.max(0, Integer.parseInt(safeParts[0])); } catch (NumberFormatException ignored) {}
-                try { safeRight = Math.max(0, Integer.parseInt(safeParts[1])); } catch (NumberFormatException ignored) {}
+                try { safeTop = Math.max(0, Integer.parseInt(safeParts[1])); } catch (NumberFormatException ignored) {}
+                try { safeRight = Math.max(0, Integer.parseInt(safeParts[2])); } catch (NumberFormatException ignored) {}
+                try { safeBottom = Math.max(0, Integer.parseInt(safeParts[3])); } catch (NumberFormatException ignored) {}
             }
-            edit.setPadding(padding + safeLeft, padding, padding + safeRight, padding);
+            edit.setPadding(padding, padding, padding, padding);
             edit.setText(text);
             edit.setSelection(edit.getText().length());
             edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
@@ -553,7 +587,8 @@ public class PPlayActivity extends SDLActivity {
                 });
             }
             if (dialog.getWindow() != null) {
-                dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+                dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE |
+                        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             }
             dialog.show();
             if (dialog.getWindow() != null) {
@@ -561,7 +596,18 @@ public class PPlayActivity extends SDLActivity {
                 activity.getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
                 int safeWidth = Math.max(padding * 8,
                         metrics.widthPixels - safeLeft - safeRight - padding * 2);
-                dialog.getWindow().setLayout(safeWidth, WindowManager.LayoutParams.WRAP_CONTENT);
+                int safeHeight = Math.max(padding * 8,
+                        metrics.heightPixels - safeTop - safeBottom - padding * 2);
+                edit.setMaxHeight(Math.max(padding * 4, safeHeight - padding * 8));
+                android.view.Window window = dialog.getWindow();
+                window.setLayout(safeWidth, WindowManager.LayoutParams.WRAP_CONTENT);
+                // Center in the safe display rectangle, not in the physical panel:
+                // this also accounts for asymmetric cutouts and rounded top/bottom corners.
+                android.view.WindowManager.LayoutParams layout = window.getAttributes();
+                layout.gravity = android.view.Gravity.CENTER;
+                layout.x = (safeLeft - safeRight) / 2;
+                layout.y = (safeTop - safeBottom) / 2;
+                window.setAttributes(layout);
             }
             edit.requestFocus();
         });
@@ -627,31 +673,68 @@ public class PPlayActivity extends SDLActivity {
         return Integer.toString(Math.max(0, Math.min(100, Math.round(level * 100.0f / scale))));
     }
 
-    // Left/right safe areas in physical pixels: display cutout + rounded corners.
+    // Keep the two-value JNI contract used by Platform::safeSideInsets().
     public static String getDisplaySafeInsets() {
+        String[] insets = getDisplayTextEditorSafeInsets().split(",");
+        return insets.length == 4 ? insets[0] + "," + insets[2] : "0,0";
+    }
+
+    // Hide keyboard/controller glyphs on touch-first handhelds, but never globally
+    // on Android: TVs and set-top boxes should keep their remote-control hints.
+    public static String showKeyHintsByDefault() {
         PPlayActivity activity = instance;
-        if (activity == null) return "0,0";
-        int left = 0, right = 0;
+        if (activity == null) return "1";
+        android.content.pm.PackageManager pm = activity.getPackageManager();
+        boolean television = pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+                || pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEVISION);
+        android.app.UiModeManager uiMode =
+                (android.app.UiModeManager) activity.getSystemService(Context.UI_MODE_SERVICE);
+        if (uiMode != null && uiMode.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
+            television = true;
+        }
+        boolean touchscreen = pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
+        // Some devices do not advertise touchscreen correctly but do expose safe
+        // insets for their cutout/rounded display. Treat that as a handheld hint too.
+        boolean roundedOrCutout = false;
+        String[] insets = getDisplayTextEditorSafeInsets().split(",");
+        if (insets.length == 4) {
+            for (String inset : insets) {
+                try {
+                    roundedOrCutout |= Integer.parseInt(inset) > 0;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return !television && (touchscreen || roundedOrCutout) ? "0" : "1";
+    }
+
+    // Safe insets in physical pixels: display cutout and rounded corners on all edges.
+    public static String getDisplayTextEditorSafeInsets() {
+        PPlayActivity activity = instance;
+        if (activity == null) return "0,0,0,0";
+        int left = 0, top = 0, right = 0, bottom = 0;
         android.view.WindowInsets insets = activity.getWindow().getDecorView().getRootWindowInsets();
         if (Build.VERSION.SDK_INT >= 28 && insets != null && insets.getDisplayCutout() != null) {
             android.view.DisplayCutout cutout = insets.getDisplayCutout();
             left = cutout.getSafeInsetLeft();
+            top = cutout.getSafeInsetTop();
             right = cutout.getSafeInsetRight();
+            bottom = cutout.getSafeInsetBottom();
         }
         if (Build.VERSION.SDK_INT >= 31) {
             android.view.Display display = activity.getDisplay();
             if (display != null) {
                 android.view.RoundedCorner corner = display.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT);
-                if (corner != null) left = Math.max(left, corner.getRadius());
+                if (corner != null) { left = Math.max(left, corner.getRadius()); top = Math.max(top, corner.getRadius()); }
                 corner = display.getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_LEFT);
-                if (corner != null) left = Math.max(left, corner.getRadius());
+                if (corner != null) { left = Math.max(left, corner.getRadius()); bottom = Math.max(bottom, corner.getRadius()); }
                 corner = display.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_RIGHT);
-                if (corner != null) right = Math.max(right, corner.getRadius());
+                if (corner != null) { right = Math.max(right, corner.getRadius()); top = Math.max(top, corner.getRadius()); }
                 corner = display.getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_RIGHT);
-                if (corner != null) right = Math.max(right, corner.getRadius());
+                if (corner != null) { right = Math.max(right, corner.getRadius()); bottom = Math.max(bottom, corner.getRadius()); }
             }
         }
-        return left + "," + right;
+        return left + "," + top + "," + right + "," + bottom;
     }
 
     private void applyCutoutLayout() {

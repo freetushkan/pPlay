@@ -54,11 +54,24 @@ namespace pplay::P2PlayEmbedded {
             request.followRedirects = false;
             request.useProxy = false;
             request.headers = {"Accept: */*"};
+            const std::string origin = pplay::Http::origin(request.url);
+            pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                "P2Play: external fetch begin origin=" + origin +
+                                " capacity=" + std::to_string(capacity));
             pplay::Http::Response response = pplay::Http::perform(request);
             if (response.body.size() > capacity) {
+                pplay::Utility::log(pplay::Utility::LogLevel::Error,
+                                    "P2Play: external fetch exceeded callback buffer origin=" + origin +
+                                    " bytes=" + std::to_string(response.body.size()) +
+                                    " capacity=" + std::to_string(capacity));
                 copy(error, errorCapacity, "poster response exceeds configured limit");
                 return 0;
             }
+            pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                "P2Play: external fetch end origin=" + origin +
+                                " status=" + std::to_string(response.status) +
+                                " bytes=" + std::to_string(response.body.size()) +
+                                " transport_error=" + (response.error.empty() ? "0" : "1"));
             if (!response.body.empty() && body) {
                 std::memcpy(body, response.body.data(), response.body.size());
                 if (written) *written = response.body.size();

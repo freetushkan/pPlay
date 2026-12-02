@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 #include <sstream>
 #include "main.h"
 #include "paths.h"
@@ -15,6 +17,7 @@
 #include "utility.h"
 #include "torrserve.h"
 #include "p2play.h"
+#include "p2play_list_ui.h"
 #include "saved.h"
 #include "pplay_config.h"
 #include "platform.h"
@@ -25,6 +28,8 @@
 #include "details_view.h"
 #include "media_probe.h"
 #include "input_map.h"
+#include "poster_cache.h"
+#include "pointer_transform.h"
 
 #define ITEM_HEIGHT 30
 
@@ -66,7 +71,8 @@ Filer::Filer(Main *m, const std::string &path, const c2d::FloatRect &rect) : Rec
     safeLeft = safe.x;
     safeRight = safe.y;
 #endif
-    crumbsWidth = size.x - safeLeft - safeRight - 150 * m->getScaling().x;
+    // Leave only a small gap for the status chip; its exact left edge is tracked live below.
+    crumbsWidth = size.x - safeLeft - safeRight - 32 * m->getScaling().x;
     crumbs = new Breadcrumb(main, {safeLeft + 16 * m->getScaling().x, 0, crumbsWidth, crumbHeight});
     Filer::add(crumbs);
     float padTop = std::round(12 * m->getScaling().y);
@@ -183,7 +189,11 @@ void Filer::setMediaInfo(const MediaFile &target, const MediaInfo &mediaInfo) {
 }
 
 void Filer::requestMediaProbe(const MediaFile &file) {
-    if (probe != nullptr && file.mediaInfo.duration <= 0) probe->requestDuration(file);
+    auto *io = pplay::Io::get();
+    if (probe != nullptr && (io == nullptr || io->getDeviceType(file.path) != pplay::Io::DeviceType::P2Play)
+        && file.mediaInfo.duration <= 0) {
+        probe->requestDuration(file);
+    }
 }
 
 long Filer::mediaDuration(const std::string &targetPath) const {
@@ -226,8 +236,19 @@ void Filer::setSelection(int index) {
         items[i]->setFile(file);
         items[i]->setVisibility(Visibility::Visible);
         if (fileIndex == item_index) {
+            if (file.type == Io::Type::Directory) {
+                pplay::P2Play::rememberCatalogListNameFromPath(file.path, file.name);
+            }
+            pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                "Filer: selection commit index=" + std::to_string(fileIndex) +
+                                " name=" + file.name + " path=" + file.path +
+                                " type=" + std::to_string((int) file.type));
             details->setFile(file);
-            if (main->getConfig()->getOption(OPT_MEDIA_PROBE)->getInteger() != 0 || details->isFocused()) {
+            auto *io = pplay::Io::get();
+            const bool p2playFile = io != nullptr &&
+                io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play;
+            if (!p2playFile &&
+                (main->getConfig()->getOption(OPT_MEDIA_PROBE)->getInteger() != 0 || details->isFocused())) {
                 probe->request(file);
             }
         }
@@ -250,9 +271,19 @@ void Filer::scrollList(float delta) {
         return;
     }
 
+    // A drag can deliver many pointer updates per frame. Keep that path limited to
+    // the visible rows: setSelection() also probes media, updates Details and saves
+    // the configuration, all of which should happen once after the finger is lifted.
     mutex->lock();
     const int count = (int) files.size();
-    mutex->unlock();
+    if (count <= 0) {
+        item_index = 0;
+        top = 0;
+        scrollOffset = 0.0f;
+        mutex->unlock();
+        placeItems();
+        return;
+    }
 
     const int maxTop = std::max(0, count - item_max);
     scrollOffset += delta;
@@ -275,11 +306,25 @@ void Filer::scrollList(float delta) {
         scrollOffset = 0.0f;
     }
 
-    // Keep the same viewport row highlighted; the file under it changes as the
-    // list scrolls. setSelection() refreshes the visible rows and details panel.
     const int row = std::max(0, std::min(pointerStartRow, item_max - 1));
-    const int selection = std::max(0, std::min(count - 1, top + row));
-    setSelection(selection);
+    item_index = std::max(0, std::min(count - 1, top + row));
+
+    // Rebind only the visible rows while dragging. The details panel and media probe
+    // remain on the previous selection until PointerUp commits the new one.
+    for (int i = 0; i < (int) items.size(); i++) {
+        const int fileIndex = top - 1 + i;
+        if (fileIndex < 0 || fileIndex >= count) {
+            items[i]->setVisibility(Visibility::Hidden);
+            continue;
+        }
+        items[i]->setFile(files[fileIndex]);
+        items[i]->setVisibility(Visibility::Visible);
+    }
+    highlight->tweenTo({0, (float) (item_index - top) * item_height});
+    highlight->setVisibility(Visibility::Visible);
+    mutex->unlock();
+
+    placeItems();
 }
 
 void Filer::placeItems() {
@@ -356,18 +401,20 @@ bool Filer::onInput(c2d::Input::Player *players) {
 
     using Action = DetailsView::Action;
     Player *player = main->getPlayer();
+    const pplay::PointerTransform filerPointer = pplay::PointerTransform::fromParent(players[0].touch).child(*this);
     if (keys & Input::Touch) {
         Vector2f position = players[0].touch;
         if (!pointerDown) {
             pointerDown = true;
+            pointerClock.restart();
             pointerDragging = false;
             pointerStart = pointerLast = position;
             pointerStartRow = item_index - top;
             pointerListScrolling = false;
-            pointerInCrumbs = crumbs->getGlobalBounds().contains(position);
+            pointerInCrumbs = filerPointer.child(*crumbs).contains(*crumbs);
             pointerInPlayer = !player->isFullscreen() && !player->getMpv()->isStopped()
-                              && player->isVisible() && player->getGlobalBounds().contains(position);
-            pointerInDetails = !pointerInCrumbs && !pointerInPlayer && details->getGlobalBounds().contains(position);
+                              && player->isVisible() && pplay::PointerTransform::fromParent(position).child(*player).contains(*player);
+            pointerInDetails = !pointerInCrumbs && !pointerInPlayer && filerPointer.child(*details).contains(*details);
             if (pointerInDetails) {
                 details->onPointerDown(position);
             } else if (!pointerInPlayer) {
@@ -378,9 +425,16 @@ bool Filer::onInput(c2d::Input::Player *players) {
         } else if (pointerInDetails) {
             details->onPointerMove(position);
         } else if (pointerInPlayer) {
+            const bool wasDragging = pointerDragging;
             if (std::fabs(position.y - pointerStart.y) > 12 * main->getScaling().y
                 || std::fabs(position.x - pointerStart.x) > 16 * main->getScaling().x) {
                 pointerDragging = true;
+            }
+            if (pointerDragging) {
+                // Include the first threshold-crossing distance; subsequent updates
+                // use incremental motion. Apply directly instead of restarting a tween.
+                const Vector2f previous = wasDragging ? pointerLast : pointerStart;
+                player->moveMiniature(position.x - previous.x, position.y - previous.y, false);
             }
             pointerLast = position;
         } else if (pointerInCrumbs) {
@@ -389,7 +443,7 @@ bool Filer::onInput(c2d::Input::Player *players) {
                 pointerDragging = true;
             }
             pointerLast = position;
-        } else if (list->getGlobalBounds().contains(pointerStart)) {
+        } else if (filerPointer.child(*list).contains(list->getLocalBounds())) {
             const float totalDy = position.y - pointerStart.y;
             const float dx = position.x - pointerStart.x;
             const float verticalThreshold = 12 * main->getScaling().y;
@@ -397,9 +451,7 @@ bool Filer::onInput(c2d::Input::Player *players) {
                 pointerDragging = true;
             }
             if (pointerDragging && std::fabs(totalDy) > verticalThreshold) {
-                // Keep the focus row fixed while the list contents move underneath it.
-                // Include the initial threshold-crossing distance, then follow incremental
-                // pointer movement for the remainder of the drag.
+                // Start scrolling as soon as the gesture crosses the list drag threshold.
                 const float delta = pointerListScrolling ? position.y - pointerLast.y : totalDy;
                 pointerListScrolling = true;
                 scrollList(delta);
@@ -416,6 +468,7 @@ bool Filer::onInput(c2d::Input::Player *players) {
         bool inDetails = pointerInDetails;
         bool inCrumbs = pointerInCrumbs;
         bool inPlayer = pointerInPlayer;
+        bool listScrolled = pointerListScrolling;
         float dx = position.x - pointerStart.x;
         float dy = position.y - pointerStart.y;
         pointerDown = pointerDragging = pointerInDetails = pointerInCrumbs = pointerInPlayer = false;
@@ -423,22 +476,27 @@ bool Filer::onInput(c2d::Input::Player *players) {
 
         if (wasDown) {
             if (inPlayer) {
-                // Tapping the minimized video, or swiping up from its thumbnail, expands it.
-                const float swipe = 80 * main->getScaling().y;
-                if (!dragged || (dy <= -swipe && std::fabs(dx) < 100 * main->getScaling().x)) {
+                // A tap opens fullscreen; dragging moves the miniature freely.
+                if (!dragged) {
                     details->cancelPointer();
                     player->setFullscreen(true);
+                } else {
+                    player->snapMiniatureToNearestEdge();
                 }
                 return true;
             }
 
             if (inCrumbs) {
                 if (!dragged && crumbs->isMenuButtonAt(position)) {
+                    pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                        "Filer: breadcrumb menu button pressed");
                     main->getMenuMain()->setVisibility(Visibility::Visible, true);
                     return true;
                 }
                 std::string target;
                 if (!dragged && crumbs->pathAt(position, &target) && target != path) {
+                    pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                        "Filer: breadcrumb navigation pressed");
                     clearHistory();
                     getDir(target);
                 }
@@ -468,9 +526,25 @@ bool Filer::onInput(c2d::Input::Player *players) {
                 }
             }
 
+            if (listScrolled) {
+                // Commit expensive metadata/probe work and the last-location write
+                // once, after the list gesture has finished.
+                const MediaFile selected = getSelection();
+                details->setFile(selected);
+                auto *io = pplay::Io::get();
+                const bool p2playFile = io != nullptr &&
+                    io->getDeviceType(selected.path) == pplay::Io::DeviceType::P2Play;
+                if (!p2playFile &&
+                    (main->getConfig()->getOption(OPT_MEDIA_PROBE)->getInteger() != 0 || details->isFocused())) {
+                    probe->request(selected);
+                }
+                main->syncLastLocation();
+                return true;
+            }
+
             if (!dragged) {
                 for (size_t i = 0; i < items.size(); i++) {
-                    if (!items[i]->isVisible() || !items[i]->getGlobalBounds().contains(position)) {
+                    if (!items[i]->isVisible() || !filerPointer.child(*list).child(*items[i]).contains(items[i]->getLocalBounds())) {
                         continue;
                     }
                     int fileIndex = top - 1 + (int) i;
@@ -490,13 +564,29 @@ bool Filer::onInput(c2d::Input::Player *players) {
         return true;
     }
 
+    if (player->isMiniatureSelected()) {
+        const float step = 24.0f * main->getScaling().x;
+        if (keys & Input::Left) player->moveMiniature(-step, 0);
+        else if (keys & Input::Right) player->moveMiniature(step, 0);
+        else if (keys & Input::Up) player->moveMiniature(0, -step);
+        else if (keys & Input::Down) player->moveMiniature(0, step);
+        else if (keys & Input::A) player->setFullscreen(true);
+        else if (keys & Input::B) player->deselectMiniature();
+        return true;
+    }
+
     if (picking) {
         if (keys & (Input::LB | Input::RB | Input::Left | Input::Right | Input::Y)) {
             return true;
         }
         if (keys & Input::X) {
+            const bool returnToPlayer = pickReturnToPlayerOnCancel;
             endPick();
-            main->getPlayer()->setFullscreen(true);
+            // The external audio/subtitle picker returns to the active player.
+            // A .torrent picker is independent and must never open an idle player.
+            if (returnToPlayer && !player->getMpv()->isStopped()) {
+                player->setFullscreen(true);
+            }
             return true;
         }
         if (keys & Input::A) {
@@ -512,8 +602,9 @@ bool Filer::onInput(c2d::Input::Player *players) {
         if (filesSize > 0) {
             const int direction = (keys & Input::Up) ? -1 : 1;
             const int next = std::max(0, std::min(item_index + direction, (int) filesSize - 1));
-            // Wheel, keyboard and controllers share the same hard stop at both ends.
-            setSelection(next);
+            // At either boundary this is a true no-op: do not re-feed the same row
+            // to Details merely because Down/Up was pressed again.
+            if (next != item_index) setSelection(next);
         }
     } else if (keys & (Input::LB | Input::RB | Input::Left)) {
         action = Action::Menu;
@@ -552,7 +643,7 @@ void Filer::run(DetailsView::Action action) {
             } else if (pplay::Utility::isMedia(selection)) {
                 if (!player->getMpv()->isStopped()
                     && pplay::Saved::originalOf(player->getFile().path) == pplay::Saved::originalOf(selection.path)) {
-                    player->setFullscreen(true);
+                    player->selectMiniature();
                 } else if (pplay::Offline::isOffline(selection.path) && pplay::Saved::localCopy(selection.path).empty()) {
                     main->getStatus()->show("Error", pplay::tr("Offline: the file is not accessible"));
                 } else {
@@ -566,6 +657,8 @@ void Filer::run(DetailsView::Action action) {
             exit();
             break;
         case Action::Menu:
+            pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                "Filer: main menu opened from action");
             details->setFocused(false);
             main->getMenuMain()->setVisibility(Visibility::Visible, true);
             // Keep the menu's remembered focus; the active module is marked separately.
@@ -580,8 +673,9 @@ void Filer::run(DetailsView::Action action) {
             break;
         case Action::Player:
             if (!player->getMpv()->isStopped() && !player->isFullscreen()) {
-                details->setFocused(false);
-                player->setFullscreen(true);
+                // Keep Details focused: the selected miniature intercepts its own
+                // directional controls, and remains docked opposite this panel.
+                player->selectMiniature();
             }
             break;
         case Action::Reset:
@@ -632,6 +726,34 @@ void Filer::run(DetailsView::Action action) {
         case Action::DeletePlaylist:
             deletePlaylist(selection);
             break;
+        case Action::RefreshMetadata: {
+            if (details->requestCatalogMetadataRefresh()) {
+                main->getStatus()->show("Info", pplay::tr("Updating metadata…"));
+            } else {
+                main->getStatus()->show("Error", pplay::tr("Could not request metadata update"));
+            }
+            break;
+        }
+        case Action::SetTorrentPoster: {
+            if (details->requestSetTorrentPoster()) {
+                main->getStatus()->show("Info", pplay::tr("Setting torrent poster…"));
+            } else {
+                main->getStatus()->show("Error", pplay::tr("Could not set torrent poster"));
+            }
+            break;
+        }
+        case Action::EditP2PlayTitle:
+        case Action::EditP2PlayCategory: {
+            std::string target = pplay::P2Play::removeTorrentAction(selection.path);
+            const size_t marker = target.rfind("/remove/");
+            if (marker != std::string::npos) {
+                const std::string replacement = action == Action::EditP2PlayTitle ? "/edit-title/" : "/edit-category/";
+                target.replace(marker, 8, replacement);
+                selection.path = target;
+                runP2PlayLibraryAction(selection);
+            }
+            break;
+        }
         case Action::RemoveP2PlayTorrent: {
             const auto target = pplay::P2Play::removeTorrentAction(selection.path);
             if (!target.empty()) {
@@ -650,7 +772,7 @@ void Filer::run(DetailsView::Action action) {
 
 namespace {
     std::string p2playTorrentSummary(const pplay::P2Play::TorrentInfo &torrent,
-                                    const std::string &provenance = {}) {
+                                     const std::string &provenance = {}) {
         std::ostringstream out;
         out << (torrent.title.empty() ? pplay::tr("Torrent") : torrent.title);
         if (torrent.size > 0) out << "\n" << pplay::tr("Size") << ": "
@@ -692,17 +814,74 @@ void Filer::showP2PlayRecord(const MediaFile &file) {
     const std::string hash = pplay::P2Play::searchResultHash(file.path);
     if (hash.empty()) return;
     const int timeout = pplay::Io::get()->networkTimeout(file.path);
-    pplay::P2Play::CatalogRecord record;
+    pplay::P2Play::CatalogDetails catalog;
     pplay::P2Play::TorrentInfo torrent;
     std::string error;
-    main->getStatus()->show("Wait", pplay::tr("Loading torrent information"), true);
-    if (!pplay::P2Play::previewCatalogRecord(file.path, hash, timeout, &record, &torrent, &error)) {
+    pplay::P2Play::LibraryQuery query;
+    query.query = hash;
+    query.limit = 20;
+    std::vector<pplay::P2Play::LibraryTorrent> existing;
+    if (!pplay::P2Play::getLibrary(file.path, timeout, &existing, &error, query)) {
+        main->showMessage("P2Play", error, pplay::tr("OK"));
+        return;
+    }
+    const auto found = std::find_if(existing.begin(), existing.end(), [&](const pplay::P2Play::LibraryTorrent &item) {
+        return item.hash == hash;
+    });
+    if (found != existing.end()) {
+        const int previous = item_index;
+        const std::string previousPath = path;
+        const std::string folder = pplay::P2Play::directTorrentPath(file.path, found->hash, found->title);
+        if (!folder.empty() && getDir(folder)) {
+            path_prev.push_back(previousPath);
+            item_index_prev.push_back(previous);
+            setSelection(0);
+        }
+        return;
+    }
+    main->getStatus()->show("Wait", pplay::tr("Loading catalog information"), true);
+    if (!pplay::P2Play::getCatalogDetails(file.path, hash, timeout, &catalog, &error)) {
         main->getStatus()->hide();
         main->showMessage("P2Play", error, pplay::tr("OK"));
         return;
     }
     main->getStatus()->hide();
-    int action = main->showMessage(pplay::tr("Torrent details"), p2playTorrentSummary(torrent, record.provenance),
+
+    // A selected search/list record gets one short-lived server preview. The server
+    // activates it under an expiring grant and probes at most one playable file,
+    // caching its embedded art and media streams. Cancel never needs a client DELETE.
+    if (!catalog.torrentLink.empty()) {
+        pplay::P2Play::TorrentInfo preview;
+        std::string previewError;
+        main->getStatus()->show("Wait", pplay::tr("Previewing torrent and reading file media"), true);
+        if (pplay::P2Play::previewTorrentLink(file.path, catalog.torrentLink, catalog.title,
+                                               timeout, &preview, &previewError, catalog.tags)) {
+            torrent = std::move(preview);
+        } else if (!previewError.empty()) {
+            pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                "P2Play catalog preview: " + previewError);
+        }
+        main->getStatus()->hide();
+    }
+
+    std::ostringstream summary;
+    summary << (catalog.title.empty() ? pplay::tr("Torrent") : catalog.title);
+    if (catalog.size > 0) summary << "\n" << pplay::tr("Size") << ": "
+                                  << pplay::Utility::formatSize(static_cast<uint64_t>(catalog.size));
+    if (catalog.files > 0) summary << "\n" << pplay::tr("Files") << ": " << catalog.files;
+    if (!torrent.previewMediaSummary.empty()) {
+        summary << "\n" << pplay::tr("File") << " #" << (torrent.previewFileIndex + 1);
+        if (!torrent.previewFileName.empty()) summary << " — " << torrent.previewFileName;
+        summary << ": " << torrent.previewMediaSummary;
+        if (torrent.previewHasCover) summary << "\n" << pplay::tr("Embedded cover available");
+    }
+    if (!catalog.provenance.empty()) summary << "\n" << pplay::tr("Catalog sources") << ": " << catalog.provenance;
+    if (!catalog.tags.empty()) {
+        summary << "\n" << pplay::tr("Tags") << ": ";
+        for (size_t i = 0; i < catalog.tags.size(); ++i) { if (i) summary << ", "; summary << catalog.tags[i]; }
+    }
+    if (!catalog.description.empty()) summary << "\n\n" << catalog.description;
+    int action = main->showMessage(pplay::tr("Torrent details"), summary.str(),
                                    pplay::tr("Add"), pplay::tr("Cancel"));
     if (action != MessageBox::LEFT) return;
     main->getStatus()->show("Wait", pplay::tr("Adding torrent"), true);
@@ -905,52 +1084,64 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
                       } else {
                           getDir(pplay::P2Play::libraryPath(context));
                       }
-                  });
+                  }, false);
         return;
     }
 
     if (action == "filter-library") {
-        pplay::P2Play::LibraryQuery query;
-        if (!pplay::Keyboard::edit(pplay::tr("Search my torrents"), query.query)) return;
+        // Keep filtering as a view of the same Library path. Back returns to the
+        // directory from which Library was opened, not to an unfiltered duplicate.
+        pplay::P2Play::LibraryQuery query = pplay::P2Play::getLibraryQuery(file.path);
+        const int actionChoice = main->showMessage(pplay::tr("Library"),
+            pplay::tr("Choose Search, Filter or Sort."), pplay::tr("Search"), pplay::tr("More"));
+        if (actionChoice == MessageBox::CANCEL) return;
 
-        std::vector<std::string> categories;
-        if (!pplay::P2Play::getLibraryCategories(file.path, timeout, &categories, &error)) {
-            main->showMessage("P2Play", error, pplay::tr("OK"));
-            return;
-        }
-        std::string categoryHelp = pplay::tr("Leave empty for all categories; type none for uncategorized.");
-        if (!categories.empty()) {
-            categoryHelp += "\n" + pplay::tr("Available categories: ");
-            for (size_t i = 0; i < categories.size(); ++i) {
-                if (i) categoryHelp += ", ";
-                categoryHelp += categories[i];
+        if (actionChoice == MessageBox::LEFT) {
+            if (!pplay::Keyboard::edit(pplay::tr("Search torrents"), query.query)) return;
+        } else {
+            const int moreChoice = main->showMessage(pplay::tr("Library"),
+                pplay::tr("Choose Filter or Sort."), pplay::tr("Category"), pplay::tr("Sort"));
+            if (moreChoice == MessageBox::CANCEL) return;
+            if (moreChoice == MessageBox::LEFT) {
+                std::vector<std::string> categories;
+                if (!pplay::P2Play::getLibraryCategories(file.path, timeout, &categories, &error)) {
+                    main->showMessage("P2Play", error, pplay::tr("OK"));
+                    return;
+                }
+                std::string categoryHelp = pplay::tr("Leave empty for all categories; type none for uncategorized.");
+                if (!categories.empty()) {
+                    categoryHelp += "\n" + pplay::tr("Available categories: ");
+                    for (size_t i = 0; i < categories.size(); ++i) {
+                        if (i) categoryHelp += ", ";
+                        categoryHelp += pplay::tr(pplay::P2PlayListUi::catalogTagTranslationKey(categories[i]));
+                    }
+                }
+                if (!pplay::Keyboard::edit(pplay::tr("Filter by category") + "\n" + categoryHelp,
+                                           query.category)) return;
+            } else {
+                const int sortChoice = main->showMessage(pplay::tr("Sort library"),
+                    pplay::tr("Choose date or more sort options."), pplay::tr("Date"), pplay::tr("More"));
+                if (sortChoice == MessageBox::CANCEL) return;
+                if (sortChoice == MessageBox::RIGHT) {
+                    const int second = main->showMessage(pplay::tr("Sort library"),
+                        pplay::tr("Choose title or size."), pplay::tr("Title"), pplay::tr("Size"));
+                    if (second == MessageBox::CANCEL) return;
+                    query.sort = second == MessageBox::RIGHT ? "size" : "title";
+                } else {
+                    query.sort = "date";
+                }
+                query.order = "desc";
             }
         }
-        if (!pplay::Keyboard::edit(categoryHelp, query.category)) return;
 
-        const int sortChoice = main->showMessage(pplay::tr("Sort library"),
-            pplay::tr("Choose date, title or size."), pplay::tr("Date"), pplay::tr("More"));
-        if (sortChoice == MessageBox::CANCEL) return;
-        if (sortChoice == MessageBox::RIGHT) {
-            const int second = main->showMessage(pplay::tr("Sort library"),
-                pplay::tr("Choose title or size."), pplay::tr("Title"), pplay::tr("Size"));
-            if (second == MessageBox::CANCEL) return;
-            query.sort = second == MessageBox::RIGHT ? "size" : "title";
-        } else {
-            query.sort = "date";
-        }
-        const int orderChoice = main->showMessage(pplay::tr("Sort order"),
-            pplay::tr("Choose newest/largest first or oldest/smallest first."),
-            pplay::tr("Descending"), pplay::tr("Ascending"));
-        if (orderChoice == MessageBox::CANCEL) return;
-        query.order = orderChoice == MessageBox::RIGHT ? "asc" : "desc";
-
-        const std::string target = pplay::P2Play::libraryPath(file.path, query);
-        const int previous = item_index;
+        pplay::P2Play::setLibraryQuery(file.path, query);
         const std::string previousPath = path;
+        const std::string target = pplay::P2Play::libraryPath(file.path);
         if (!target.empty() && getDir(target)) {
-            path_prev.push_back(previousPath);
-            item_index_prev.push_back(previous);
+            if (!path_prev.empty() && path_prev.back() == target && previousPath != target) {
+                path_prev.pop_back();
+                if (!item_index_prev.empty()) item_index_prev.pop_back();
+            }
             setSelection(0);
         }
         return;
@@ -984,10 +1175,12 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
             pplay::tr("Only your library entry is removed; other users keep theirs.") + "\n" + hash,
             pplay::tr("Remove"), pplay::tr("Cancel"));
         if (choice != MessageBox::LEFT) return;
+        const std::string posterUrl = pplay::P2Play::coverPath(file.path);
         if (!pplay::P2Play::deleteTorrent(file.path, hash, timeout, &error)) {
             main->showMessage("P2Play", error, pplay::tr("OK"));
             return;
         }
+        if (!posterUrl.empty()) pplay::PosterCache::forget(posterUrl);
         main->getStatus()->show("Info", pplay::tr("Torrent removed from my library"));
         clearHistory();
         getDir(pplay::P2Play::libraryPath(file.path));
@@ -1138,6 +1331,8 @@ void Filer::removeFromPlaylist() {
 }
 
 void Filer::markWatched(const MediaFile &file) {
+    if (pplay::Io::get()->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
+        !pplay::P2Play::isLibraryFilePath(file.path)) return;
     if (file.type != Io::Type::File || isPlaceholder(file)) {
         return;
     }
@@ -1165,6 +1360,11 @@ void Filer::markWatched(const MediaFile &file) {
 }
 
 void Filer::markFolder(const MediaFile &dir, bool watched) {
+    auto *io = pplay::Io::get();
+    if (io != nullptr && io->getDeviceType(dir.path) == pplay::Io::DeviceType::P2Play &&
+        !pplay::P2Play::isLibraryDirectoryPath(dir.path)) return;
+    std::map<std::string, std::map<int, pplay::P2Play::PlaybackProgress>> p2playCache;
+    std::set<std::string> p2playLoaded;
     std::vector<c2d::Io::File> list = pplay::FolderMarks::files(dir.path);
     if (list.empty()) {
         return;
@@ -1178,10 +1378,23 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
         const auto device = pplay::Io::get()->getDeviceType(path);
         bool server = device == pplay::Io::DeviceType::TorrServe && pplay::TorrServe::isFileViewed(path);
         if (device == pplay::Io::DeviceType::P2Play) {
-            pplay::P2Play::PlaybackProgress progress;
-            std::string error;
-            server = pplay::P2Play::getFileProgress(path, pplay::Io::get()->networkTimeout(path),
-                                                    &progress, &error) && (progress.viewed || progress.position > 0);
+            std::string hash;
+            int index = -1;
+            if (pplay::P2Play::libraryFileIdentity(path, &hash, &index)) {
+                if (p2playLoaded.insert(hash).second) {
+                    std::map<int, pplay::P2Play::PlaybackProgress> values;
+                    std::string error;
+                    if (!pplay::P2Play::getTorrentFileProgress(path, io->networkTimeout(path), &values, &error)) {
+                        pplay::Utility::log(pplay::Utility::LogLevel::Debug, "P2Play folder action: " + error);
+                    }
+                    p2playCache.emplace(hash, std::move(values));
+                }
+                const auto torrent = p2playCache.find(hash);
+                if (torrent != p2playCache.end()) {
+                    const auto value = torrent->second.find(index);
+                    if (value != torrent->second.end()) server = value->second.viewed || value->second.position > 0;
+                }
+            }
         }
         // the opened file: no more saves over the change
         if (player->isPlaying(file.path) || player->isPlaying(path)) {
@@ -1224,6 +1437,10 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
 
 void Filer::queueDurations() {
     const auto sourceType = pplay::Io::get()->getDeviceType(path);
+    if (sourceType == pplay::Io::DeviceType::P2Play && !pplay::P2Play::isLibraryDirectoryPath(path)) {
+        probe->clearBackground();
+        return;
+    }
     durationsGeneration = sourceType == pplay::Io::DeviceType::TorrServe
                                   ? pplay::TorrServe::viewedGeneration() : 0;
     const int mode = main->getConfig()->getOption(OPT_TS_PROGRESS)->getInteger();
@@ -1255,12 +1472,17 @@ void Filer::applySafeInsets() {
             main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat());
     safeLeft = safe.x;
     safeRight = safe.y;
-    crumbsWidth = main->getSize().x - safeLeft - safeRight - 150 * main->getScaling().x;
+    const float gap = 6 * main->getScaling().x;
+    const float crumbLeft = safeLeft + 16 * main->getScaling().x;
+    crumbsWidth = main->getSize().x - safeLeft - safeRight - 32 * main->getScaling().x;
     if (crumbs != nullptr) {
-        crumbs->setPosition(safeLeft + 16 * main->getScaling().x, 0);
+        crumbs->setPosition(crumbLeft, 0);
         StatusBar *bar = main->getStatusBar();
-        const float barWidth = bar != nullptr ? bar->getOfflineWidth() : 0.0f;
-        crumbs->setWidth(std::max(1.0f, crumbsWidth - barWidth));
+        if (bar != nullptr && bar->getChipLeft() > crumbLeft) {
+            crumbs->setWidth(std::max(1.0f, bar->getChipLeft() - crumbLeft - gap));
+        } else {
+            crumbs->setWidth(std::max(1.0f, crumbsWidth));
+        }
     }
 #endif
 }
@@ -1275,6 +1497,37 @@ void Filer::onUpdate() {
         }
     }
     playerWasFullscreen = playerFullscreen;
+
+    // Mirror the Web-UI's periodic library refresh without blocking the render
+    // thread. getLibrary() updates the per-account activity cache atomically.
+    if (!playerFullscreen && isVisible() && pplay::P2Play::isLibraryListingPath(path) &&
+        !libraryActivityRunning.load() && libraryActivityClock.getElapsedTime().asSeconds() >= 30.0f) {
+        if (libraryActivityThread.joinable()) libraryActivityThread.join();
+        const std::string refreshPath = path;
+        const int timeout = std::max(5, std::min(30, pplay::Io::get()->networkTimeout(path)));
+        libraryActivityRunning.store(true);
+        libraryActivityClock.restart();
+        try {
+            libraryActivityThread = std::thread([this, refreshPath, timeout]() {
+                try {
+                    std::string error;
+                    if (!pplay::P2Play::refreshLibraryActivity(refreshPath, timeout, &error) && !error.empty()) {
+                        pplay::Utility::log(pplay::Utility::LogLevel::Debug,
+                                            "Filer: P2Play activity refresh: " + error);
+                    }
+                } catch (const std::exception &error) {
+                    pplay::Utility::log(pplay::Utility::LogLevel::Debug,
+                                        "Filer: P2Play activity refresh failed: " + std::string(error.what()));
+                }
+                libraryActivityRunning.store(false);
+            });
+        } catch (const std::exception &error) {
+            libraryActivityRunning.store(false);
+            pplay::Utility::log(pplay::Utility::LogLevel::Error,
+                                "Filer: cannot start P2Play activity refresh: " + std::string(error.what()));
+        }
+    }
+
     if (fadeDirection != 0) {
         float step = std::min(0.1f, fadeClock.restart().asSeconds()) * 255 / 0.5f;
         coverAlpha = std::min(255.0f, std::max(0.0f, coverAlpha + (float) fadeDirection * step));
@@ -1289,10 +1542,15 @@ void Filer::onUpdate() {
         }
     }
     StatusBar *bar = main->getStatusBar();
-    if (bar != nullptr) {
-        crumbs->setWidth(std::max(1.0f, crumbsWidth - bar->getOfflineWidth()));
+    const float crumbLeft = safeLeft + 16 * main->getScaling().x;
+    if (bar != nullptr && bar->getChipLeft() > crumbLeft) {
+        // Use the actual chip edge, including the clock, battery and the Offline
+        // label. This keeps the final crumb close without overlapping the status bar.
+        crumbs->setWidth(std::max(1.0f, bar->getChipLeft() - crumbLeft - 6 * main->getScaling().x));
+    } else {
+        crumbs->setWidth(std::max(1.0f, crumbsWidth));
     }
-    crumbs->setPosition(safeLeft + 16 * main->getScaling().x, 0);
+    crumbs->setPosition(crumbLeft, 0);
     crumbs->setPath(path);
     if (pplay::Io::get()->getDeviceType(path) == pplay::Io::DeviceType::TorrServe) {
         if (pplay::TorrServe::viewedGeneration() != durationsGeneration) {
@@ -1354,6 +1612,11 @@ void Filer::onUpdate() {
 }
 
 Filer::~Filer() {
+    // The activity worker owns only a copied path and the P2Play API/cache; join it
+    // before this Filer (and its atomic completion flag) goes away.
+    if (libraryActivityThread.joinable()) {
+        libraryActivityThread.join();
+    }
     delete (probe);
     delete (mutex);
 }

@@ -70,6 +70,7 @@ public:
 
     // Pointer placed on a slider (0..1); false if this item has no direct slider action.
     virtual bool onOptionSlider(MenuItem *item, float part) { return false; }
+    virtual std::string onOptionSliderPreview(MenuItem *item, float part) { return {}; }
     virtual void onOptionSliderEnd(MenuItem *item) {}
 
     // A second click on the left side of a selected slider restores its default value.

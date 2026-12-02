@@ -1186,6 +1186,11 @@ namespace pplay::TorrServe {
         return parts.size() == 2 && parts[1] == ALL_FILES;
     }
 
+    DetailsDirectoryType::Kind directoryDetails(const std::string &path) {
+        if (!isTorrServe(path)) return DetailsDirectoryType::Kind::Unrelated;
+        return DetailsDirectoryType::torrServerDirectory(splitPath(relativeOf(path)));
+    }
+
     std::string dirOf(const std::string &path) {
         if (!isTorrServe(path)) {
             return "";

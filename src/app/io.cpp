@@ -526,13 +526,16 @@ std::string Io::streamUrl(const std::string &path) {
 }
 
 bool Io::needsDurationProbe(const std::string &path) {
-    return getDeviceType(originalPath(path)) == DeviceType::P2Play;
+    const std::string original = originalPath(path);
+    return getDeviceType(original) == DeviceType::P2Play && P2Play::isLibraryFilePath(original);
 }
 
 bool Io::syncProgressEnabled(const std::string &path) {
     if (config == nullptr || config->getOption(OPT_SERVER_PROGRESS)->getInteger() == 0) return false;
-    const DeviceType type = getDeviceType(originalPath(path));
-    return type == DeviceType::TorrServe || type == DeviceType::P2Play;
+    const std::string original = originalPath(path);
+    const DeviceType type = getDeviceType(original);
+    return type == DeviceType::TorrServe ||
+           (type == DeviceType::P2Play && P2Play::isLibraryFilePath(original));
 }
 
 bool Io::getPlaybackProgress(const std::string &path, bool wait, double *position, double *duration,
@@ -546,6 +549,7 @@ bool Io::getPlaybackProgress(const std::string &path, bool wait, double *positio
     const std::string original = originalPath(path);
     const DeviceType type = getDeviceType(original);
     if (type == DeviceType::P2Play) {
+        if (!P2Play::isLibraryFilePath(original)) return false;
         P2Play::PlaybackProgress stored;
         std::string localError;
         std::string *failure = error != nullptr ? error : &localError;
@@ -565,6 +569,7 @@ bool Io::setPlaybackProgress(const std::string &path, double position, double du
     const std::string original = originalPath(path);
     const DeviceType type = getDeviceType(original);
     if (type == DeviceType::P2Play) {
+        if (!P2Play::isLibraryFilePath(original)) return false;
         std::string localError;
         std::string *failure = error != nullptr ? error : &localError;
         return P2Play::setFileProgress(original, position, duration, networkTimeout(original), failure);

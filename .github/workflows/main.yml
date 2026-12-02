@@ -44,7 +44,10 @@ jobs:
             CORE_SOURCE="pPlay/master lock"
           elif [[ "$SOURCE_BRANCH" == "fix/catalog-replace-request-limit" ]]; then
             CORE_SHA="11ae3374713e388ce640b16417b4ca3d670f23d1"
-            CORE_SOURCE="P2Play PR #46 catalog replacement request limit"
+            CORE_SOURCE="P2Play revision for catalog replacement request limit"
+          elif [[ "$SOURCE_BRANCH" == "fix/p2play-catalog-library-boundaries" ]]; then
+            CORE_SHA="67aa76b0ca7e12b29c48e50796828369e7f4d43f"
+            CORE_SOURCE="P2Play libavformat artwork probe matching pPlay MediaProbe"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
             CORE_SOURCE="latest P2Play/master"
@@ -619,6 +622,36 @@ jobs:
           objcopy --add-gnu-debuglink=pplay.debug release/pplay/pplay
           ldd release/pplay/pplay || true
 
+      - name: Run playback, network-path and input regression tests
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/playback_watchdog.cpp -o /tmp/pplay-playback-watchdog
+          /tmp/pplay-playback-watchdog
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Isrc/net tests/p2play_activity.cpp -o /tmp/pplay-p2play-activity
+          /tmp/pplay-p2play-activity
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/details_directory_type.cpp -o /tmp/pplay-details-directory-type
+          /tmp/pplay-details-directory-type
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/format_rate.cpp -o /tmp/pplay-format-rate
+          /tmp/pplay-format-rate
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer tests/details_cache.cpp -o /tmp/pplay-details-cache
+          /tmp/pplay-details-cache
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer tests/details_poster_order.cpp -o /tmp/pplay-details-poster-order
+          /tmp/pplay-details-poster-order
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/input_text_mapping.cpp -o /tmp/pplay-input-text-mapping
+          /tmp/pplay-input-text-mapping
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/text_editing.cpp -o /tmp/pplay-text-editing
+          /tmp/pplay-text-editing
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/p2play_list_ui.cpp -o /tmp/pplay-p2play-list-ui
+          /tmp/pplay-p2play-list-ui
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/net_time_check.cpp -o /tmp/pplay-net-time-check
+          /tmp/pplay-net-time-check
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/modal_bounds.cpp -o /tmp/pplay-modal-bounds
+          /tmp/pplay-modal-bounds
+          python3 tests/p2play_wait_overlay.py
+          python3 tests/p2play_catalog_metadata.py "$P2PLAY_EMBEDDED_SOURCE_DIR"
+          python3 tests/menu_network_focus.py
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/menus tests/menu_layout.cpp -o /tmp/pplay-menu-layout
+          /tmp/pplay-menu-layout
+
       - name: Build AppImage
         run: |
           exec > >(tee -a job.log) 2>&1
@@ -639,7 +672,7 @@ jobs:
 
       - name: Build diagnostics summary
         if: always()
-        run: bash ci/summarize-diagnostics.sh "pPlay Linux" job.log
+        run: bash "$GITHUB_WORKSPACE/ci/summarize-diagnostics.sh" "pPlay Linux" "$GITHUB_WORKSPACE/job.log"
   android:
     needs: resolve-p2play
     runs-on: ubuntu-24.04

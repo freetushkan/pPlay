@@ -9,6 +9,7 @@
 
 #include "main.h"
 #include "breadcrumb.h"
+#include "pointer_transform.h"
 #include "encodings.h"
 #include "i18n.h"
 #include "round_rect.h"
@@ -50,6 +51,21 @@ namespace {
             base += '/';
         }
         return base + part;
+    }
+
+    std::string catalogListKeyFromPath(const std::string &path) {
+        for (const std::string marker : {"/.p2play/list/", "/.p2play/disabled/"}) {
+            const size_t found = path.find(marker);
+            if (found == std::string::npos) continue;
+            const size_t start = found + marker.size();
+            const size_t end = path.find('/', start);
+            const std::string key = decode(path.substr(start, end == std::string::npos
+                ? std::string::npos : end - start));
+            if (key.size() == 64 && std::all_of(key.begin(), key.end(), [](unsigned char ch) {
+                    return std::isxdigit(ch) != 0;
+                })) return key;
+        }
+        return {};
     }
 }
 
@@ -177,8 +193,9 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
         }
         if (segments[1] == "search" && segments.size() >= 3) {
             parts.push_back({pplay::tr("Browse tags"), appendPath(appendPath(rootPath, ".p2play"), "tags")});
-            const std::string label = segments.size() == 4 && segments[2] == "tag"
-                                          ? encoding::fix(segments[3]) : pplay::tr("All records");
+            const std::string label = segments.size() >= 4 && segments[2] == "tag"
+                                          ? encoding::fix(pplay::tr(encoding::fix(segments[3])))
+                                          : pplay::tr("All records");
             parts.push_back({label, path});
             return parts;
         }
@@ -196,17 +213,24 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
             return parts;
         }
         if (segments[1] == "list" || segments[1] == "disabled") {
-            const std::string listsPath = appendPath(appendPath(rootPath, ".p2play"), "lists");
-            parts.push_back({pplay::tr("Lists"), appendPath(appendPath(rootPath, ".p2play"), "catalogs")});
-            parts.push_back({pplay::tr("Downloaded lists"), listsPath});
             if (segments.size() >= 3) {
-                const std::string label = pplay::tr("List") + " " + segments[2].substr(0, 12);
-                const std::string target = appendPath(appendPath(rootPath, ".p2play"), segments[1]);
-                parts.push_back({encoding::fix(label), appendPath(target, pplay::Http::escape(segments[2]))});
+                const std::string listName = pplay::P2Play::cachedCatalogListName(rootPath, segments[2]);
+                const std::string label = listName.empty()
+                                              ? pplay::tr("Loading list…")
+                                              : encoding::fix(listName);
+                std::string target = appendPath(appendPath(rootPath, ".p2play"), segments[1]);
+                target = appendPath(target, pplay::Http::escape(segments[2]));
+                parts.push_back({encoding::fix(label), target});
+                for (size_t i = 3; i < segments.size(); ++i) {
+                    target = appendPath(target, pplay::Http::escape(segments[i]));
+                    const std::string childLabel = segments[i] == "torrents"
+                                                       ? pplay::tr("Browse torrents") : encoding::fix(segments[i]);
+                    parts.push_back({childLabel, target});
+                }
             }
             return parts;
         }
-        if (segments[1] == "lists" || segments[1] == "discover") {
+        if (segments[1] == "lists") {
             parts.push_back({pplay::tr("Lists"), appendPath(appendPath(rootPath, ".p2play"), "catalogs")});
         }
         std::string section = segments[1] == "search" ? "Search torrents" :
@@ -219,7 +243,9 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
         const std::string sectionPath = appendPath(appendPath(rootPath, ".p2play"), pplay::Http::escape(segments[1]));
         parts.push_back({pplay::tr(section), sectionPath});
         for (size_t i = 2; i < segments.size(); ++i) {
-            parts.push_back({encoding::fix(segments[i]),
+            const std::string label = segments[i] == "__tags__" ? pplay::tr("Browse tags")
+                                                                 : encoding::fix(segments[i]);
+            parts.push_back({label,
                 appendPath(parts.back().path, pplay::Http::escape(segments[i]))});
         }
         return parts;
@@ -291,12 +317,22 @@ void Breadcrumb::setWidth(float width) {
     setPath(path);
 }
 
-void Breadcrumb::setPath(const std::string &path) {
+void Breadcrumb::onUpdate() {
+    Rectangle::onUpdate();
+    if (catalogListKey.empty()) return;
+    const std::string name = pplay::P2Play::cachedCatalogListName(current, catalogListKey);
+    if (!name.empty() && name != catalogListLabel) setPath(current, true);
+}
+
+void Breadcrumb::setPath(const std::string &path, bool force) {
     const bool showMenu = main->getConfig()->getOption(OPT_SHOW_MENU_BUTTON)->getInteger() != 0;
-    if (path == current && showMenu == menuShown) {
+    if (!force && path == current && showMenu == menuShown) {
         return;
     }
     current = path;
+    catalogListKey = catalogListKeyFromPath(path);
+    catalogListLabel = catalogListKey.empty()
+        ? std::string() : pplay::P2Play::cachedCatalogListName(path, catalogListKey);
     menuShown = showMenu;
     menuButton->setVisibility(menuShown ? Visibility::Visible : Visibility::Hidden);
 
@@ -397,22 +433,24 @@ bool Breadcrumb::isMenuButtonAt(const Vector2f &position) const {
     }
     // Hit the entire reserved hamburger slot (and the full crumb-row height), not just
     // the 32 px round visual backing. This keeps the visible control easy to tap.
-    const FloatRect bounds = getGlobalBounds();
+    const auto local = pplay::PointerTransform::fromParent(position).child(*this).localPosition();
+    const FloatRect bounds = getLocalBounds();
     const float hitWidth = std::min(bounds.width, 42 * main->getScaling().y);
-    return position.x >= bounds.left && position.x <= bounds.left + hitWidth
-           && position.y >= bounds.top && position.y <= bounds.top + bounds.height;
+    return local.x >= bounds.left && local.x <= bounds.left + hitWidth
+           && local.y >= bounds.top && local.y <= bounds.top + bounds.height;
 }
 
 bool Breadcrumb::pathAt(const Vector2f &position, std::string *target) const {
     if (target == nullptr) return false;
+    const auto breadcrumbPointer = pplay::PointerTransform::fromParent(position).child(*this);
     for (size_t i = 0; i < names.size() && i < visibleTargets.size(); i++) {
         if (!visibleTargets[i].empty() && names[i]->isVisible()
-            && names[i]->getGlobalBounds().contains(position)) {
+            && breadcrumbPointer.child(*names[i]).contains(*names[i])) {
             *target = visibleTargets[i];
             return true;
         }
     }
-    if (last != nullptr && last->isVisible() && last->getGlobalBounds().contains(position)) {
+    if (last != nullptr && last->isVisible() && breadcrumbPointer.child(*last).contains(*last)) {
         for (size_t i = names.size(); i > 0; --i) {
             size_t index = i - 1;
             if (!visibleTargets[index].empty() && names[index]->isVisible()) {

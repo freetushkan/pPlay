@@ -131,16 +131,30 @@ namespace {
         return open;
     }
 
-    // P2Play exposes a native public identity endpoint distinct from the Silo
-    // compatibility ping. Probe it first so an OFF-MatriX P2Play node is not
-    // mistaken for a TorrServer Silo instance.
+    // P2Play's public system endpoint has a distinct stats shape; probe it before
+    // the TorrServer compatibility checks so the two services are not confused.
     bool isP2PlayNode(const std::string &url, std::string *version = nullptr) {
-        Http::Response response = Http::get(url + "api/p2play/version", 3);
+        Http::Response response = Http::get(url + "api/v1/system/stats", 3);
         nlohmann::json answer = nlohmann::json::parse(response.body, nullptr, false);
-        if (!response.ok() || !answer.is_object() || answer.value("name", std::string()) != "P2Play") {
-            return false;
+        bool nativeStats = false;
+        if (response.ok() && answer.is_object()) {
+            const auto stats = answer.find("stats");
+            nativeStats = stats != answer.end() && stats->is_object() &&
+                answer.value("uptime_sec", nlohmann::json()).is_number() &&
+                answer.value("version", nlohmann::json()).is_string() &&
+                stats->contains("active_sessions") && stats->contains("cache_capacity");
         }
-        if (version) *version = answer.value("version", std::string());
+        if (nativeStats) {
+            if (version) *version = answer.value("version", std::string());
+            return true;
+        }
+
+        // Older P2Play releases may still expose the previous identity route.
+        Http::Response legacy = Http::get(url + "api/p2play/version", 3);
+        nlohmann::json legacyAnswer = nlohmann::json::parse(legacy.body, nullptr, false);
+        if (!legacy.ok() || !legacyAnswer.is_object() ||
+            legacyAnswer.value("name", std::string()) != "P2Play") return false;
+        if (version) *version = legacyAnswer.value("version", std::string());
         return true;
     }
 

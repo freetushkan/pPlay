@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "net_time.h"
+#include "net_time_check.h"
 #include "net_http.h"
 #include "i18n.h"
 #include "utility.h"
@@ -18,7 +19,6 @@ namespace {
     const char *g_urls[] = {
             "http://connectivitycheck.gstatic.com/generate_204",
             "http://www.msftconnecttest.com/connecttest.txt",
-            "http://captive.apple.com/hotspot-detect.html",
     };
 
     c2d::C2DThread *g_thread = nullptr;
@@ -27,32 +27,44 @@ namespace {
     time_t g_network = 0;
 
     int checkThread(void *) {
+        std::vector<pplay::NetTimeCheck::Sample> samples;
         for (const char *url: g_urls) {
             pplay::Http::Request request;
             request.url = url;
             request.timeout = 5;
             request.maxSize = 64 * 1024;
-            time_t before = time(nullptr);
-            pplay::Http::Response response = pplay::Http::perform(request);
-            time_t after = time(nullptr);
-            if (response.date <= 0) {
-                continue;
-            }
-            // local time at the middle of the request
-            time_t local = before + (after - before) / 2;
-            long long drift = (long long) local - (long long) response.date;
-            pplay::Utility::log(pplay::Utility::LogLevel::Info, "Clock: system " + std::to_string((long long) local)
-                                                                        + ", " + url + " "
-                                                                        + std::to_string((long long) response.date)
-                                                                        + ", drift " + std::to_string(drift) + " s");
-            if (llabs(drift) > CLOCK_MAX_DRIFT) {
-                g_local = local;
-                g_network = response.date;
-                g_mismatch = true;
-            }
+            const time_t before = time(nullptr);
+            const pplay::Http::Response response = pplay::Http::perform(request);
+            const time_t after = time(nullptr);
+            if (response.date <= 0) continue;
+
+            // time_t is an absolute UTC epoch value, independent of the configured
+            // timezone. Use the midpoint to reduce request-latency skew.
+            const time_t local = before + (after - before) / 2;
+            const long long drift = static_cast<long long>(local) -
+                                    static_cast<long long>(response.date);
+            samples.push_back({static_cast<long long>(local),
+                               static_cast<long long>(response.date)});
+            pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                "Clock: system " + std::to_string(static_cast<long long>(local)) +
+                                ", " + url + " " + std::to_string(static_cast<long long>(response.date)) +
+                                ", drift " + std::to_string(drift) + " s");
+            // Ordered fail-over: the first endpoint that returns a usable Date
+            // header is authoritative; don't let a later stale header override it.
+            break;
+        }
+
+        const auto result = pplay::NetTimeCheck::evaluate(samples, CLOCK_MAX_DRIFT);
+        if (!result.consensus) {
+            pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                "Clock: no network Date header received");
             return 0;
         }
-        pplay::Utility::log(pplay::Utility::LogLevel::Info, "Clock: no network time, not checked");
+        if (result.warning) {
+            g_local = static_cast<time_t>(result.local);
+            g_network = static_cast<time_t>(result.network);
+            g_mismatch = true;
+        }
         return 0;
     }
 

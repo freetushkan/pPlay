@@ -5,9 +5,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cerrno>
 #include <cstring>
 #include <iomanip>
 #include <sstream>
+#include <json.hpp>
 
 #include "main.h"
 #include "log_view.h"
@@ -255,6 +257,25 @@ bool MenuMainOptionsSubmenu::onOptionSlider(MenuItem *item, float part) {
     return false;
 }
 
+std::string MenuMainOptionsSubmenu::previewSliderValue(float part) {
+    if (menu_type != MenuType::Adjust || max_value <= min_value || step_value <= 0.0f) {
+        return currentText();
+    }
+    const float clamped = std::max(0.0f, std::min(1.0f, part));
+    const float raw = min_value + clamped * (max_value - min_value);
+    const float steps = std::round((raw - min_value) / step_value);
+    const float value = min_value + steps * step_value;
+    return value == 0 && !zeroLabel.empty() ? pplay::tr(zeroLabel) : formatValue(value);
+}
+
+std::string MenuMainOptionsSubmenu::onOptionSliderPreview(MenuItem *item, float part) {
+    MenuMainOptionsSubmenu *target = this;
+    if (menu_type != MenuType::Adjust && option_name.empty()) {
+        target = main->getMenuMain()->getMenuMainOptionsSubmenu(item->name);
+    }
+    return target != nullptr ? target->previewSliderValue(part) : (item != nullptr ? item->value : std::string());
+}
+
 bool MenuMainOptionsSubmenu::resetSliderToDefault() {
     if (menu_type != MenuType::Adjust || option_name.empty() || max_value <= min_value) {
         return false;
@@ -329,9 +350,16 @@ void MenuMainOptionsSubmenu::refreshValues() {
     for (auto *button: buttons) {
         auto *sub = main->getMenuMain()->getMenuMainOptionsSubmenu(button->item.name);
         bool option = sub != nullptr && sub->hasOption();
-        button->item.value = option ? sub->currentText() : "";
-        button->item.slider = option ? sub->sliderPart() : -1;
-        button->item.opens = (sub != nullptr && !option) || button->item.name == "Edit files";
+        if (option) {
+            button->item.value = sub->currentText();
+            button->item.slider = sub->sliderPart();
+            button->item.opens = button->item.name == "Edit files";
+        } else if (sub != nullptr) {
+            // Keep any explicit value supplied by server-backed settings rows.
+            // These rows are not local config options and have no matching child submenu.
+            button->item.slider = -1;
+            button->item.opens = true;
+        }
         button->refreshValue();
         const std::string &key = sub != nullptr ? sub->getOptionName() : "";
         bool shown = true;
@@ -363,10 +391,16 @@ void MenuMainOptionsSubmenu::refreshValues() {
             shown = Utility::endsWith(name, " sync") ? type == pplay::Io::NetworkType::TorrServe
                                                              || type == pplay::Io::NetworkType::TorrServeSilo
                                                      : type == pplay::Io::NetworkType::Smb;
-        } else if (network > 0 && Utility::endsWith(name, " users")) {
+        } else if (network > 0 && (Utility::endsWith(name, " users") ||
+                                   Utility::endsWith(name, " server cache") ||
+                                   Utility::endsWith(name, " server storage") ||
+                                   Utility::endsWith(name, " server bittorrent") ||
+                                   Utility::endsWith(name, " server covers") ||
+                                   Utility::endsWith(name, " server MediaMesh"))) {
             const auto type = pplay::Io::parseNetworkType(
                     config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
-            shown = type == pplay::Io::NetworkType::P2Play;
+            shown = type == pplay::Io::NetworkType::P2Play ||
+                    type == pplay::Io::NetworkType::P2PlayEmbedded;
         } else if (network > 0 && Utility::endsWith(name, " instance")) {
             shown = pplay::Io::parseNetworkType(
                     config->getOption(PPLAYConfig::networkTypeOption(network))->getString()) == pplay::Io::NetworkType::P2Play;
@@ -530,6 +564,148 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
     }
 
     if (option_name.empty()) {
+        // The P2Play server's engine settings are fetched when the group opens and
+        // updated through its owner-only native API, not copied into local config.
+        if (key.rfind("Network ", 0) == 0 &&
+            (Utility::endsWith(item->name, " server cache") ||
+             Utility::endsWith(item->name, " server storage") ||
+             Utility::endsWith(item->name, " server bittorrent") ||
+             Utility::endsWith(item->name, " server covers") ||
+             Utility::endsWith(item->name, " server MediaMesh"))) {
+            const int network = std::atoi(key.c_str() + strlen("Network "));
+            const std::string section = Utility::endsWith(item->name, " server cache") ? "cache" :
+                                        Utility::endsWith(item->name, " server storage") ? "storage" :
+                                        Utility::endsWith(item->name, " server bittorrent") ? "bittorrent" :
+                                        Utility::endsWith(item->name, " server covers") ? "covers" : "MediaMesh";
+            main->getMenuMain()->showNetworkEngineSettings(network, section, this);
+            return;
+        }
+        // Selecting a server setting opens a small editor, then refreshes the same group.
+        if (key.rfind("Network ", 0) == 0 && key.find(" server ") != std::string::npos &&
+            !item->data_str.empty()) {
+            const int network = std::atoi(key.c_str() + strlen("Network "));
+            const std::string context = main->getConfig()->getOption(PPLAYConfig::networkOption(network))->getString();
+            const int timeout = main->getConfig()->getOption(PPLAYConfig::networkTimeoutOption(network))->getInteger();
+            if (pplay::Io::get()->isEmbeddedNetwork(context)) {
+                pplay::Io::get()->setCurrentNetwork(network);
+                if (!pplay::Io::get()->waitUntilEmbeddedReady(timeout)) {
+                    main->getStatus()->show("Error", pplay::tr("Embedded P2Play did not become ready; check the owner password."));
+                    return;
+                }
+            }
+            pplay::P2Play::EngineSettings settings;
+            std::string error;
+            if (!pplay::P2Play::getEngineSettings(context, timeout, &settings, &error)) {
+                main->getStatus()->show("Error", error);
+                return;
+            }
+            const std::string setting = item->data_str;
+            std::string valueJson;
+            bool restartRequired = false;
+            // Boolean server options are one-tap switches. The row text is rebuilt
+            // from the server response below, so it immediately reflects On / Off
+            // without opening a second modal dialog.
+            auto boolValue = [&](bool current) {
+                valueJson = current ? "false" : "true";
+                return true;
+            };
+            auto integerValue = [&](int64_t current, const char *prompt, int64_t multiplier = 1,
+                                     int64_t minimum = 0, int64_t maximum = 1000000000) {
+                std::string input = std::to_string(current / multiplier);
+                if (!pplay::Keyboard::edit(pplay::tr(prompt), input)) return false;
+                char *end = nullptr;
+                errno = 0;
+                const long long parsed = std::strtoll(input.c_str(), &end, 10);
+                if (input.empty() || end == input.c_str() || *end != '\0' || errno == ERANGE ||
+                    parsed < minimum || parsed > maximum) {
+                    main->getStatus()->show("Error", pplay::tr("Enter a whole number in the supported range"));
+                    return false;
+                }
+                const int64_t value = static_cast<int64_t>(parsed) * multiplier;
+                valueJson = std::to_string(value);
+                return true;
+            };
+            bool edited = false;
+            if (setting == "UseDisk") edited = boolValue(settings.useDisk);
+            else if (setting == "DiskCacheEnabled") edited = boolValue(settings.diskCacheEnabled);
+            else if (setting == "DisableUpload") edited = boolValue(settings.disableUpload);
+            else if (setting == "DisableTCP") edited = boolValue(settings.disableTcp);
+            else if (setting == "DisableUTP") edited = boolValue(settings.disableUtp);
+            else if (setting == "DisableDHT") edited = boolValue(settings.disableDht);
+            else if (setting == "DisableUPNP") edited = boolValue(settings.disableUpnp);
+            else if (setting == "CoverFiles") edited = boolValue(settings.coverFiles);
+            else if (setting == "CoverEmbedded") edited = boolValue(settings.coverEmbedded);
+            else if (setting == "CoverProbe") edited = boolValue(settings.coverProbe);
+            else if (setting == "CoverMode") {
+                const std::string next = settings.coverMode == "all" ? "library" :
+                                         settings.coverMode == "library" ? "off" : "all";
+                valueJson = nlohmann::json(next).dump();
+                edited = true;
+            }
+            else if (setting == "CacheListsInMemory") edited = boolValue(!settings.cacheListsInMemory);
+            else if (setting == "DisableMeshDirectory") edited = boolValue(settings.disableMeshDirectory);
+            else if (setting == "TorrentsSavePath" || setting == "P2PDhtBootstrap") {
+                std::string path = setting == "TorrentsSavePath" ? settings.savePath : settings.dhtBootstrap;
+                const char *prompt = setting == "TorrentsSavePath"
+                                     ? "Torrent storage path (empty = default)"
+                                     : "DHT bootstrap peers (host:port,...; empty = default)";
+                edited = pplay::Keyboard::edit(pplay::tr(prompt), path);
+                if (edited) valueJson = nlohmann::json(path).dump();
+            } else if (setting == "CacheSize") {
+                edited = integerValue(settings.cacheSize, "RAM cache size in MiB", 1024ll * 1024, 16, 8192);
+            } else if (setting == "DiskCacheSize") {
+                edited = integerValue(settings.diskCacheSize, "Disk cache size in MiB", 1024ll * 1024, 256, 2097152);
+            } else if (setting == "ReaderReadAHead") {
+                edited = integerValue(settings.readAhead, "Read-ahead cache (5–100%)", 1, 5, 100);
+            } else if (setting == "PreloadCache") {
+                edited = integerValue(settings.preloadCache, "Preload cache (0–100%)", 1, 0, 100);
+            } else if (setting == "PeersListenPort") {
+                edited = integerValue(settings.listenPort, "BitTorrent port (0 = random)", 1, 0, 65535);
+            } else if (setting == "TorrentDisconnectTimeout") {
+                edited = integerValue(settings.disconnectTimeout, "Idle torrent timeout in seconds", 1, 5, 86400);
+            } else if (setting == "ConnectionsLimit") {
+                edited = integerValue(settings.connectionsLimit, "Connection limit", 1, 5, 1000);
+            } else if (setting == "DownloadRateLimit") {
+                edited = integerValue(settings.downloadRateLimit, "Download limit in KiB/s (0 = unlimited)", 1, 0, 1000000000);
+            } else if (setting == "UploadRateLimit") {
+                edited = integerValue(settings.uploadRateLimit, "Upload limit in KiB/s (0 = unlimited)", 1, 0, 1000000000);
+            }
+            if (!edited) return;
+
+            auto send = [&](const std::string &keyName, const std::string &jsonValue, bool *restart) {
+                return pplay::P2Play::setEngineSetting(context, keyName, jsonValue, timeout, restart, &error);
+            };
+            // These two storage backends are mutually exclusive on the server.
+            bool preparatoryRestart = false;
+            if (setting == "UseDisk" && valueJson == "true" && settings.diskCacheEnabled) {
+                if (!send("DiskCacheEnabled", "false", &preparatoryRestart)) {
+                    main->getStatus()->show("Error", error);
+                    return;
+                }
+            } else if (setting == "DiskCacheEnabled" && valueJson == "true" && settings.useDisk) {
+                if (!send("UseDisk", "false", &preparatoryRestart)) {
+                    main->getStatus()->show("Error", error);
+                    return;
+                }
+            }
+            // The UI exposes the requested negative action ("do not cache in RAM"),
+            // while the server stores the positive CacheListsInMemory flag.
+            const std::string apiValue = setting == "CacheListsInMemory"
+                                         ? (valueJson == "true" ? "false" : "true")
+                                         : valueJson;
+            if (!send(setting, apiValue, &restartRequired)) {
+                main->getStatus()->show("Error", error);
+                return;
+            }
+            restartRequired = restartRequired || preparatoryRestart;
+            main->getStatus()->show("Info", restartRequired
+                    ? pplay::tr("Setting saved; restart the P2Play server to apply it")
+                    : pplay::tr("P2Play setting updated"));
+            const std::string section = key.substr(key.find(" server ") + strlen(" server "));
+            main->getMenuMain()->showNetworkEngineSettings(network, section, returnMenu);
+            return;
+        }
+
         // Share a portable profile. Credentials are only included after the user
         // explicitly chooses this action in the network's settings.
         if (key.rfind("Network ", 0) == 0 && Utility::endsWith(item->name, " share")) {
@@ -816,11 +992,20 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
     const std::string oldValue = option->getString();
     // the item value, if any (accent color, track languages), or its name
     std::string newValue = item->data_str.empty() ? item->name : item->data_str;
-    option->setType(c2d::config::Option::Type::String);
-    if (option_name == OPT_ACCENT_COLOR) {
-        pplay::Utility::setAccentColor(item->data_str);
+#ifdef __ANDROID__
+    if (option_name == OPT_ANDROID_SHOW_KEY_HINTS) {
+        option->setType(c2d::config::Option::Type::Integer);
+        option->setInteger(std::atoi(newValue.c_str()));
+        main->getConfig()->getOption(OPT_ANDROID_SHOW_KEY_HINTS_SET)->setInteger(1);
+    } else
+#endif
+    {
+        option->setType(c2d::config::Option::Type::String);
+        if (option_name == OPT_ACCENT_COLOR) {
+            pplay::Utility::setAccentColor(item->data_str);
+        }
+        option->setString(newValue);
     }
-    option->setString(newValue);
     int instanceNetwork = PPLAYConfig::networkOf(option_name, "_INSTANCE");
     if (instanceNetwork > 0) {
         auto *config = main->getConfig();
@@ -863,6 +1048,11 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                         "Options: " + option_name + " changed from " + oldValue + " to " + newValue);
     main->applyConfig();
     restartEmbeddedService(option_name);
+    if (network > 0) {
+        // Refresh the parent network menu after changing its protocol; P2Play-only
+        // engine settings must neither linger nor remain missing after the switch.
+        main->getMenuMain()->updateNetworks(true);
+    }
     setSelection(item->name);
 }
 
@@ -891,9 +1081,12 @@ void MenuMainOptionsSubmenu::showSearch(bool start) {
             items.push_back(item);
         }
         if (servers.empty()) {
-            items.emplace_back("No servers found", "", MenuItem::Position::Top, 0, false);
+            MenuItem retry("Search again", "", MenuItem::Position::Top);
+            retry.label = pplay::tr("No servers found");
+            items.push_back(retry);
+        } else {
+            items.emplace_back("Search again", "", MenuItem::Position::Top);
         }
-        items.emplace_back("Search again", "", MenuItem::Position::Top);
     }
     setItems(items);
     refresh();

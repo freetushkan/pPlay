@@ -60,6 +60,13 @@ public:
     bool known = false;
     long duration = 0;
     std::string format;
+    // A server-side P2Play file-cover URL (not persisted: auth tokens may rotate).
+    std::string coverUrl;
+    // Transient P2Play-only probe state; these values are deliberately not persisted
+    // with the generic media-info cache.
+    bool p2playProbeDone = false;
+    bool p2playHasCover = false;
+    bool p2playCanSetTorrentPoster = false;
     // the file tags
     std::string title;
     std::string artist;

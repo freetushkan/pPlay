@@ -4,12 +4,15 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
 
 #include "main.h"
 #include "log_view.h"
+#include "pointer_transform.h"
 #include "input_map.h"
 #include "text_wrap.h"
 #include "i18n.h"
+#include "round_rect.h"
 
 using namespace c2d;
 
@@ -23,15 +26,32 @@ LogView::LogView(Main *m) : RectangleShape(m->getSize()), main(m) {
 
     // as the line editor (Linux)
     LogView::setFillColor(Color(0, 0, 0, 170));
-    box = new RectangleShape({size.x * 0.06f, size.y * 0.06f, size.x * 0.88f, size.y * 0.88f});
+    box = new RoundRect({size.x * 0.88f, size.y * 0.88f}, std::round(12 * scale));
+    box->setPosition(size.x * 0.06f, size.y * 0.06f);
     box->setFillColor(COLOR_BG);
-    box->setOutlineThickness(2 * scale);
     LogView::add(box);
+
+    const float backWidth = std::max(72.0f * scale, (float) main->getFontSize(Main::FontSize::Medium) * 3.2f);
+    const float backHeight = (float) main->getFontSize(Main::FontSize::Small) * 2.0f + 10.0f * scale;
 
     title = new Text("", main->getFontSize(Main::FontSize::Big), main->getFont());
     title->setFillColor(COLOR_FONT);
     title->setPosition(margin, margin);
+    title->setSizeMax({box->getSize().x - margin * 3 - backWidth, main->getFontSize(Main::FontSize::Big) * 2.0f});
     box->add(title);
+
+    // Explicit Back control: log view is a full-screen overlay and must be
+    // dismissible without a physical keyboard, controller, or remote.
+    backButton = new RoundRect({backWidth, backHeight}, std::round(6 * scale));
+    backButton->setPosition(box->getSize().x - margin - backWidth, margin * 0.6f);
+    backButton->setFillColor(COLOR_BG);
+    box->add(backButton);
+
+    backText = new Text(pplay::tr("Back"), main->getFontSize(Main::FontSize::Small), main->getFont());
+    backText->setFillColor(COLOR_FONT);
+    backText->setOrigin(Origin::Center);
+    backText->setPosition(backWidth / 2, backHeight / 2);
+    backButton->add(backText);
 
     hint = new Text("", main->getFontSize(Main::FontSize::Small), main->getFont());
     hint->setFillColor(COLOR_GRAY_LIGHT);
@@ -118,7 +138,6 @@ void LogView::show() {
                     + buttonName(Input::Y) + ": " + pplay::tr("Clear log") + "   "
 #endif
                     + buttonName(Input::B) + ": " + pplay::tr("Back"));
-    box->setOutlineColor(COLOR_ACCENT);
     load();
     render();
     setVisibility(Visibility::Visible);
@@ -147,9 +166,51 @@ void LogView::render() {
 bool LogView::onInput(c2d::Input::Player *players) {
     unsigned int keys = players[0].buttons;
     if (keys & Input::B) {
+        pointerDown = pointerDragging = false;
         setVisibility(Visibility::Hidden);
         return true;
     }
+
+    if (keys & Input::Touch) {
+        const Vector2f position = players[0].touch;
+        if (!pointerDown) {
+            pointerDown = true;
+            pointerDragging = false;
+            pointerStart = pointerLast = position;
+            pointerScrollRemainder = 0;
+        } else {
+            if (std::fabs(position.x - pointerStart.x) > 12 * main->getScaling().x
+                || std::fabs(position.y - pointerStart.y) > 12 * main->getScaling().y) {
+                pointerDragging = true;
+            }
+            if (pointerDragging) {
+                const float rowHeight = std::max(1.0f, (float) body->getCharacterSize()
+                                                            + 2 * main->getScaling().y);
+                pointerScrollRemainder += pointerLast.y - position.y;
+                int rows = (int) (pointerScrollRemainder / rowHeight);
+                if (rows != 0) {
+                    first += rows;
+                    pointerScrollRemainder -= rows * rowHeight;
+                    render();
+                }
+            }
+            pointerLast = position;
+        }
+        return true;
+    }
+
+    if (keys & pplay::InputMap::PointerUp) {
+        const Vector2f position = players[0].touch;
+        const bool wasDown = pointerDown;
+        const bool dragged = pointerDragging;
+        pointerDown = pointerDragging = false;
+        pointerScrollRemainder = 0;
+        if (wasDown && !dragged && pplay::PointerTransform::fromParent(position).child(*this).child(*box).child(*backButton).contains(*backButton)) {
+            setVisibility(Visibility::Hidden);
+        }
+        return true;
+    }
+
 #ifndef __ANDROID__
     if (keys & Input::Y) {
         pplay::Utility::clearLog();

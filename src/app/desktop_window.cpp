@@ -72,17 +72,25 @@ void pplay::DesktopWindow::update(Main *main) {
 }
 
 c2d::Vector2f pplay::DesktopWindow::mapPointer(const c2d::Vector2f &position) {
-    if (g_scale <= 0.0f) return position;
+    // SDL mouse positions are in window coordinates, while the UI is laid out in
+    // drawable pixels. Recompute the letterbox transform from this frame's window
+    // geometry instead of relying on the last resize callback's cached scale/offset.
     SDL_Window *w = window();
+    if (w == nullptr || g_ui.x <= 0.0f || g_ui.y <= 0.0f) return position;
     int ww = 0, wh = 0, dw = 0, dh = 0;
-    if (w != nullptr) {
-        SDL_GetWindowSize(w, &ww, &wh);
-        SDL_GL_GetDrawableSize(w, &dw, &dh);
-    }
-    float sx = ww > 0 && dw > 0 ? (float) dw / (float) ww : 1.0f;
-    float sy = wh > 0 && dh > 0 ? (float) dh / (float) wh : 1.0f;
-    return {(position.x * sx - g_offset.x) / g_scale,
-            (position.y * sy - g_offset.y) / g_scale};
+    SDL_GetWindowSize(w, &ww, &wh);
+    SDL_GL_GetDrawableSize(w, &dw, &dh);
+    if (ww <= 0 || wh <= 0 || dw <= 0 || dh <= 0) return position;
+
+    const float sx = (float) dw / (float) ww;
+    const float sy = (float) dh / (float) wh;
+    const float scale = std::min((float) dw / g_ui.x, (float) dh / g_ui.y);
+    if (scale <= 0.0f) return position;
+    const c2d::Vector2f offset{
+            std::round(((float) dw - g_ui.x * scale) / 2),
+            std::round(((float) dh - g_ui.y * scale) / 2)};
+    return {(position.x * sx - offset.x) / scale,
+            (position.y * sy - offset.y) / scale};
 }
 
 #else

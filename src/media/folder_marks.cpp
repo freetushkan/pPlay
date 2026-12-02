@@ -17,6 +17,7 @@
 #include "media_info.h"
 #include "paths.h"
 #include "playlists.h"
+#include "p2play.h"
 #include "pplay_config.h"
 #include "saved.h"
 #include "torrserve.h"
@@ -199,6 +200,9 @@ namespace {
 
     void collect(const c2d::Io::File &dir, int depth, std::vector<c2d::Io::File> &out,
                  std::vector<c2d::Io::File> *all) {
+        Io *io = Io::get();
+        if (io != nullptr && io->getDeviceType(dir.path) == Io::DeviceType::P2Play &&
+            !P2Play::isLibraryDirectoryPath(dir.path)) return;
         if (g_cancel || out.size() >= MAX_FILES) {
             return;
         }
@@ -248,29 +252,63 @@ namespace {
     // torrent), else the known ones (the last run's too)
     bool count(const std::vector<c2d::Io::File> &files, bool server, FolderMarks::State &state, bool *torrents) {
         state = FolderMarks::State();
-        state.files = (int) files.size();
-        int mode = g_config->getOption(OPT_FOLDER_MARKS)->getInteger();
+        state.files = static_cast<int>(files.size());
+        const int mode = g_config->getOption(OPT_FOLDER_MARKS)->getInteger();
         std::set<std::string> asked;
-        for (auto &file: files) {
-            if (g_cancel) {
-                return false;
+        std::map<std::string, std::map<int, P2Play::PlaybackProgress>> p2playCache;
+        std::set<std::string> p2playLoaded;
+        for (const auto &file : files) {
+            if (g_cancel) return false;
+            Io *io = Io::get();
+            if (io == nullptr) return false;
+            const std::string path = Saved::originalOf(file.path);
+            const Io::DeviceType device = io->getDeviceType(path);
+            if (device == Io::DeviceType::P2Play && !P2Play::isLibraryFilePath(path)) continue;
+
+            const std::string url = device == Io::DeviceType::P2Play
+                                      ? io->streamUrl(path) : TorrServe::toStreamUrl(path);
+            const bool local = Utility::isWatchLaterExist(url);
+            bool viewed = false;
+            bool done = false;
+            if (device == Io::DeviceType::P2Play) {
+                std::string hash;
+                int index = -1;
+                if (!P2Play::libraryFileIdentity(path, &hash, &index)) continue;
+                if (p2playLoaded.insert(hash).second) {
+                    std::map<int, P2Play::PlaybackProgress> values;
+                    std::string error;
+                    if (P2Play::getTorrentFileProgress(path, io->networkTimeout(path), &values, &error)) {
+                        p2playCache.emplace(hash, std::move(values));
+                    } else {
+                        Utility::log(Utility::LogLevel::Debug, "P2Play folder marks: " + error);
+                        p2playCache.emplace(hash, std::map<int, P2Play::PlaybackProgress>{});
+                    }
+                }
+                const auto torrent = p2playCache.find(hash);
+                P2Play::PlaybackProgress progress;
+                if (torrent != p2playCache.end()) {
+                    const auto value = torrent->second.find(index);
+                    if (value != torrent->second.end()) progress = value->second;
+                }
+                viewed = progress.viewed || progress.position > 0;
+                done = local && Utility::isWatchLaterWatched(url);
+                if (!done && mode == 2 && progress.duration > 0 && progress.position > 0) {
+                    done = progress.duration - progress.position <= std::max(90.0, progress.duration * 0.1) ||
+                           Utility::isNearEnd(progress.position, progress.duration);
+                } else if (!done) {
+                    done = local || progress.viewed;
+                }
+            } else {
+                const size_t link = path.find("?link=");
+                const std::string torrent = link != std::string::npos
+                    ? path.substr(link, path.find('&', link) - link) : std::string();
+                *torrents |= !torrent.empty();
+                viewed = server ? TorrServe::isFileViewed(path, !torrent.empty() && asked.insert(torrent).second)
+                                : TorrServe::isFileViewed(path, false, true);
+                done = watched(path, url, local, viewed, mode);
             }
-            std::string path = Saved::originalOf(file.path);
-            std::string url = TorrServe::toStreamUrl(path);
-            bool local = Utility::isWatchLaterExist(url);
-            size_t link = path.find("?link=");
-            std::string torrent = link != std::string::npos ? path.substr(link, path.find('&', link) - link) : "";
-            *torrents |= !torrent.empty();
-            bool viewed = server ? TorrServe::isFileViewed(path, !torrent.empty() && asked.insert(torrent).second)
-                                 : TorrServe::isFileViewed(path, false, true);
-            bool done = watched(path, url, local, viewed, mode);
-            // any check: the folder started (gray)
-            if (local || viewed) {
-                state.marked++;
-            }
-            if (!done) {
-                state.unwatched++;
-            }
+            if (local || viewed) state.marked++;
+            if (!done) state.unwatched++;
         }
         state.ready = !g_cancel;
         return state.ready;
@@ -384,6 +422,9 @@ namespace pplay::FolderMarks {
 
     State cached(const c2d::Io::File &dir) {
         State state;
+        Io *io = Io::get();
+        if (io != nullptr && io->getDeviceType(dir.path) == Io::DeviceType::P2Play &&
+            !P2Play::isLibraryDirectoryPath(dir.path)) return state;
         static int lastMode = -1;
         int mode = g_config != nullptr ? g_config->getOption(OPT_FOLDER_MARKS)->getInteger() : 0;
         if (mode == 0) {
@@ -430,6 +471,9 @@ namespace pplay::FolderMarks {
     }
 
     void request(const c2d::Io::File &dir, bool force) {
+        Io *io = Io::get();
+        if (io != nullptr && io->getDeviceType(dir.path) == Io::DeviceType::P2Play &&
+            !P2Play::isLibraryDirectoryPath(dir.path)) return;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             if (!force && dir.path == g_dir.path) {
@@ -456,11 +500,17 @@ namespace pplay::FolderMarks {
     }
 
     std::vector<c2d::Io::File> files(const std::string &path) {
+        Io *io = Io::get();
+        if (io != nullptr && io->getDeviceType(path) == Io::DeviceType::P2Play &&
+            !P2Play::isLibraryDirectoryPath(path)) return {};
         std::lock_guard<std::mutex> lock(g_mutex);
         return path == g_dir.path && g_state.ready ? g_files : std::vector<c2d::Io::File>();
     }
 
     bool allFiles(const std::string &path, std::vector<c2d::Io::File> *files) {
+        Io *io = Io::get();
+        if (io != nullptr && io->getDeviceType(path) == Io::DeviceType::P2Play &&
+            !P2Play::isLibraryDirectoryPath(path)) return false;
         std::lock_guard<std::mutex> lock(g_mutex);
         if (path != g_dir.path || !g_state.ready) {
             return false;

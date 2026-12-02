@@ -2,6 +2,8 @@
 // Created by cpasjuste on 07/12/18.
 //
 
+#include <cstdlib>
+
 #include "main.h"
 #include "menu_main_options.h"
 #include "menu_file_editor.h"
@@ -18,6 +20,16 @@ void MenuMainOptions::onOptionSelection(MenuItem *item) {
         setVisibility(Visibility::Hidden);
         main->getMenuMain()->getFileEditor()->setVisibility(Visibility::Visible);
         return;
+    }
+    // Existing network rows need an authorization check before their server
+    // engine settings are added to the visible submenu.
+    if (item->name.rfind("Network ", 0) == 0 && item->name.find(' ', 8) == std::string::npos) {
+        const int network = std::atoi(item->name.c_str() + 8);
+        if (network > 0) {
+            setVisibility(Visibility::Hidden, true);
+            main->getMenuMain()->showNetwork(network);
+            return;
+        }
     }
     auto *submenu = main->getMenuMain()->getMenuMainOptionsSubmenu(item->name);
     if (submenu != nullptr) {
@@ -48,6 +60,11 @@ bool MenuMainOptions::onOptionSlider(MenuItem *item, float part) {
         }
     }
     return true;
+}
+
+std::string MenuMainOptions::onOptionSliderPreview(MenuItem *item, float part) {
+    auto *submenu = main->getMenuMain()->getMenuMainOptionsSubmenu(item->name);
+    return submenu != nullptr ? submenu->previewSliderValue(part) : item->value;
 }
 
 void MenuMainOptions::onOptionSliderEnd(MenuItem *item) {

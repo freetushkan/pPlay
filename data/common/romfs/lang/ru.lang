@@ -119,10 +119,27 @@ Directory = Папка
 [all files] = [все файлы]
 
 # Information panel
+Updating metadata… = Обновление метаданных…
+Metadata updated = Метаданные обновлены
+Setting torrent poster… = Установка постера торрента…
+Torrent poster updated = Постер торрента обновлён
+Could not set torrent poster = Не удалось установить постер торрента
+Metadata update incomplete = Метаданные обновлены не полностью
+Metadata update failed = Не удалось обновить метаданные
+Metadata update timed out = Истекло время ожидания обновления метаданных
+Could not request metadata update = Не удалось запросить обновление метаданных
 Category = Категория
+Infohash = Инфохэш
+Download speed = Скорость скачивания
+Media file = Медиафайл
+File index = Индекс файла
+Media info = Данные о файле
+Embedded cover = Встроенная обложка
 Files = Файлы
 Size = Размер
 Duration = Длительность
+Previewing torrent and reading file media = Предпросмотр торрента и чтение медиаданных файла
+Embedded cover available = Есть встроенная обложка
 Poster = Постер
 unsupported image = неподдерживаемое изображение
 
@@ -130,7 +147,7 @@ unsupported image = неподдерживаемое изображение
 Info = Информация
 Error = Ошибка
 ERROR = ОШИБКА
-Wait = Подождите...
+Wait = Пожалуйста, подождите…
 Loading file = Загрузка файла
 Resuming playback = Возобновление
 Pausing playback = Пауза
@@ -517,9 +534,6 @@ Cartoons = Мультфильмы
 Documentaries = Документальные фильмы
 TV shows = Телепередачи
 Other = Прочее
-Lossless music = Музыка без потерь
-Lossy music = Музыка с потерями
-Other music = Прочая музыка
 Published = Опубликовано
 Tags = Теги
 Torrent = Торрент
@@ -567,7 +581,7 @@ Set an external server address before sharing this built-in network. = Пере�
 This network link is invalid or unsupported. = Ссылка на сеть недействительна или не поддерживается.
 Edit title… = Изменить название…
 Edit category… = Изменить категорию…
-Remove from my library… = Удалить из моей библиотеки…
+Remove from library… = Удалить из библиотеки…
 
 
 Music = Музыка
@@ -619,18 +633,18 @@ New shared torrent category (empty clears it) = Новая общая катег
 New shared torrent title = Новое общее название торрента
 Not fully downloaded = Загружен не полностью
 Not selected = Не выбран
-Only your library entry is removed; other users keep theirs. = Запись удалится только из вашей библиотеки. У других пользователей она останется.
+Only this library entry is removed; other users keep theirs. = Удаляется только эта запись; записи других пользователей сохраняются.
 Over budget = Не помещается в лимит
 Ready = Готово
-Remove torrent from my library = Удалить торрент из моей библиотеки
-Search my torrents = Поиск в библиотеке
+Remove torrent from library = Удалить торрент из библиотеки
+Torrent removed from library = Торрент удалён из библиотеки
 Select a .torrent file = Выберите файл .torrent
 Skip = Пропустить
 Sort library = Сортировка библиотеки
 Sort order = Порядок сортировки
 The server will remove this catalog and its locally downloaded data. = Сервер удалит этот каталог и его загруженные данные.
 Torrent category updated = Категория торрента обновлена
-Torrent removed from my library = Торрент удалён из библиотеки
+undefined
 Torrent title updated = Название торрента обновлено
 Unselected files will be removed. Whole shards that do not fit will not download. = Не выбранные файлы будут удалены. Шарды, не помещающиеся целиком, не будут загружены.
 Unsubscribe = Отписаться
@@ -640,3 +654,76 @@ shards selected = — выбрано шардов
 Search lists by name or key = Поиск листов по названию или ключу
 Enter a 64-character list key = Введите 64-символьный ключ листа
 Search this list = Поиск в этом листе
+
+# P2Play server settings
+Button hints = Подсказки кнопок
+Show keyboard and controller glyphs in the details panel = Показывать обозначения клавиш и кнопок контроллера в панели сведений
+Server cache = Кэш сервера
+Server storage = Хранилище сервера
+BitTorrent = BitTorrent
+MediaMesh discovery = Обнаружение MediaMesh
+Cover extraction = Получение обложек
+RAM cache size (MiB) = Размер кэша ОЗУ (МиБ)
+Read-ahead cache (%) = Предварительное чтение кэша (%)
+Preload cache (%) = Предзагрузка кэша (%)
+Use disk storage instead of RAM = Хранить данные на диске вместо ОЗУ
+Limited disk cache = Ограниченный дисковый кэш
+Disk cache size (MiB) = Размер дискового кэша (МиБ)
+Torrent storage path = Путь хранения торрентов
+BitTorrent port (0 = random) = Порт BitTorrent (0 = автоматически)
+Idle torrent timeout (s) = Таймаут бездействующего торрента (с)
+Connection limit = Лимит соединений
+Download limit (KiB/s; 0 = unlimited) = Лимит скачивания (КиБ/с; 0 = без ограничений)
+Upload limit (KiB/s; 0 = unlimited) = Лимит отдачи (КиБ/с; 0 = без ограничений)
+Disable upload = Отключить отдачу
+Disable TCP = Отключить TCP
+Disable uTP = Отключить uTP
+Disable DHT = Отключить DHT
+Disable UPnP / NAT-PMP = Отключить UPnP / NAT-PMP
+DHT bootstrap peers = Узлы начальной загрузки DHT
+Find artwork in torrent files = Искать обложки в файлах торрента
+Extract embedded artwork = Извлекать встроенные обложки
+Extract video frame posters = Создавать обложки из кадров видео
+Temporary torrent activation = Временная активация торрентов
+Enabled everywhere = Везде
+Library only = Только для библиотеки
+Do not store MediaMesh lists in RAM = Не хранить листы MediaMesh в ОЗУ
+Do not use MediaMesh (restart) = Не использовать MediaMesh (требуется перезапуск)
+Setting saved; restart the P2Play server to apply it = Настройка сохранена; перезапустите сервер P2Play для применения
+P2Play setting updated = Настройка P2Play обновлена
+Enter a whole number in the supported range = Введите целое число в допустимом диапазоне
+Torrent storage path (empty = default) = Путь хранения торрентов (пусто — по умолчанию)
+DHT bootstrap peers (host:port,...; empty = default) = Узлы начальной загрузки DHT (host:port,...; пусто — по умолчанию)
+Automatic = Автоматически
+holders = узлов с копией
+Browse torrents = Просмотр торрентов
+
+IMDb = IMDb
+Kinopoisk = Кинопоиск
+
+Choose Search, Filter or Sort. = Выберите поиск, фильтр или сортировку.
+Choose Filter or Sort. = Выберите фильтр или сортировку.
+Filter by category = Фильтр по категории
+Action = Боевик
+Adventure = Приключения
+Animation = Анимация
+Cartoon = Мультфильмы
+Comedy = Комедия
+Crime = Криминал
+Documentary = Документальный
+Drama = Драма
+Family = Семейный
+Fantasy = Фэнтези
+Horror = Ужасы
+Mystery = Детектив
+Romance = Мелодрама
+Sci-Fi = Фантастика
+Series = Сериалы
+Sport = Спорт
+Thriller = Триллер
+War = Военный
+Western = Вестерн
+
+# MediaMesh publisher-only category labels
+Movies UHD = Фильмы UHD
+TV = Телепередачи

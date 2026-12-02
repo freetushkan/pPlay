@@ -36,6 +36,9 @@ public:
 
     void setButtons(bool buttons);
 
+    // Details actions share the flat, text-first style of adjacent panel content.
+    void setFlatButtons(bool flat);
+
     // -1: none
     void setFocus(int index);
 
@@ -75,6 +78,9 @@ private:
     std::vector<c2d::Text *> texts;
     std::vector<pplay::IconSprite *> icons;
     bool buttons = false;
+    bool flatButtons = false;
+    bool glyphsVisible = true;
+    bool autoGlyphsVisible = true;
     int focus = -1;
     float height = 0;
     c2d::Color lastAccent;

@@ -6,6 +6,7 @@
 #define PPLAY_PLAYER_H
 
 #include <atomic>
+#include "playback_watchdog.h"
 #include "worker.h"
 #include "menu_video_submenu.h"
 #include "media_file.h"
@@ -125,6 +126,15 @@ public:
     void setInfoVisible(bool visible);
 
     bool isFullscreen();
+
+    // A selected miniature is moved with directional input; A opens it fullscreen and B clears selection.
+    bool isMiniatureSelected() const { return miniatureSelected; }
+    void selectMiniature();
+    void deselectMiniature();
+    void moveMiniature(float dx, float dy, bool animate = true);
+    void snapMiniatureToNearestEdge();
+    // detailsFocused=true puts a docked miniature on the opposite (left) edge.
+    void alignMiniatureWithPanel(bool detailsFocused);
 
     // the saved copy of the file played (no network)
     bool isSavedCopy() const { return !copyPath.empty(); }
@@ -336,9 +346,18 @@ private:
     c2d::RectangleShape *frame = nullptr;
     VideoTexture *texture = nullptr;
     PlayerOSD *osd = nullptr;
+    enum class MiniatureDock { Free, Left, Right };
     bool fullscreen = false;
+    bool miniatureSelected = false;
+    MiniatureDock miniatureDock = MiniatureDock::Right;
+    // Offset from the bottom-right screen corner; independent of the vertical dock side.
+    c2d::Vector2f miniaturePosition;
     bool pointerDown = false;
+    bool pointerDragging = false;
     c2d::Vector2f pointerStart;
+    c2d::Vector2f pointerLast;
+    c2d::C2DClock miniatureMoveClock;
+    bool miniatureSnapPending = false;
     c2d::TweenScale *tweenScale = nullptr;
     c2d::TweenPosition *tweenPosition = nullptr;
 
@@ -440,14 +459,11 @@ private:
     // stopped by the watchdog, retries exhausted
     bool stalledStop = false;
     c2d::C2DClock reloadClock;
-    double watchTime = -1;
-    long watchFrame = -1;
-    double watchCache = -1;
+    pplay::PlaybackWatchdog playbackWatchdog;
+    c2d::C2DClock watchClock;
     double lastTime = 0;
     bool userPaused = false;
     c2d::C2DClock watchLogClock;
-    c2d::C2DClock stallClock;
-    c2d::C2DClock progressClock;
     int mpvLogLevel = -1;
 
     // audio

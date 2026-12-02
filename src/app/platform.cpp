@@ -643,6 +643,16 @@ namespace pplay::Platform {
         return 1.0f;
     }
 
+    bool showAndroidKeyHintsByDefault() {
+#ifdef __ANDROID__
+        // If Java cannot classify the device, prefer visible hints (safe for TV/remotes).
+        const std::string value = callActivity("showKeyHintsByDefault", "()Ljava/lang/String;");
+        return value != "0";
+#else
+        return true;
+#endif
+    }
+
     int batteryLevel() {
 #ifdef __ANDROID__
         const std::string value = callActivity("getBatteryLevel", "()Ljava/lang/String;");

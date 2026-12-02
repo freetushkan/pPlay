@@ -55,6 +55,7 @@ public:
 
     bool setSliderPart(float part);
     void finishSliderChange();
+    std::string previewSliderValue(float part);
 
     // Restore the option's constructor default (the minus/reset gesture).
     bool resetSliderToDefault();
@@ -76,6 +77,7 @@ private:
     void returnToParent();
 
     bool onOptionSlider(MenuItem *item, float part) override;
+    std::string onOptionSliderPreview(MenuItem *item, float part) override;
 
     void onOptionSliderReset(MenuItem *item) override;
     void onOptionSliderEnd(MenuItem *item) override;

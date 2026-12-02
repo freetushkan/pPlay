@@ -167,29 +167,16 @@ void MenuButton::createSlider() {
     }
 }
 
-Vector2f MenuButton::pointerToLocal(const Vector2f &position, const Transform &parentTransform) const {
-    // Pointer coordinates have already been mapped into Main's logical space.
-    // Compose only the menu and button transforms, deliberately excluding Main's
-    // desktop-window scale/letterbox offset.
-    const Transform localToMain = parentTransform * getTransform();
-    return localToMain.getInverse().transformPoint(position);
+bool MenuButton::containsPointer(const pplay::PointerTransform &pointer) const {
+    return pointer.contains(*this);
 }
 
-bool MenuButton::containsPointer(const Vector2f &position, const Transform &parentTransform) {
-    const Vector2f local = pointerToLocal(position, parentTransform);
-    const Vector2f size = getSize();
-    return local.x >= 0.0f && local.y >= 0.0f && local.x < size.x && local.y < size.y;
-}
-
-float MenuButton::sliderPartAt(const Vector2f &position, const Transform &parentTransform, bool dragging) {
+float MenuButton::sliderPartAt(const Vector2f &local, bool dragging) {
     if (sliderTrack == nullptr || !sliderTrack->isVisible() || getSize().x <= 0) {
         return -1.0f;
     }
 
-    // Work entirely in button-local coordinates. RectangleShape::getGlobalBounds()
-    // does not include the parent transform, while Rectangle::getGlobalBounds() does;
-    // mixing those bounds with Main-local pointer coordinates shifted the hitbox.
-    const Vector2f local = pointerToLocal(position, parentTransform);
+    // The caller supplies the pointer already transformed into button-local space.
     const Vector2f rowSize = getSize();
     if (!dragging && (local.x < 0.0f || local.y < 0.0f
                       || local.x >= rowSize.x || local.y >= rowSize.y)) {
@@ -212,12 +199,22 @@ float MenuButton::sliderPartAt(const Vector2f &position, const Transform &parent
     return std::max(0.0f, std::min(1.0f, (local.x - trackLeft) / trackWidth));
 }
 
-void MenuButton::setSliderPreview(float part) {
+bool MenuButton::isSliderResetAt(const Vector2f &local) {
+    if (sliderTrack == nullptr || !sliderTrack->isVisible() || local.x < 0.0f
+        || local.y < 0.0f || local.x >= getSize().x || local.y >= getSize().y) {
+        return false;
+    }
+    const float tolerance = std::max(6.0f, getSize().y * 0.22f);
+    return local.x < sliderTrack->getPosition().x - tolerance;
+}
+
+void MenuButton::setSliderPreview(float part, const std::string &previewValue) {
     if (sliderTrack == nullptr || item.slider < 0) {
         return;
     }
     sliderPreview = true;
     sliderPreviewPart = std::max(0.0f, std::min(1.0f, part));
+    sliderPreviewValue = previewValue;
     refreshValue();
 }
 
@@ -226,6 +223,7 @@ void MenuButton::clearSliderPreview() {
         return;
     }
     sliderPreview = false;
+    sliderPreviewValue.clear();
     refreshValue();
 }
 
@@ -251,7 +249,8 @@ void MenuButton::refreshValue() {
             sliderPreview = false;
         }
     }
-    std::string text = item.value.empty() && item.opens ? "›" : oneLine(item.value);
+    std::string text = sliderPreview && !sliderPreviewValue.empty() ? oneLine(sliderPreviewValue)
+                       : item.value.empty() && item.opens ? "›" : oneLine(item.value);
     if (!item.value.empty() && item.opens) {
         text += "  ›";
     }

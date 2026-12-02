@@ -7,9 +7,11 @@
 
 #include "main.h"
 #include "menu.h"
+#include "menu_layout.h"
 #include "text_wrap.h"
 #include "round_rect.h"
 #include "input_map.h"
+#include "pointer_transform.h"
 
 using namespace c2d;
 
@@ -101,7 +103,7 @@ float Menu::menuTop() const {
         bottomItems += button->item.position == MenuItem::Position::Bottom;
         topItems += button->item.enabled && button->item.position == MenuItem::Position::Top;
     }
-    float area = getLocalBounds().height - 32.0f * main->getMenuScaling().y - top;
+    float area = getLocalBounds().height - pplay::MenuLayout::kBottomPadding * main->getMenuScaling().y - top;
     // from the first item center to the last one bottom
     float used = ((float) (topItems + bottomItems - 1) + (bottomItems > 0 ? 0.5f : 0)) * itemHeight() + itemHeight() / 2;
     return used <= area ? std::round(top + (area - used) / 2) : top;
@@ -113,7 +115,7 @@ float Menu::menuBottom() {
     for (auto *button: buttons) {
         bottomItems += button->item.position == MenuItem::Position::Bottom;
     }
-    return getSize().y - 32.0f * main->getMenuScaling().y - (float) bottomItems * itemHeight();
+    return getSize().y - pplay::MenuLayout::kBottomPadding * main->getMenuScaling().y - (float) bottomItems * itemHeight();
 }
 
 float Menu::itemHeight() const {
@@ -124,9 +126,7 @@ float Menu::itemHeight() const {
 }
 
 int Menu::visibleSlots() {
-    float usable = menuBottom() - menuTop() - itemHeight();
-    // the last one fits with half of its height under the center
-    return usable <= 0 ? 1 : (int) ((usable + itemHeight() / 2) / itemHeight()) + 1;
+    return pplay::MenuLayout::visibleSlots(menuBottom() - menuTop(), itemHeight());
 }
 
 int Menu::topButtonCount() const {
@@ -155,9 +155,9 @@ int Menu::topIndexOf(int buttonIndex) const {
 
 bool Menu::onInput(c2d::Input::Player *players) {
     unsigned int keys = players[0].buttons;
-    // Input points are already in Main's logical coordinates, so button hit tests
-    // must use the menu transform without Main's renderer/window transform.
-    const Transform menuTransform = getTransform();
+    // Build the same Main-logical -> menu -> button transform chain used by
+    // every other interactive UI element.
+    const pplay::PointerTransform menuPointer = pplay::PointerTransform::fromParent(players[0].touch).child(*this);
 
     // Recover from a lost mouse-up / finger-up event. Without this, a menu could
     // remain in pointer-capture mode and ignore every later click until reopened.
@@ -197,10 +197,11 @@ bool Menu::onInput(c2d::Input::Player *players) {
             pointerButton = -1;
             pointerWasSelected = false;
             pointerStart = pointerLast = touch;
-            if (getGlobalBounds().contains(touch)) {
+            if (menuPointer.contains(*this)) {
                 for (int i = 0; i < (int) buttons.size(); i++) {
+                    const auto buttonPointer = menuPointer.child(*buttons[i]);
                     if (!isButtonSelectable(i) || !buttons[i]->isVisible()
-                        || !buttons[i]->containsPointer(touch, menuTransform)) {
+                        || !buttons[i]->containsPointer(buttonPointer)) {
                         continue;
                     }
                     pointerButton = i;
@@ -208,15 +209,14 @@ bool Menu::onInput(c2d::Input::Player *players) {
                     index = i;
                     updateSelectionState();
 
-                    // A slider track is an immediate pointer target; it does not need
-                    // a separate focus tap. Its setting is committed only on PointerUp.
-                    const float part = buttons[i]->sliderPartAt(touch, menuTransform);
-                    if (buttons[i]->item.slider >= 0 && part >= 0.0f) {
+                    // A slider row needs focus before its track accepts a pointer drag.
+                    // The first tap only selects it; a later tap/drag previews a value.
+                    const float part = buttons[i]->sliderPartAt(buttonPointer.localPosition());
+                    if (buttons[i]->item.slider >= 0 && pointerWasSelected && part >= 0.0f) {
                         pointerSlider = i;
-                        pointerWasSelected = true;
-                        buttons[i]->setSliderPreview(part);
+                        buttons[i]->setSliderPreview(part, onOptionSliderPreview(&buttons[i]->item, part));
                     }
-                    highlight->tweenTo({0, buttons[index]->getPosition().y});
+                    highlight->snapTo({0, buttons[index]->getPosition().y});
                     break;
                 }
             }
@@ -226,14 +226,28 @@ bool Menu::onInput(c2d::Input::Player *players) {
                 || std::fabs(touch.x - pointerStart.x) > 12 * main->getMenuScaling().x) {
                 pointerDragging = true;
             }
-            const float part = buttons[pointerSlider]->sliderPartAt(touch, menuTransform, true);
-            buttons[pointerSlider]->setSliderPreview(part);
+            const auto buttonPointer = menuPointer.child(*buttons[pointerSlider]);
+            const float part = buttons[pointerSlider]->sliderPartAt(buttonPointer.localPosition(), true);
+            buttons[pointerSlider]->setSliderPreview(
+                    part, onOptionSliderPreview(&buttons[pointerSlider]->item, part));
+            pointerLast = touch;
+            return true;
+        } else if (pointerButton >= 0 && pointerButton < (int) buttons.size()
+                   && buttons[pointerButton]->item.slider >= 0) {
+            // A first focus tap on a slider never changes the value or turns into
+            // a menu-scroll gesture if the pointer moves before release.
+            pointerDragging = pointerDragging
+                    || std::fabs(touch.x - pointerStart.x) > 12 * main->getMenuScaling().x
+                    || std::fabs(touch.y - pointerStart.y) > 12 * main->getMenuScaling().y;
             pointerLast = touch;
             return true;
         } else {
             float dy = touch.y - pointerLast.y;
             float distance = touch.y - pointerStart.y;
-            if (std::fabs(distance) > 12 * main->getMenuScaling().y) {
+            if (std::fabs(distance) > 12 * main->getMenuScaling().y
+                || std::fabs(touch.x - pointerStart.x) > 12 * main->getMenuScaling().x) {
+                // A horizontal drag across an immediate action row is still a drag,
+                // not a click that should toggle the value on release.
                 pointerDragging = true;
             }
             if (pointerDragging) {
@@ -261,7 +275,8 @@ bool Menu::onInput(c2d::Input::Player *players) {
         // cannot move its own track underneath the pointer while that pointer is down.
         if (slider >= 0 && slider == button && slider < (int) buttons.size()) {
             MenuButton *sliderButton = buttons[slider];
-            const float part = sliderButton->sliderPartAt(touch, menuTransform, true);
+            const auto buttonPointer = menuPointer.child(*sliderButton);
+            const float part = sliderButton->sliderPartAt(buttonPointer.localPosition(), true);
             sliderButton->clearSliderPreview();
             if (isButtonSelectable(slider) && sliderButton->isVisible() && part >= 0.0f
                 && onOptionSlider(&sliderButton->item, part)) {
@@ -273,26 +288,27 @@ bool Menu::onInput(c2d::Input::Player *players) {
 
         if (!dragged) {
             if (button < 0) {
-                if (!getGlobalBounds().contains(touch)) {
+                if (!menuPointer.contains(*this)) {
                     onPointerBack();
                 }
             } else if (button < (int) buttons.size() && isButtonSelectable(button)
                        && buttons[button]->isVisible()
-                       && buttons[button]->containsPointer(touch, menuTransform)) {
+                       && buttons[button]->containsPointer(menuPointer.child(*buttons[button]))) {
                 MenuItem &item = buttons[button]->item;
                 if (item.slider >= 0) {
-                    if (wasSelected) {
+                    const auto buttonPointer = menuPointer.child(*buttons[button]);
+                    if (wasSelected && buttons[button]->isSliderResetAt(buttonPointer.localPosition())) {
                         onOptionSliderReset(&item);
                         buttons[button]->refreshValue();
                     }
-                    // A second tap outside the track restores the default value.
-                } else if (item.opens || wasSelected) {
+                    // A second tap in the left part of a focused slider restores its default.
+                } else if (item.opens || item.activateOnPointerDown || wasSelected) {
                     // An item whose sole purpose is opening a submenu transitions at once.
                     // Other actions require a second tap after the row received focus.
                     onOptionSelection(&item);
                 }
                 if (index >= 0 && index < (int) buttons.size()) {
-                    highlight->tweenTo({0, buttons[index]->getPosition().y});
+                    highlight->snapTo({0, buttons[index]->getPosition().y});
                 }
             }
         }
@@ -502,8 +518,8 @@ void Menu::updateScroll() {
         bottomCount += button->item.position == MenuItem::Position::Bottom;
     }
     float last = top + ((float) (topIndex + bottomCount) - 0.5f) * height;
-    bool fits = last + height / 2 <= getSize().y - 32.0f * main->getMenuScaling().y + 1;
-    float lowest = fits ? last : getSize().y - 32.0f * main->getMenuScaling().y;
+    bool fits = last + height / 2 <= getSize().y - pplay::MenuLayout::kBottomPadding * main->getMenuScaling().y + 1;
+    float lowest = fits ? last : getSize().y - pplay::MenuLayout::kBottomPadding * main->getMenuScaling().y;
     int k = 0;
     for (auto &button: buttons) {
         if (button->item.position == MenuItem::Position::Bottom) {
@@ -607,7 +623,7 @@ void Menu::setItems(const std::vector<MenuItem> &list) {
     const float height = itemHeight();
     const unsigned int fontSize = main->getMenuFontSize(compact ? Main::FontSize::Small : Main::FontSize::Medium);
     FloatRect top = {0, menuTop(), Menu::getSize().x, height};
-    FloatRect bottom = {0, Menu::getSize().y - 32.0f * main->getMenuScaling().y, Menu::getSize().x, height};
+    FloatRect bottom = {0, Menu::getSize().y - pplay::MenuLayout::kBottomPadding * main->getMenuScaling().y, Menu::getSize().x, height};
     for (auto &item: items) {
         FloatRect &rect = item.position == MenuItem::Position::Top ? top : bottom;
         auto *button = new MenuButton(main, item, rect, fontSize);
@@ -661,7 +677,7 @@ void Menu::fit() {
     }
     float titleBottom = title->getPosition().y + std::max((float) title->getCharacterSize(), title->getLocalBounds().height);
     float needed = titleBottom + 56 * sc + ((float) (topItems + bottomItems) + (bottomItems > 0 ? 0.5f : 0)) * h
-                   + 32 * sc - h / 2;
+                   + pplay::MenuLayout::kBottomPadding * sc - h / 2;
     float height = std::round(std::min(needed, main->getSize().y - 2 * inset));
     float y = std::round((main->getSize().y - height) / 2);
     setSize(getSize().x, height);

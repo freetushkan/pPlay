@@ -84,7 +84,8 @@ namespace {
                                OPT_OSD_HIDE_TIME, OPT_SWAP_CONTROLS, OPT_UI_SCALE, OPT_OSD_SCALE, OPT_MENU_SCALE,
                                OPT_SHOW_MENU_BUTTON
 #ifdef __ANDROID__
-                               , OPT_ANDROID_SAFE_MARGIN_LEFT, OPT_ANDROID_SAFE_MARGIN_RIGHT
+                               , OPT_ANDROID_SAFE_MARGIN_LEFT, OPT_ANDROID_SAFE_MARGIN_RIGHT,
+                                 OPT_ANDROID_SHOW_KEY_HINTS
 #endif
                               }},
                 {"networks", {OPT_NETWORK_TIMEOUT, OPT_TLS_VERIFY, OPT_TS_VIEWED_SYNC, OPT_CACHE_SECS, OPT_CACHE_MB,
@@ -426,6 +427,10 @@ PPLAYConfig::PPLAYConfig(pplay::Io *_io, int version)
 #ifdef __ANDROID__
     addOption({OPT_ANDROID_SAFE_MARGIN_LEFT, 0.0f});
     addOption({OPT_ANDROID_SAFE_MARGIN_RIGHT, 0.0f});
+    // Keep glyphs on TV/remotes; hide by default only on touch-first devices.
+    // Config::load() still overrides this default when the user has an explicit value.
+    addOption({OPT_ANDROID_SHOW_KEY_HINTS, (int) -1}); // -1: device-aware Auto, 0: Hidden, 1: Shown
+    addOption({OPT_ANDROID_SHOW_KEY_HINTS_SET, (int) 0});
 #endif
     addOption({OPT_SHOW_LOCAL, (int) 1});
     addOption({OPT_SHOW_MENU_BUTTON, (int) 1});
@@ -686,6 +691,26 @@ bool PPLAYConfig::load(const std::string &overridePath) {
             }
         }
     }
+#ifdef __ANDROID__
+    // Earlier builds wrote the touch-first default (Hidden) into the normal config,
+    // making it look like an explicit user choice on Android TV. Migrate that legacy
+    // implicit value to Auto. A previously selected Shown value is preserved; from
+    // this build onward all manual choices carry an explicit marker.
+    const auto state = root.find("state");
+    const bool hasHintModeMarker = state != root.end() && state->is_object()
+            && state->contains(keyOf(OPT_ANDROID_SHOW_KEY_HINTS_SET));
+    if (!hasHintModeMarker) {
+        const auto interface = root.find("interface");
+        const bool hasLegacyHintValue = interface != root.end() && interface->is_object()
+                && interface->contains(keyOf(OPT_ANDROID_SHOW_KEY_HINTS));
+        if (!hasLegacyHintValue || getOption(OPT_ANDROID_SHOW_KEY_HINTS)->getInteger() == 0) {
+            getOption(OPT_ANDROID_SHOW_KEY_HINTS)->setInteger(-1);
+        } else {
+            // The old default was Hidden, so Shown was necessarily an intentional choice.
+            getOption(OPT_ANDROID_SHOW_KEY_HINTS_SET)->setInteger(1);
+        }
+    }
+#endif
     networkCount = 0;
     auto networks = root.find("networks");
     if (networks != root.end() && networks->is_object()) {

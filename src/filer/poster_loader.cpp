@@ -121,7 +121,8 @@ bool PosterLoader::poll(const c2d::Vector2i &maxSize, c2d::Texture **texture, st
     // a local directory picture: read as is
     bool local = c2d::Utility::startWith(wanted, "dir:") && wanted.find("://") == std::string::npos;
     std::string path = local ? wanted.substr(4) : pplay::PosterCache::find(wanted);
-    if (!path.empty() && main->getIo()->exist(path)) {
+    const bool pathAvailable = !path.empty() && main->getIo()->exist(path);
+    if (pathAvailable) {
         std::string decodeError;
         done = wanted;
         *texture = pplay::Image::load(path, maxSize, &decodeError);
@@ -131,13 +132,8 @@ bool PosterLoader::poll(const c2d::Vector2i &maxSize, c2d::Texture **texture, st
             }
             failed = wanted;
             *error = pplay::tr("unsupported image") + " (" + decodeError + ")";
-            pplay::Utility::log(pplay::Utility::LogLevel::Info,
-                                "Details: poster decode failed: " + wanted + ": " + decodeError);
             return true;
         }
-        pplay::Utility::log(pplay::Utility::LogLevel::Info,
-                            "Details: poster " + wanted + " " + std::to_string((*texture)->getTextureSize().x) + "x"
-                                    + std::to_string((*texture)->getTextureSize().y));
         return true;
     }
     if (local) {
@@ -156,7 +152,6 @@ bool PosterLoader::poll(const c2d::Vector2i &maxSize, c2d::Texture **texture, st
 
 int PosterLoader::downloadThread(void *data) {
     auto *self = (PosterLoader *) data;
-    pplay::Utility::log(pplay::Utility::LogLevel::Info, "Details: poster start " + self->downloadUrl);
     // "embedded:<url>": the media file own cover
     if (c2d::Utility::startWith(self->downloadUrl, "embedded:")) {
         std::string error;
@@ -179,9 +174,6 @@ int PosterLoader::downloadThread(void *data) {
     if (ok && !embeddedP2PlayCover) {
         ok = pplay::PosterCache::store(self->downloadUrl, body, &error);
     }
-    pplay::Utility::log(pplay::Utility::LogLevel::Info,
-                        "Details: poster download " + self->downloadUrl + " size=" + std::to_string(body.size())
-                                + (ok ? " ok" : " failed: " + error));
     self->downloadError = error;
     self->downloadOk = ok;
     self->downloadDone = true;

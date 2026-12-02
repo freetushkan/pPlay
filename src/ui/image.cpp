@@ -3,6 +3,7 @@
 //
 
 #include <algorithm>
+#include <cstring>
 
 #include "image.h"
 #include "utility.h"
@@ -10,6 +11,8 @@
 extern "C" {
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
+#include <libavutil/imgutils.h>
+#include <libavutil/mem.h>
 #include <libswscale/swscale.h>
 }
 
@@ -23,6 +26,8 @@ namespace {
         AVPacket *pkt = nullptr;
         AVFrame *frame = nullptr;
         SwsContext *sws = nullptr;
+        uint8_t *scaledData[4] = {nullptr, nullptr, nullptr, nullptr};
+        int scaledLinesize[4] = {0, 0, 0, 0};
         c2d::Texture *texture = nullptr;
         bool got = false;
         int index;
@@ -85,10 +90,33 @@ namespace {
                 }
                 goto end;
             }
+            // Keep libswscale's output away from the renderer-owned pixel buffer.
+            // Its destination uses FFmpeg's aligned image layout; copy only active
+            // RGBA bytes into the texture after verifying the output geometry.
+            const int scaledBufferSize = av_image_alloc(
+                scaledData, scaledLinesize, w, h, AV_PIX_FMT_RGBA, 32);
+            const size_t rowBytes = static_cast<size_t>(w) * 4u;
+            if (scaledBufferSize < 0 || scaledData[0] == nullptr ||
+                scaledLinesize[0] < 0 || static_cast<size_t>(scaledLinesize[0]) < rowBytes) {
+                if (error) {
+                    *error = "can't allocate the scaled image";
+                }
+                goto end;
+            }
+            const int scaledRows = sws_scale(
+                sws, frame->data, frame->linesize, 0, frame->height, scaledData, scaledLinesize);
+            if (scaledRows != h) {
+                if (error) {
+                    *error = "incomplete image scaling";
+                }
+                goto end;
+            }
+
             texture = new C2DTexture(c2d::Vector2i{w, h}, c2d::Texture::Format::RGBA8);
             uint8_t *pixels = nullptr;
             int pitch = 0;
-            if (!texture->available || texture->lock(&pixels, &pitch) != 0 || pixels == nullptr) {
+            if (!texture->available || texture->lock(&pixels, &pitch) != 0 ||
+                pixels == nullptr || pitch < 0 || static_cast<size_t>(pitch) < rowBytes) {
                 delete (texture);
                 texture = nullptr;
                 if (error) {
@@ -96,13 +124,19 @@ namespace {
                 }
                 goto end;
             }
-            uint8_t *dst[4] = {pixels, nullptr, nullptr, nullptr};
-            int dstStride[4] = {pitch, 0, 0, 0};
-            sws_scale(sws, frame->data, frame->linesize, 0, frame->height, dst, dstStride);
+            for (int y = 0; y < h; ++y) {
+                std::memcpy(pixels + static_cast<size_t>(y) * static_cast<size_t>(pitch),
+                            scaledData[0] + static_cast<size_t>(y) *
+                                static_cast<size_t>(scaledLinesize[0]),
+                            rowBytes);
+            }
             texture->unlock();
         }
 
     end:
+        if (scaledData[0] != nullptr) {
+            av_freep(&scaledData[0]);
+        }
         if (sws) {
             sws_freeContext(sws);
         }

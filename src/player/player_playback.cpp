@@ -356,15 +356,15 @@ void Player::writeServerProgress(bool wait) {
 }
 
 void Player::updateWatchdog() {
-    double time = mpv->getTime();
+    const double time = mpv->getTime();
     if (time < 0) {
         return;
     }
-    bool paused = mpv->isPaused();
-    bool cachePaused = mpv->isPausedForCache();
-    double cache = mpv->getCacheDuration();
-    long frame = mpv->getFrameNumber();
-    bool video = mpv->hasMovingVideo();
+    const bool paused = mpv->isPaused();
+    const bool cachePaused = mpv->isPausedForCache();
+    const double cache = mpv->getCacheDuration();
+    const long frame = mpv->getFrameNumber();
+    const bool video = mpv->hasMovingVideo();
     // (not the pause of a decoder switch)
     userPaused = paused && !switchPaused;
 
@@ -379,44 +379,32 @@ void Player::updateWatchdog() {
         pplay::Utility::log(pplay::Utility::LogLevel::Debug, "Player: watch " + state());
     }
 
-    // progress: the time moves, and the frames too for a video (a stuck decoder
-    // or video output can leave the time running)
-    bool timeMoved = std::fabs(time - watchTime) > 0.05;
-    bool frameMoved = !video || frame != watchFrame;
-    if (timeMoved) {
-        watchTime = time;
-        lastTime = time;
+    // Before the first sample, the watchdog only establishes a baseline. Subsequent
+    // progress must pair time and frame movement within a short window; buffer growth
+    // and a user pause are activity, but are not evidence of recovered playback.
+    const int timeout = pplay::Io::get()->networkTimeout(file.path);
+    const double stallSec = playbackStarted ? (double) std::max(timeout * 2, 20)
+                                             : (double) std::max(timeout * 10, 300);
+    const auto sample = playbackWatchdog.update(
+            {time, frame, video, paused, cachePaused, cache},
+            watchClock.getElapsedTime().asSeconds(), stallSec);
+    if (sample.timeMoved) {
+        lastTime = sample.position;
     }
-    watchFrame = frame;
-    if (timeMoved && frameMoved) {
-        watchCache = cache;
-        stallClock.restart();
-        if (retryCount > 0 && progressClock.getElapsedTime().asSeconds() >= 10) {
-            pplay::Utility::log(pplay::Utility::LogLevel::Info, "Player: playback recovered");
+    if (sample.recovered) {
+        if (retryCount > 0) {
+            // A retry only consumes budget until playback actually resumes.
+            pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                "Player: playback recovered; retry counter reset");
             retryCount = 0;
         }
         return;
     }
-    if (paused && !cachePaused) {
-        stallClock.restart();
+    if (sample.paused || sample.buffering) {
         return;
     }
-
-    // data still coming (slow source): the buffer grows. Not "cache-speed": the
-    // demuxer thread updates it, it keeps its last value while a read hangs.
-    if (cache > watchCache + 0.1) {
-        watchCache = cache;
-        stallClock.restart();
-        return;
-    }
-    // not started yet: the first position can take long (a mkv without index (cues)
-    // is read up to the resume position, through the network), a reload starts it again
-    int timeout = pplay::Io::get()->networkTimeout(file.path);
-    float stallSec = playbackStarted ? (float) std::max(timeout * 2, 20) : (float) std::max(timeout * 10, 300);
-    if (stallClock.getElapsedTime().asSeconds() >= stallSec) {
-        stallClock.restart();
+    if (sample.stalled) {
         pplay::Utility::log(pplay::Utility::LogLevel::Info, "Player: stalled, " + state());
-        // counted: "recovered" (progress) resets the count, a file never playing ends
         if (!scheduleReload("stalled " + std::to_string((int) stallSec) + " s", true)) {
             pplay::Utility::log(pplay::Utility::LogLevel::Info, "Player: stalled, no retry left");
             stalledStop = true;

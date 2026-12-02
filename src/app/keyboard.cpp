@@ -5,11 +5,16 @@
 // Linux: a text box typed with the keyboard
 //
 
+#include <algorithm>
 #include <cstdint>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
 #include "keyboard.h"
+#include "round_rect.h"
+#include "pointer_transform.h"
+#include "text_wrap.h"
 
 #ifdef __SWITCH__
 #include <switch.h>
@@ -59,6 +64,8 @@ int sceKernelUsleep(unsigned int usec);
 #include "main.h"
 #include "i18n.h"
 #include "input_map.h"
+#include "desktop_window.h"
+#include "text_editing.h"
 #elif defined(__ANDROID__)
 #include <jni.h>
 #include "utility.h"
@@ -148,58 +155,6 @@ namespace {
 
 #ifdef __LINUX__
 namespace {
-    // utf-8 code point boundaries
-    size_t prevChar(const std::string &s, size_t i) {
-        if (i == 0) {
-            return 0;
-        }
-        i--;
-        while (i > 0 && ((unsigned char) s[i] & 0xC0) == 0x80) {
-            i--;
-        }
-        return i;
-    }
-
-    size_t nextChar(const std::string &s, size_t i) {
-        if (i >= s.size()) {
-            return s.size();
-        }
-        i++;
-        while (i < s.size() && ((unsigned char) s[i] & 0xC0) == 0x80) {
-            i++;
-        }
-        return i;
-    }
-
-    // the text with the cursor, the lines around it when they don't fit
-    std::string visibleText(const std::string &text, size_t cursor, int maxLines) {
-        std::string shown = text.substr(0, cursor) + "\u2502" + text.substr(cursor);
-        std::vector<std::string> lines;
-        size_t start = 0, cursorLine = 0, cursorPos = cursor;
-        while (true) {
-            size_t eol = shown.find('\n', start);
-            std::string line = shown.substr(start, eol == std::string::npos ? std::string::npos : eol - start);
-            if (cursorPos >= start && (eol == std::string::npos || cursorPos <= eol)) {
-                cursorLine = lines.size();
-            }
-            lines.push_back(line.empty() ? " " : line);
-            if (eol == std::string::npos) {
-                break;
-            }
-            start = eol + 1;
-        }
-        size_t first = 0;
-        if ((int) lines.size() > maxLines) {
-            first = cursorLine >= (size_t) maxLines / 2 ? cursorLine - maxLines / 2 : 0;
-            first = std::min(first, lines.size() - (size_t) maxLines);
-        }
-        std::string out;
-        for (size_t i = first; i < lines.size() && i < first + (size_t) maxLines; i++) {
-            out += (i > first ? "\n" : "") + lines[i];
-        }
-        return out;
-    }
-
     // modal box, the keyboard typed text: no shortcut is handled meanwhile
     bool editText(const std::string &title, std::string &text, bool multiline, size_t max) {
         using c2d::Color; // COLOR_* macros
@@ -211,10 +166,9 @@ namespace {
         auto *dim = new c2d::RectangleShape({0, 0, size.x, size.y});
         dim->setFillColor(c2d::Color(0, 0, 0, 170));
         const float boxHeight = size.y * (multiline ? 0.76f : 0.34f);
-        auto *box = new c2d::RectangleShape({size.x * 0.1f, (size.y - boxHeight) / 2, size.x * 0.8f, boxHeight});
-        box->setFillColor(COLOR_BG);
-        box->setOutlineColor(COLOR_ACCENT);
-        box->setOutlineThickness(2 * scale);
+        auto *box = new RoundRect({size.x * 0.8f, boxHeight}, 14.0f * scale);
+        box->setPosition(size.x * 0.1f, (size.y - boxHeight) / 2);
+        box->setFillColor(COLOR_SURFACE);
         dim->add(box);
 
         auto *titleText = new c2d::Text(title, main->getFontSize(Main::FontSize::Big), main->getFont());
@@ -223,16 +177,44 @@ namespace {
         titleText->setSizeMax(box->getSize().x - margin * 2, 0);
         box->add(titleText);
 
-        auto *hint = new c2d::Text(pplay::tr(multiline ? "Ctrl+Enter: OK, Esc: cancel" : "Enter: OK, Esc: cancel"),
+        const float buttonHeight = std::max(32.0f * scale, (float) main->getFontSize(Main::FontSize::Small) * 2.0f);
+        const float buttonWidth = std::max(76.0f * scale, (float) main->getFontSize(Main::FontSize::Small) * 3.8f);
+        const float buttonGap = 8.0f * scale;
+        const float buttonY = box->getSize().y - margin - buttonHeight;
+        const float cancelX = box->getSize().x - margin - buttonWidth * 2 - buttonGap;
+        const float okX = box->getSize().x - margin - buttonWidth;
+
+        auto makeButton = [&](const std::string &label, float x) {
+            auto *button = new RoundRect({buttonWidth, buttonHeight}, 8.0f * scale);
+            button->setPosition(x, buttonY);
+            button->setFillColor(Color(48, 52, 58));
+            auto *text = new c2d::Text(label, main->getFontSize(Main::FontSize::Small), main->getFont());
+            text->setFillColor(COLOR_FONT);
+            text->setOrigin(c2d::Origin::Center);
+            text->setPosition(buttonWidth / 2, buttonHeight / 2);
+            button->add(text);
+            box->add(button);
+            return button;
+        };
+        auto *cancelButton = makeButton(pplay::tr("Cancel"), cancelX);
+        auto *okButton = makeButton(pplay::tr("OK"), okX);
+        auto buttonContains = [&](const c2d::Vector2f &point, const RoundRect *button) {
+            return pplay::PointerTransform::fromParent(point)
+                    .child(*dim).child(*box).child(*button).contains(*button);
+        };
+
+        auto *hint = new c2d::Text(pplay::tr(multiline ? "Ctrl+Enter: OK" : "Enter: OK") +
+                                   ", " + pplay::tr("Esc: cancel"),
                                    main->getFontSize(Main::FontSize::Small), main->getFont());
         hint->setFillColor(COLOR_GRAY_LIGHT);
         hint->setOrigin(c2d::Origin::BottomLeft);
         hint->setPosition(margin, box->getSize().y - margin);
+        hint->setSizeMax({std::max(1.0f, cancelX - margin * 2), buttonHeight});
         box->add(hint);
 
         const unsigned int fontSize = main->getFontSize(Main::FontSize::Medium);
         const float bodyTop = margin * 2 + (float) main->getFontSize(Main::FontSize::Big);
-        const float bodyHeight = box->getSize().y - bodyTop - margin * 2 - (float) fontSize;
+        const float bodyHeight = buttonY - bodyTop - margin;
         auto *body = new c2d::Text("", fontSize, main->getFont());
         body->setFillColor(COLOR_FONT);
         body->setOverflow(c2d::Text::NewLine);
@@ -240,6 +222,13 @@ namespace {
         body->setSizeMax(box->getSize().x - margin * 2, bodyHeight);
         box->add(body);
         const int maxLines = std::max(1, (int) (bodyHeight / ((float) fontSize * 1.25f)));
+        const float bodyWidth = std::max(1.0f, box->getSize().x - margin * 2);
+        // Keep enough space for the caret so manually wrapped rows aren't wrapped again.
+        const float caretWidth = pplay::TextWrap::width(main->getFont(), fontSize, "\xE2\x94\x82");
+        const float wrapWidth = std::max(1.0f, bodyWidth - caretWidth - 2.0f * scale);
+        auto measureText = [&](const std::string &value) {
+            return pplay::TextWrap::width(main->getFont(), fontSize, value);
+        };
 
         main->add(dim);
         dim->setLayer(20000);
@@ -252,7 +241,9 @@ namespace {
         while (result == 0) {
             SDL_Event event;
             while (result == 0 && SDL_PollEvent(&event)) {
-                if (event.type == SDL_QUIT) {
+                if (event.type == SDL_QUIT ||
+                    (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_RIGHT)) {
+                    // The right mouse button is Back/Cancel throughout the UI.
                     result = -1;
                 } else if (event.type == SDL_TEXTINPUT) {
                     std::string in = event.text.text;
@@ -263,7 +254,7 @@ namespace {
                 } else if (event.type == SDL_KEYDOWN) {
                     const SDL_Keycode key = event.key.keysym.sym;
                     const bool ctrl = (event.key.keysym.mod & KMOD_CTRL) != 0;
-                    if (key == SDLK_ESCAPE) {
+                    if (key == SDLK_ESCAPE || key == SDLK_AC_BACK) {
                         result = -1;
                     } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
                         if (multiline && !ctrl) {
@@ -272,16 +263,14 @@ namespace {
                         } else {
                             result = 1;
                         }
-                    } else if (key == SDLK_BACKSPACE && cursor > 0) {
-                        size_t from = prevChar(value, cursor);
-                        value.erase(from, cursor - from);
-                        cursor = from;
+                    } else if (key == SDLK_BACKSPACE) {
+                        pplay::TextEditing::erasePreviousCharacter(value, cursor);
                     } else if (key == SDLK_DELETE && cursor < value.size()) {
-                        value.erase(cursor, nextChar(value, cursor) - cursor);
+                        value.erase(cursor, pplay::TextEditing::nextCharacter(value, cursor) - cursor);
                     } else if (key == SDLK_LEFT) {
-                        cursor = prevChar(value, cursor);
+                        cursor = pplay::TextEditing::previousCharacter(value, cursor);
                     } else if (key == SDLK_RIGHT) {
-                        cursor = nextChar(value, cursor);
+                        cursor = pplay::TextEditing::nextCharacter(value, cursor);
                     } else if (key == SDLK_HOME) {
                         size_t bol = cursor > 0 ? value.rfind('\n', cursor - 1) : std::string::npos;
                         cursor = ctrl || bol == std::string::npos ? 0 : bol + 1;
@@ -322,7 +311,60 @@ namespace {
                     }
                 }
             }
-            body->setString(visibleText(value, cursor, maxLines));
+
+            // Pointer events are still captured by InputMap while text entry
+            // suppresses global shortcuts. Buttons and the text field share the same
+            // Main -> modal -> field transform for both mouse and touch.
+            c2d::Vector2f pointerUp;
+            if (pplay::InputMap::takePointerDown() || pplay::InputMap::isPointerDown()) {
+                const c2d::Vector2f pointer = pplay::DesktopWindow::mapPointer(pplay::InputMap::pointerPosition());
+                cancelButton->setFillColor(buttonContains(pointer, cancelButton) ? COLOR_ACCENT : Color(48, 52, 58));
+                okButton->setFillColor(buttonContains(pointer, okButton) ? COLOR_ACCENT : Color(48, 52, 58));
+            }
+            if (pplay::InputMap::takePointerUp(&pointerUp)) {
+                const c2d::Vector2f pointer = pplay::DesktopWindow::mapPointer(pointerUp);
+                if (buttonContains(pointer, cancelButton)) {
+                    result = -1;
+                } else if (buttonContains(pointer, okButton)) {
+                    result = 1;
+                } else {
+                    const auto textPointer = pplay::PointerTransform::fromParent(pointer)
+                        .child(*dim).child(*box).child(*body);
+                    const auto local = textPointer.localPosition();
+                    const bool insideTextArea = local.x >= 0.0f &&
+                        local.x <= box->getSize().x - margin * 2 &&
+                        local.y >= 0.0f && local.y <= bodyHeight;
+                    if (insideTextArea) {
+                        const int line = static_cast<int>(std::floor(local.y / (fontSize * 1.25f)));
+                        cursor = pplay::TextEditing::cursorAtVisualLineX(
+                            value, cursor, line, maxLines, wrapWidth, local.x, measureText);
+                    }
+                }
+            }
+
+            // This modal editor owns its event loop. Poll the primary controller
+            // and additional pads/remotes here instead of relying on Main::onUpdate().
+            c2d::Input::Player *controllers = main->getInput()->update();
+            unsigned int controllerButtons = controllers[0].buttons | pplay::InputMap::update()
+                                             | pplay::InputMap::takePending();
+            if (controllerButtons & c2d::Input::B) {
+                result = -1;
+            } else if (controllerButtons & c2d::Input::A) {
+                result = 1;
+            } else if (controllerButtons & c2d::Input::Left) {
+                cursor = pplay::TextEditing::previousCharacter(value, cursor);
+            } else if (controllerButtons & c2d::Input::Right) {
+                cursor = pplay::TextEditing::nextCharacter(value, cursor);
+            } else if (controllerButtons & c2d::Input::X && cursor > 0) {
+                size_t from = pplay::TextEditing::previousCharacter(value, cursor);
+                value.erase(from, cursor - from);
+                cursor = from;
+            } else if (controllerButtons & c2d::Input::Y && cursor < value.size()) {
+                value.erase(cursor, pplay::TextEditing::nextCharacter(value, cursor) - cursor);
+            }
+
+            body->setString(pplay::TextEditing::visibleTextWrapped(
+                value, cursor, maxLines, wrapWidth, measureText));
             c2d_renderer->flip(true, false);
         }
         SDL_StopTextInput();

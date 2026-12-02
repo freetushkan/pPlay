@@ -5,8 +5,10 @@
 #ifndef NXFILER_FILER_H
 #define NXFILER_FILER_H
 
+#include <atomic>
 #include <functional>
 #include <map>
+#include <thread>
 #include "cross2d/c2d.h"
 #include "pplay_config.h"
 #include "filer_item.h"
@@ -81,7 +83,7 @@ public:
     // file picker: files with these extensions listed too, A picks one, X cancels;
     // the previous directory comes back after
     void startPick(const std::vector<std::string> &extensions, const std::string &dir, const std::string &hint,
-                   std::function<void(const MediaFile &)> onPick);
+                   std::function<void(const MediaFile &)> onPick, bool returnToPlayerOnCancel = true);
 
 private:
 
@@ -167,10 +169,16 @@ private:
     unsigned int torrentsGeneration = 0;
     unsigned int durationsGeneration = 0;
 
+    // Refresh P2Play activity off the render thread while its library root is open.
+    std::thread libraryActivityThread;
+    std::atomic<bool> libraryActivityRunning{false};
+    c2d::C2DClock libraryActivityClock;
+
     // the files with a kept position but no duration (no progress line): probed in turn
     void queueDurations();
 
     bool picking = false;
+    bool pickReturnToPlayerOnCancel = true;
     std::vector<std::string> pickExtensions;
     std::function<void(const MediaFile &)> pickCallback;
     std::string pickPrevPath;
@@ -181,6 +189,7 @@ private:
     float safeLeft = 0, safeRight = 0;
 
     bool pointerDown = false;
+    c2d::C2DClock pointerClock;
     bool pointerDragging = false;
     bool pointerInDetails = false;
     bool pointerInCrumbs = false;

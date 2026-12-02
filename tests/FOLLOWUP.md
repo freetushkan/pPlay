@@ -5,6 +5,13 @@ Run `bash tests/run-followup.sh` after preparing the pinned embedded core with
 and the development headers used by pPlay (SDL2/GLAD/FreeType/FFmpeg/libass/curl).
 No Switch toolchain is used by these tests.
 
+- `details_directory_type.cpp`: tests the production path classifier used by the details panel: P2Play service folders remain unlabeled, torrent roots show Torrent, nested content folders show Directory, and TorrServer [all files] remains a service shortcut.
+- `net_time_check.cpp`: tests the production consensus rule for startup clock checks: one stale endpoint cannot trigger a warning, two agreeing sources can, a majority wins over one outlier, and conflicting clusters fail closed.
+- `modal_bounds.cpp`: tests the production axis-aligned button-background helper for translation, non-uniform scaling, 90-degree rotation and reflection. The transform composition itself remains in the UI call site.
+- `p2play_list_ui.cpp`: tests service-folder icon mapping, tag normalization/internal-tag filtering, All records/tag route parsing, infohash identity and the 300-record lazy browse limit.
+- `p2play_wait_overlay.py`: guards the translucent modal overlay, input blocking, pre-lock rendering, search/tag route coverage and localized wait labels.
+- `ci/patch-p2play-catalog-tags.py`: applies/verifies an exact-anchor, idempotent update to the pinned embedded core. The compact `/api/v1/catalog/tags` route streams signed records into a bounded unique-tag set without retaining the catalog; older external servers use the existing bounded search fallback.
+- `p2play_activity.cpp`: also stress-tests concurrent partial updates to the shared activity cache; distinct torrent hashes must not overwrite one another.
 - `p2play_http_shutdown.cpp`: compiles the actual embedded HTTP implementation;
   tests idle listener, incomplete HTTP headers and incomplete HTTP body. The last
   two cases hang with the unpatched pinned e33886c core (external timeout required).

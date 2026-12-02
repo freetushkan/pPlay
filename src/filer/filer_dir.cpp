@@ -37,13 +37,14 @@ void Filer::pick() {
 }
 
 void Filer::startPick(const std::vector<std::string> &extensions, const std::string &dir, const std::string &hint,
-                      std::function<void(const MediaFile &)> onPick) {
+                      std::function<void(const MediaFile &)> onPick, bool returnToPlayerOnCancel) {
     pickPrevPath = path;
     pickPrevSelection = files.empty() ? "" : getSelection().path;
     pickPrevIndexHistory = item_index_prev;
     pickPrevPathHistory = path_prev;
     pickExtensions = extensions;
     pickCallback = std::move(onPick);
+    pickReturnToPlayerOnCancel = returnToPlayerOnCancel;
     picking = true;
     details->setFocused(false);
     details->setPicking(true);
@@ -55,6 +56,7 @@ void Filer::startPick(const std::vector<std::string> &extensions, const std::str
 
 void Filer::endPick() {
     picking = false;
+    pickReturnToPlayerOnCancel = true;
     details->setPicking(false);
     pickCallback = nullptr;
     main->getStatus()->hide();
@@ -129,6 +131,20 @@ bool Filer::getDir(const std::string &p) {
         return true;
     }
     pplay::Utility::log(pplay::Utility::LogLevel::Info, "Filer::getDir path=" + p);
+
+    const auto requestedNetwork = pplay::Io::get()->getNetworkType(p);
+    const bool p2playNetwork = requestedNetwork == pplay::Io::NetworkType::P2Play ||
+                               requestedNetwork == pplay::Io::NetworkType::P2PlayEmbedded;
+    const bool waitForP2PlayCatalog = p2playNetwork &&
+        (pplay::P2Play::isSearchResultsPath(p) ||
+         pplay::P2Play::isTorrentBrowsePath(p) ||
+         pplay::P2Play::isTagBrowsePath(p) ||
+         pplay::P2Play::isTagBrowsePath(path));
+    if (waitForP2PlayCatalog) {
+        // Draw before acquiring the Filer mutex: the catalog request below is synchronous
+        // and must not prevent the overlay's first frame from being presented.
+        main->showWaitOverlay(pplay::tr("Wait"));
+    }
 
     mutex->lock();
     files.clear();
@@ -251,6 +267,12 @@ bool Filer::getDir(const std::string &p) {
     top = 0;
     scrollOffset = 0;
     setSelection(0);
+    // The P2Play list name may have been populated by the directory worker.
+    // Force a breadcrumb rebuild because the path itself did not change.
+    crumbs->setPath(path, true);
+    if (waitForP2PlayCatalog) {
+        main->hideWaitOverlay();
+    }
 
     return true;
 }
@@ -306,6 +328,10 @@ void Filer::enter(int index) {
 
     const std::string previousPath = path;
     if (!file.path.empty() && file.name != "..") {
+        if (file.type == Io::Type::Directory) {
+            // Capture the server-provided row label before getDir() rebuilds breadcrumbs.
+            pplay::P2Play::rememberCatalogListNameFromPath(file.path, file.name);
+        }
         success = getDir(file.path);
     } else if (path == "/") {
         success = getDir(path + file.name);
@@ -320,8 +346,16 @@ void Filer::enter(int index) {
 }
 
 void Filer::exit() {
-    // if (path.empty()) return;
-    // std::string p = path;
+    // Details and miniature-player focus are handled before this navigation path.
+    // At a filer root, Back opens the module menu instead of becoming a no-op.
+    if (!picking && !path.empty() && isTopLevel(path)) {
+        pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                            "Filer: Back at module root opened main menu path=" + path);
+        details->setFocused(false);
+        main->getMenuMain()->setVisibility(Visibility::Visible, true);
+        return;
+    }
+
     const bool hasHistory = !path_prev.empty();
     std::string p = hasHistory ? path_prev.back() : path;
 

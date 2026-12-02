@@ -27,6 +27,9 @@ namespace pplay::Platform {
     // Automatic Android interface scale from the display's logical density.
     float interfaceScale();
 
+    // Default visibility for Android key hints: visible on TV/non-touch devices.
+    bool showAndroidKeyHintsByDefault();
+
     // Android battery percentage; -1 when unavailable.
     int batteryLevel();
 

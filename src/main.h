@@ -56,6 +56,8 @@ inline c2d::Color &COLOR_ACCENT = pplay::Utility::getAccentColor();
 #endif
 
 class LogView;
+class RoundRect;
+class WaitOverlay;
 
 class Main : public c2d::C2DRenderer {
 
@@ -124,6 +126,9 @@ public:
                     const std::string &buttonRight = "");
 
     StatusBox *getStatus();
+
+    void showWaitOverlay(const std::string &message);
+    void hideWaitOverlay();
 
     StatusBar *getStatusBar();
 
@@ -221,6 +226,9 @@ private:
     c2d::Font *font;
     c2d::Clock *timer;
     c2d::MessageBox *messageBox;
+    RoundRect *messageFrame = nullptr;
+    RoundRect *messageSurface = nullptr;
+    RoundRect *messageButtonBackground[2] = {};
     c2d::RectangleShape *dim = nullptr;
     float dimAlpha = 0;
     c2d::C2DClock dimClock;
@@ -228,6 +236,7 @@ private:
     bool syncing = false;
     c2d::C2DClock syncClock;
     StatusBox *statusBox;
+    WaitOverlay *waitOverlay = nullptr;
     PPLAYConfig *config = nullptr;
     Filer *filer = nullptr;
     StatusBar *statusBar = nullptr;

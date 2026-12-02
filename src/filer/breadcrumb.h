@@ -20,7 +20,8 @@ public:
 
     Breadcrumb(Main *main, const c2d::FloatRect &rect);
 
-    void setPath(const std::string &path);
+    void setPath(const std::string &path, bool force = false);
+    void onUpdate() override;
 
     // the width left by the status bar: the path laid out again on a change
     void setWidth(float width);
@@ -40,6 +41,7 @@ private:
 
     Main *main;
     std::string current;
+    std::string catalogListKey, catalogListLabel;
     std::vector<c2d::Text *> names;
     std::vector<c2d::Text *> arrows;
     RoundRect *last = nullptr;
