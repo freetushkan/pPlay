@@ -664,7 +664,6 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                 valueJson = nlohmann::json(next).dump();
                 edited = true;
             }
-            else if (setting == "CacheListsInMemory") edited = boolValue(!settings.cacheListsInMemory);
             else if (setting == "DisableMeshDirectory") edited = boolValue(settings.disableMeshDirectory);
             else if (setting == "TorrentsSavePath" || setting == "P2PDhtBootstrap") {
                 std::string path = setting == "TorrentsSavePath" ? settings.savePath : settings.dhtBootstrap;
@@ -712,12 +711,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                     return;
                 }
             }
-            // The UI exposes the requested negative action ("do not cache in RAM"),
-            // while the server stores the positive CacheListsInMemory flag.
-            const std::string apiValue = setting == "CacheListsInMemory"
-                                         ? (valueJson == "true" ? "false" : "true")
-                                         : valueJson;
-            if (!send(setting, apiValue, &restartRequired)) {
+            if (!send(setting, valueJson, &restartRequired)) {
                 main->getStatus()->show("Error", error);
                 return;
             }

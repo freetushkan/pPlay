@@ -3070,7 +3070,6 @@ namespace pplay::P2Play {
         integer("PeersListenPort", settings->listenPort);
         boolean("UseDisk", settings->useDisk);
         boolean("DiskCacheEnabled", settings->diskCacheEnabled);
-        boolean("CacheListsInMemory", settings->cacheListsInMemory);
         boolean("DisableMeshDirectory", settings->disableMeshDirectory);
         boolean("DisableUpload", settings->disableUpload);
         boolean("DisableTCP", settings->disableTcp);

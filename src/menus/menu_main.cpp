@@ -645,7 +645,7 @@ void MenuMain::showNetworkEngineSettings(int index, const std::string &section, 
                                      setting == "DisableUTP" || setting == "DisableDHT" ||
                                      setting == "DisableUPNP" || setting == "CoverFiles" ||
                                      setting == "CoverEmbedded" || setting == "CoverProbe" || setting == "CoverMode" ||
-                                     setting == "CacheListsInMemory" || setting == "DisableMeshDirectory";
+                                     setting == "DisableMeshDirectory";
         items.push_back(item);
     };
     constexpr int64_t mib = 1024ll * 1024;
@@ -688,7 +688,6 @@ void MenuMain::showNetworkEngineSettings(int index, const std::string &section, 
         add("CoverEmbedded", "Extract embedded artwork", settings.coverEmbedded ? pplay::tr("On") : pplay::tr("Off"));
         add("CoverProbe", "Extract video frame posters", settings.coverProbe ? pplay::tr("On") : pplay::tr("Off"));
     } else if (section == "MediaMesh") {
-        add("CacheListsInMemory", "Do not store MediaMesh lists in RAM", settings.cacheListsInMemory ? pplay::tr("Off") : pplay::tr("On"));
         add("DisableMeshDirectory", "Do not use MediaMesh (restart)", settings.disableMeshDirectory ? pplay::tr("On") : pplay::tr("Off"));
     } else {
         return;
