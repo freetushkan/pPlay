@@ -65,6 +65,26 @@ namespace {
 
     std::terminate_handler previousTerminateHandler = nullptr;
 
+    void logUncaughtException(const std::exception &e,
+                              const std::error_code *code = nullptr) {
+        logLine(code != nullptr
+                    ? "Termination reason: uncaught std::system_error\n"
+                    : "Termination reason: uncaught std::exception\n");
+        if (code != nullptr) {
+            const std::string message = code->message();
+            char detail[512];
+            snprintf(detail, sizeof(detail),
+                     "System error: value=%d category=%s message=%s\n",
+                     code->value(), code->category().name(), message.c_str());
+            logLine(detail);
+        }
+        if (const char *what = e.what()) {
+            writeAll("what: ", sizeof("what: ") - 1);
+            writeAll(what, strlen(what));
+            writeAll("\n", 1);
+        }
+    }
+
     // C++ termination (for example an exception escaping a worker thread) does not
     // necessarily arrive through libnx's CPU exception callback. Preserve a minimal
     // report before delegating to the runtime's original terminate handler.
@@ -74,22 +94,10 @@ namespace {
         if (current) {
             try {
                 std::rethrow_exception(current);
+            } catch (const std::system_error &e) {
+                logUncaughtException(e, &e.code());
             } catch (const std::exception &e) {
-                logLine("Termination reason: uncaught std::exception\n");
-                if (const auto *systemError = dynamic_cast<const std::system_error *>(&e)) {
-                    const std::error_code &code = systemError->code();
-                    const std::string message = code.message();
-                    char detail[512];
-                    snprintf(detail, sizeof(detail),
-                             "System error: value=%d category=%s message=%s\n",
-                             code.value(), code.category().name(), message.c_str());
-                    logLine(detail);
-                }
-                if (const char *what = e.what()) {
-                    writeAll("what: ", sizeof("what: ") - 1);
-                    writeAll(what, strlen(what));
-                    writeAll("\n", 1);
-                }
+                logUncaughtException(e);
             } catch (...) {
                 logLine("Termination reason: uncaught non-standard exception\n");
             }
