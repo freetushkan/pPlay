@@ -662,6 +662,10 @@ Search this list = Поиск в этом листе
 
 # P2Play server settings
 Button hints = Подсказки кнопок
+Touch mode = Режим сенсорного управления
+Automatic device detection or an explicit touch mode = Автоопределение устройства или принудительный режим
+Safe display area = Безопасная область экрана
+Keep the interface inside rounded corners and display cutouts = Размещать интерфейс в безопасной области без скруглений и вырезов
 Show keyboard and controller glyphs in the details panel = Показывать обозначения клавиш и кнопок контроллера в панели сведений
 Server cache = Кэш сервера
 Server storage = Хранилище сервера
@@ -697,7 +701,6 @@ Extract video frame posters = Создавать обложки из кадро�
 Temporary torrent activation = Временная активация торрентов
 Enabled everywhere = Везде
 Library only = Только для библиотеки
-Do not store MediaMesh lists in RAM = Не хранить листы MediaMesh в ОЗУ
 Do not use MediaMesh (restart) = Не использовать MediaMesh (требуется перезапуск)
 Setting saved; restart the P2Play server to apply it = Настройка сохранена; перезапустите сервер P2Play для применения
 P2Play setting updated = Настройка P2Play обновлена
