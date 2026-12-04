@@ -63,6 +63,10 @@ namespace {
         svcOutputDebugString(line, size);
     }
 
+#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER
+    __attribute__((noinline)) void logTerminateStack() noexcept;
+#endif
+
     std::terminate_handler previousTerminateHandler = nullptr;
 
     void logUncaughtException(const std::exception &e,
@@ -90,6 +94,9 @@ namespace {
     // report before delegating to the runtime's original terminate handler.
     void terminateHandler() noexcept {
         logLine("\n========== pPlay Switch std::terminate ==========\n");
+#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER
+        logTerminateStack();
+#endif
         const std::exception_ptr current = std::current_exception();
         if (current) {
             try {
@@ -161,6 +168,21 @@ namespace {
         }
         return true;
     }
+    __attribute__((noinline)) void logTerminateStack() noexcept {
+        logLine("Termination stack (frame-pointer walk):\n");
+        uintptr_t fp = (uintptr_t) __builtin_frame_address(0);
+        uintptr_t previous = 0;
+        uintptr_t lr = 0;
+        int frame = 0;
+        while (frame < 12 && readFrame(fp, &previous, &lr)) {
+            logFrame(frame++, lr, "LR");
+            fp = previous;
+        }
+        if (frame == 0) {
+            logLine("Termination stack unavailable\n");
+        }
+    }
+
 #endif
 
 } // namespace
