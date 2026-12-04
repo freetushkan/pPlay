@@ -79,6 +79,10 @@ private:
     bool isPlaying() const;
     // the TorrServer marks shown: from this answer
     unsigned int viewedGeneration = 0;
+    unsigned int p2playProgressGeneration = 0;
+    double p2playProgressPosition = 0, p2playProgressDuration = 0;
+    bool p2playProgressAvailable = false, p2playProgressViewed = false;
+    c2d::C2DClock p2playProgressClock;
     unsigned int savedGeneration = 0;
     // a directory: its watched mark
     unsigned int folderGeneration = 0;

@@ -42,6 +42,9 @@ jobs:
           if [[ "$SOURCE_BRANCH" == "master" ]]; then
             CORE_SHA="$P2PLAY_CORE_MASTER_SHA"
             CORE_SOURCE="pPlay/master lock"
+          elif [[ "$SOURCE_BRANCH" == "refactor/p2play-library-dialogs" ]]; then
+            CORE_SHA="94a234c48dd585fc81c1f744749d56c9e74e3c18"
+            CORE_SOURCE="P2Play poster management, bit-rate UI, 5 Mbit/s upload default, and torrent-detail Web UI polish"
           elif [[ "$SOURCE_BRANCH" == "fix/catalog-replace-request-limit" ]]; then
             CORE_SHA="11ae3374713e388ce640b16417b4ca3d670f23d1"
             CORE_SOURCE="P2Play revision for catalog replacement request limit"
@@ -636,6 +639,8 @@ jobs:
           /tmp/pplay-details-cache
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer tests/details_poster_order.cpp -o /tmp/pplay-details-poster-order
           /tmp/pplay-details-poster-order
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer -Isrc/app -isystem libcross2d/include tests/filer_pointer_activation.cpp -o /tmp/pplay-filer-pointer-activation
+          /tmp/pplay-filer-pointer-activation
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/input_text_mapping.cpp -o /tmp/pplay-input-text-mapping
           /tmp/pplay-input-text-mapping
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/text_editing.cpp -o /tmp/pplay-text-editing
@@ -651,6 +656,10 @@ jobs:
           python3 tests/menu_network_focus.py
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/menus tests/menu_layout.cpp -o /tmp/pplay-menu-layout
           /tmp/pplay-menu-layout
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/ui tests/focus_navigator.cpp -o /tmp/pplay-focus-navigator
+          /tmp/pplay-focus-navigator
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/ui tests/scroll_state.cpp -o /tmp/pplay-scroll-state
+          /tmp/pplay-scroll-state
 
       - name: Build AppImage
         run: |

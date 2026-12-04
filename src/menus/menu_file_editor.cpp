@@ -155,7 +155,7 @@ void MenuFileEditor::editLine(int line) {
         main->showMessage(pplay::tr("Info"), pplay::tr("The line is too long for the keyboard"), pplay::tr("OK"));
         return;
     }
-    if (!pplay::Keyboard::edit(currentFile + ": " + std::to_string(line + 1), text, false)) {
+    if (!main->editText(currentFile + ": " + std::to_string(line + 1), text)) {
         return;
     }
     if (line < (int) newLines.size()) {

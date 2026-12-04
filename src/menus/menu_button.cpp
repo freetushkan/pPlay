@@ -143,21 +143,10 @@ MenuButton::MenuButton(Main *main, const MenuItem &it, const FloatRect &rect, un
 void MenuButton::createSlider() {
     // between the name and the value: 60 px of value text at 720p
     float right = getSize().x - 18 * scaling.x, valueWidth = getSize().x * 0.36f;
-    float line = std::max(2.0f, std::round(4 * scaling.y));
     float left = right - valueWidth, end = right - 60 * scaling.x;
-    // Keep the drawn track and pointer hit-test geometry aligned.
-    sliderTrack = new RectangleShape({end - left, line});
-    sliderTrack->setOrigin(Origin::Left);
-    sliderTrack->setPosition(left, std::round(getSize().y / 2));
-    sliderTrack->setFillColor(Color(255, 255, 255, 40));
-    add(sliderTrack);
-    sliderFill = new RectangleShape({0, line});
-    sliderTrack->add(sliderFill);
-    float knob = std::round(12 * scaling.y);
-    sliderKnob = new RoundRect({knob, knob});
-    sliderKnob->setOrigin(Origin::Center);
-    sliderKnob->setFillColor(COLOR_WHITE);
-    sliderTrack->add(sliderKnob);
+    sliderControl = new pplay::SliderControl(scaling);
+    sliderControl->setBounds(0.0f, 0.0f, getSize().x, getSize().y, left, end - left);
+    add(sliderControl);
     if (clip != nullptr) {
         // the name before the slider
         float width = std::max(0.0f, left - 12 * scaling.x - clip->getPosition().x);
@@ -172,49 +161,25 @@ bool MenuButton::containsPointer(const pplay::PointerTransform &pointer) const {
 }
 
 float MenuButton::sliderPartAt(const Vector2f &local, bool dragging) {
-    if (sliderTrack == nullptr || !sliderTrack->isVisible() || getSize().x <= 0) {
+    if (sliderControl == nullptr || !sliderControl->isSliderVisible() || getSize().x <= 0) {
         return -1.0f;
     }
 
-    // The caller supplies the pointer already transformed into button-local space.
-    const Vector2f rowSize = getSize();
-    if (!dragging && (local.x < 0.0f || local.y < 0.0f
-                      || local.x >= rowSize.x || local.y >= rowSize.y)) {
-        return -1.0f;
-    }
-
-    const float trackLeft = sliderTrack->getPosition().x;
-    const float trackWidth = sliderTrack->getSize().x;
-    if (trackWidth <= 0.0f) {
-        return -1.0f;
-    }
-
-    // A press must start on the visible track (with a small knob-sized tolerance).
-    // After capture, keep mapping against this same track and clamp outside movement.
-    const float tolerance = std::max(6.0f, rowSize.y * 0.22f);
-    if (!dragging && (local.x < trackLeft - tolerance
-                      || local.x > trackLeft + trackWidth + tolerance)) {
-        return -1.0f;
-    }
-    return std::max(0.0f, std::min(1.0f, (local.x - trackLeft) / trackWidth));
+    return sliderControl->valueAt(local, dragging);
 }
 
 bool MenuButton::isSliderResetAt(const Vector2f &local) {
-    if (sliderTrack == nullptr || !sliderTrack->isVisible() || local.x < 0.0f
-        || local.y < 0.0f || local.x >= getSize().x || local.y >= getSize().y) {
-        return false;
-    }
-    const float tolerance = std::max(6.0f, getSize().y * 0.22f);
-    return local.x < sliderTrack->getPosition().x - tolerance;
+    return sliderControl != nullptr && sliderControl->resetAt(local);
 }
 
 void MenuButton::setSliderPreview(float part, const std::string &previewValue) {
-    if (sliderTrack == nullptr || item.slider < 0) {
+    if (sliderControl == nullptr || item.slider < 0) {
         return;
     }
     sliderPreview = true;
     sliderPreviewPart = std::max(0.0f, std::min(1.0f, part));
     sliderPreviewValue = previewValue;
+    if (sliderControl != nullptr) sliderControl->setPreview(sliderPreviewPart);
     refreshValue();
 }
 
@@ -224,6 +189,7 @@ void MenuButton::clearSliderPreview() {
     }
     sliderPreview = false;
     sliderPreviewValue.clear();
+    if (sliderControl != nullptr) sliderControl->clearPreview();
     refreshValue();
 }
 
@@ -240,13 +206,14 @@ void MenuButton::refreshValue() {
         add(valueText);
     }
     // a slider known later (settings groups)
-    if (item.slider >= 0 && sliderTrack == nullptr) {
+    if (item.slider >= 0 && sliderControl == nullptr) {
         createSlider();
     }
-    if (sliderTrack != nullptr) {
-        sliderTrack->setVisibility(item.slider >= 0 ? Visibility::Visible : Visibility::Hidden);
+    if (sliderControl != nullptr) {
+        sliderControl->setVisible(item.slider >= 0);
         if (item.slider < 0) {
             sliderPreview = false;
+            sliderControl->clearPreview();
         }
     }
     std::string text = sliderPreview && !sliderPreviewValue.empty() ? oneLine(sliderPreviewValue)
@@ -255,7 +222,7 @@ void MenuButton::refreshValue() {
         text += "  ›";
     }
     valueText->setString(text);
-    if (sliderTrack == nullptr) {
+    if (sliderControl == nullptr) {
         // the name up to the value
         float gap = 28 * (getSize().y / BUTTON_HEIGHT);
         float textX = clip->getPosition().x;
@@ -273,12 +240,11 @@ void MenuButton::refreshValue() {
         }
     }
     valueText->setFillColor(item.valueAccent ? COLOR_ACCENT : Color(160, 168, 178, 255));
-    if (sliderTrack != nullptr) {
-        float part = sliderPreview ? sliderPreviewPart : std::min(1.0f, std::max(0.0f, item.slider));
-        float width = sliderTrack->getSize().x;
-        sliderFill->setSize(std::round(part * width), sliderFill->getSize().y);
-        sliderFill->setFillColor(COLOR_ACCENT);
-        sliderKnob->setPosition(std::round(part * width), sliderTrack->getSize().y / 2);
+    if (sliderControl != nullptr) {
+        const float part = sliderPreview ? sliderPreviewPart
+            : std::min(1.0f, std::max(0.0f, item.slider));
+        if (sliderPreview) sliderControl->setPreview(part);
+        else sliderControl->setValue(part);
     }
 }
 

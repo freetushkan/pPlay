@@ -135,7 +135,9 @@ namespace pplay::P2PlayListUi {
             if (action == "find-lists" || action == "list-key" || action == "search-list")
                 return "p2play_search.png";
             if (action == "filter-library") return "p2play_library.png";
-            if (action == "add-file" || action == "add-link") return "net_add.png";
+            if (action == "search-torrents") return "p2play_search.png";
+            if (action == "add-torrent" || action == "add-file" || action == "add-link")
+                return "net_add.png";
             return "p2play_lists.png";
         }
         if (section == "result" || section == "direct") return "file_folder.png";

@@ -12,7 +12,7 @@ using namespace c2d;
 WaitOverlay::WaitOverlay(Main *m) : Rectangle({1, 1}), main(m) {
     setOrigin(Origin::TopLeft);
     setPosition(0, 0);
-    setLayer(100);
+    setLayer(12000);
 
     backdrop = new RectangleShape(main->getSize());
     backdrop->setFillColor(Color(0, 0, 0, 176));

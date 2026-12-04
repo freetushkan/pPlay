@@ -8,20 +8,28 @@
 
 namespace pplay::RateFormat {
 
-// P2Play exposes payload rates in bytes per second. Keep units binary (KiB/MiB)
-// and do not confuse network throughput with media codec bitrates (kb/s).
+// P2Play exposes payload rates in bytes per second. Network throughput is
+// displayed in decimal bits per second (kbit/s, Mbit/s), not binary byte units.
 inline std::string bytesPerSecond(double value) {
     if (!std::isfinite(value) || value < 0.0) return {};
-    if (value < 1024.0) {
+    const double bits = value * 8.0;
+    if (bits < 1000.0) {
         std::ostringstream out;
-        out << static_cast<unsigned long long>(std::llround(value)) << " B/s";
+        out << static_cast<unsigned long long>(std::llround(bits)) << " bit/s";
         return out.str();
     }
-    const bool mebibytes = value >= 1024.0 * 1024.0;
-    const double scaled = mebibytes ? value / (1024.0 * 1024.0) : value / 1024.0;
+    const char *unit = "kbit/s";
+    double scaled = bits / 1000.0;
+    if (bits >= 1000000.0) {
+        unit = "Mbit/s";
+        scaled = bits / 1000000.0;
+    }
+    if (bits >= 1000000000.0) {
+        unit = "Gbit/s";
+        scaled = bits / 1000000000.0;
+    }
     std::ostringstream out;
-    out << std::fixed << std::setprecision(1) << scaled
-        << (mebibytes ? " MiB/s" : " KiB/s");
+    out << std::fixed << std::setprecision(scaled < 10.0 ? 2 : 1) << scaled << " " << unit;
     return out.str();
 }
 

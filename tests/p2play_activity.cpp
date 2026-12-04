@@ -22,8 +22,12 @@ int main() {
     const std::string v2(64, 'B');
     assert(isLibraryTorrentDirectory({".p2play", "library", v1, "Example torrent"}));
     assert(isLibraryTorrentDirectory({".p2play", "library", v2, "V2 torrent"}));
+    assert(pplay::P2PlayActivity::isLibraryRoot({}));
+    assert(pplay::P2PlayActivity::isLibraryListing({}));
     assert(pplay::P2PlayActivity::isLibraryRoot({".p2play", "library"}));
     assert(pplay::P2PlayActivity::isLibraryListing({".p2play", "library"}));
+    assert(pplay::P2PlayActivity::isHistoryRoot({".p2play", "progress"}));
+    assert(!pplay::P2PlayActivity::isHistoryRoot({".p2play", "search"}));
     assert(pplay::P2PlayActivity::isLibraryListing({".p2play", "library", "q-drama", "all", "date", "desc"}));
     assert(pplay::P2PlayActivity::isLibraryListing({".p2play", "library", "q-", "category-none", "size", "asc"}));
     assert(!pplay::P2PlayActivity::isLibraryListing({".p2play", "library", v1, "Title"}));

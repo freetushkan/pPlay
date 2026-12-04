@@ -7,15 +7,17 @@
 
 #include <string>
 #include "cross2d/c2d.h"
+#include "control_item.h"
 #include "clip_rect.h"
 #include "icon_sprite.h"
 #include "pointer_transform.h"
+#include "slider_control.h"
 
 class RoundRect;
 
 class Main;
 
-class MenuItem {
+class MenuItem : public pplay::ControlItem {
 
 public:
 
@@ -28,24 +30,17 @@ public:
 
     MenuItem(const std::string &name, const std::string &icon, const Position &position, int id = 0,
              bool selectable = true, const std::string &data_str = "", bool enabled = true)
-        : name(name), icon(icon), position(position), id(id), selectable(selectable), data_str(data_str),
-          enabled(enabled) {}
+        : pplay::ControlItem(name, {}, {}, id, selectable, enabled),
+          icon(icon), position(position), data_str(data_str) {}
 
     // label, or the translated name (the menu key)
     std::string text() const;
 
-    std::string name;
-    std::string label;
     std::string icon;
     Position position = Position::Top;
-    int id = 0;
-    bool selectable = true;
     std::string data_str;
-    bool enabled = true;
-    // on the right: a value (changed with left / right), a slider (0..1, < 0: none);
-    // the value in the accent color when not the default one
-    std::string value;
-    bool valueAccent = false;
+    // The value, identity and horizontal grouping are inherited from ControlItem.
+    // The slider uses the same normalized 0..1 convention in Menu and Dialog.
     // a thin line above it (a group apart)
     bool line = false;
     float slider = -1;
@@ -104,9 +99,7 @@ private:
 
     c2d::Text *valueText = nullptr;
     c2d::Text *badgeText = nullptr;
-    c2d::RectangleShape *sliderTrack = nullptr;
-    c2d::RectangleShape *sliderFill = nullptr;
-    RoundRect *sliderKnob = nullptr;
+    pplay::SliderControl *sliderControl = nullptr;
     bool sliderPreview = false;
     float sliderPreviewPart = 0.0f;
     std::string sliderPreviewValue;

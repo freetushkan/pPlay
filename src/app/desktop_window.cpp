@@ -27,6 +27,10 @@ namespace {
 void pplay::DesktopWindow::setup(Main *main) {
     g_ui = main->getSize();
     SDL_Window *w = window();
+#ifdef SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH
+    // Deliver the click that activates an unfocused window instead of discarding it.
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+#endif
     SDL_SetWindowTitle(w, "pPlay");
     SDL_SetWindowResizable(w, SDL_TRUE);
     // smaller, the texts are not readable

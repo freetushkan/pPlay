@@ -310,17 +310,13 @@ void Player::pickExternalTrack(bool audio) {
     if (mpv->isStopped()) {
         return;
     }
-    setFullscreen(false);
-    std::string hint = pplay::tr(audio ? "Choose an audio file" : "Choose a subtitles file") + "\n"
-                       + pplay::InputMap::buttonName(c2d::Input::Button::X) + " " + pplay::tr("cancel");
-    main->getFiler()->startPick(
+    main->openFile(
             audio ? pplay::ExternalTracks::audioExtensions() : pplay::ExternalTracks::subtitleExtensions(),
-            pplay::Paths::extractDirPath(file.path), hint, [this, audio](const MediaFile &picked) {
-                setFullscreen(true);
+            pplay::Paths::extractDirPath(file.path), [this, audio](const std::string &pickedPath) {
                 if (mpv->isStopped()) {
                     return;
                 }
-                pplay::ExternalTracks::Track track = pplay::ExternalTracks::fromPath(audio, picked.path, file.path);
+                pplay::ExternalTracks::Track track = pplay::ExternalTracks::fromPath(audio, pickedPath, file.path);
                 track.selected = true;
                 // remembered, the selected one of its type
                 bool exists = false;

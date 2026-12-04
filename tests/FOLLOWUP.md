@@ -29,3 +29,8 @@ No Switch toolchain is used by these tests.
 The nested dependency patch is stored in pPlay's `ci/patches` and applied by the
 prepare script; no separate push to P2Play is required. Its reverse-check makes
 repeated preparation idempotent; incompatible core revisions fail explicitly.
+
+- `focus_navigator.cpp`: exercises the shared directional focus contract for horizontal groups, disabled items, explicit links, grids and wrapping.
+- `scroll_state.cpp`: exercises content/viewport bounds, touch/key offset clamping and shared scrollbar thumb geometry.
+
+- `filer_pointer_activation.cpp`: tests the production Filer activation contract: mouse single/double-click, touch focus-first/open-second-tap, long-tap context menu, immediate P2Play service-row opening and right-click context behavior.

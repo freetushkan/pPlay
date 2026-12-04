@@ -131,6 +131,7 @@ Could not request metadata update = Не удалось запросить об�
 Category = Категория
 Infohash = Инфохэш
 Download speed = Скорость скачивания
+Upload speed = Скорость отдачи
 Media file = Медиафайл
 File index = Индекс файла
 Media info = Данные о файле
@@ -539,6 +540,8 @@ Tags = Теги
 Torrent = Торрент
 More files = Ещё файлов
 Search torrents = Поиск торрентов
+Torrent name = Имя торрента
+Enter a torrent name = Введите название торрента
 Query: = Запрос:
 Search all available catalogs or narrow the search to selected lists. = Ищите по всем доступным каталогам или выберите отдельные списки.
 Select lists = Выбрать списки
@@ -639,6 +642,8 @@ Ready = Готово
 Remove torrent from library = Удалить торрент из библиотеки
 Torrent removed from library = Торрент удалён из библиотеки
 Select a .torrent file = Выберите файл .torrent
+Open file = Открыть файл
+No files found = Файлы не найдены
 Skip = Пропустить
 Sort library = Сортировка библиотеки
 Sort order = Порядок сортировки
@@ -673,8 +678,13 @@ Torrent storage path = Путь хранения торрентов
 BitTorrent port (0 = random) = Порт BitTorrent (0 = автоматически)
 Idle torrent timeout (s) = Таймаут бездействующего торрента (с)
 Connection limit = Лимит соединений
-Download limit (KiB/s; 0 = unlimited) = Лимит скачивания (КиБ/с; 0 = без ограничений)
-Upload limit (KiB/s; 0 = unlimited) = Лимит отдачи (КиБ/с; 0 = без ограничений)
+Download limit = Лимит загрузки
+Upload limit = Лимит отдачи
+Download limit (Mbit/s; 0 = unlimited) = Лимит загрузки (Мбит/с; 0 = без ограничений)
+Upload limit (Mbit/s; 0 = unlimited) = Лимит отдачи (Мбит/с; 0 = без ограничений)
+Unlimited = Без ограничений
+Enter a non-negative Mbit/s value in the supported range = Введите неотрицательное значение в Мбит/с в допустимом диапазоне
+Rate limit is outside the supported range = Ограничение скорости выходит за допустимый диапазон
 Disable upload = Отключить отдачу
 Disable TCP = Отключить TCP
 Disable uTP = Отключить uTP
@@ -727,3 +737,12 @@ Western = Вестерн
 # MediaMesh publisher-only category labels
 Movies UHD = Фильмы UHD
 TV = Телепередачи
+Configure = Настроить
+Configure policy = Настроить политику
+Refresh list inventory = Обновить список листов
+Back to lists = К спискам
+Back to search = К поиску
+Subscribe = Подписаться
+Available = Доступен
+Subscribed = Подписан
+No lists were discovered = Списки не найдены

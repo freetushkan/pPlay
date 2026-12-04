@@ -45,6 +45,8 @@ public:
     int count() const { return (int) hints.size(); }
 
     int idAt(int index) const;
+    const std::vector<Hint> &getHints() const { return hints; }
+    bool glyphsAreVisible() const { return glyphsVisible; }
 
     int indexAt(const c2d::Vector2f &position);
 

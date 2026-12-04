@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include "cross2d/c2d.h"
+#include "scroll_state.h"
 
 class Main;
 class RoundRect;
@@ -38,7 +39,7 @@ private:
     c2d::RectangleShape *backButton;
     c2d::Text *backText;
     std::vector<std::string> lines;
-    int first = 0;
+    pplay::ScrollState scrollState;
     int maxLines = 1;
     c2d::Vector2f bodySize;
     bool pointerDown = false;
