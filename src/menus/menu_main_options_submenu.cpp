@@ -17,7 +17,6 @@
 #include "menu_main_options_submenu.h"
 #include "menu_file_editor.h"
 
-#include "keyboard.h"
 #include "i18n.h"
 #include "input_map.h"
 #include "io.h"
@@ -517,7 +516,7 @@ bool MenuMainOptionsSubmenu::editTextValue() {
                              : url > 0 ? PPLAYConfig::withoutCredentials(option->getString()) : option->getString();
     std::string newValue = oldValue;
 
-    if (!pplay::Keyboard::edit(title->getString(), newValue) || newValue == oldValue) {
+    if (!main->editText(title->getString(), newValue) || newValue == oldValue) {
         return false;
     }
 
@@ -612,7 +611,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             auto integerValue = [&](int64_t current, const char *prompt, int64_t multiplier = 1,
                                      int64_t minimum = 0, int64_t maximum = 1000000000) {
                 std::string input = std::to_string(current / multiplier);
-                if (!pplay::Keyboard::edit(pplay::tr(prompt), input)) return false;
+                if (!main->editText(pplay::tr(prompt), input)) return false;
                 char *end = nullptr;
                 errno = 0;
                 const long long parsed = std::strtoll(input.c_str(), &end, 10);
@@ -623,6 +622,29 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                 }
                 const int64_t value = static_cast<int64_t>(parsed) * multiplier;
                 valueJson = std::to_string(value);
+                return true;
+            };
+            auto rateValue = [&](int64_t current, const char *prompt) {
+                std::ostringstream initial;
+                initial << std::fixed << std::setprecision(2)
+                        << (static_cast<double>(current) * 8192.0 / 1000000.0);
+                std::string input = initial.str();
+                if (!main->editText(pplay::tr(prompt), input)) return false;
+                char *end = nullptr;
+                errno = 0;
+                const double megabits = std::strtod(input.c_str(), &end);
+                if (input.empty() || end == input.c_str() || *end != '\0' || errno == ERANGE ||
+                    !std::isfinite(megabits) || megabits < 0.0 || megabits > 8192000.0) {
+                    main->getStatus()->show("Error", pplay::tr("Enter a non-negative Mbit/s value in the supported range"));
+                    return false;
+                }
+                const int64_t kibibytesPerSecond = static_cast<int64_t>(
+                    std::llround(megabits * 1000000.0 / 8192.0));
+                if (kibibytesPerSecond > 1000000000LL) {
+                    main->getStatus()->show("Error", pplay::tr("Rate limit is outside the supported range"));
+                    return false;
+                }
+                valueJson = std::to_string(kibibytesPerSecond);
                 return true;
             };
             bool edited = false;
@@ -649,10 +671,12 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                 const char *prompt = setting == "TorrentsSavePath"
                                      ? "Torrent storage path (empty = default)"
                                      : "DHT bootstrap peers (host:port,...; empty = default)";
-                edited = pplay::Keyboard::edit(pplay::tr(prompt), path);
+                edited = main->editText(pplay::tr(prompt), path);
                 if (edited) valueJson = nlohmann::json(path).dump();
             } else if (setting == "CacheSize") {
                 edited = integerValue(settings.cacheSize, "RAM cache size in MiB", 1024ll * 1024, 16, 8192);
+            } else if (setting == "CacheTtlDays") {
+                edited = integerValue(settings.cacheTtlDays, "Metadata/query cache TTL in days", 1, 1, 3650);
             } else if (setting == "DiskCacheSize") {
                 edited = integerValue(settings.diskCacheSize, "Disk cache size in MiB", 1024ll * 1024, 256, 2097152);
             } else if (setting == "ReaderReadAHead") {
@@ -666,9 +690,9 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             } else if (setting == "ConnectionsLimit") {
                 edited = integerValue(settings.connectionsLimit, "Connection limit", 1, 5, 1000);
             } else if (setting == "DownloadRateLimit") {
-                edited = integerValue(settings.downloadRateLimit, "Download limit in KiB/s (0 = unlimited)", 1, 0, 1000000000);
+                edited = rateValue(settings.downloadRateLimit, "Download limit in Mbit/s (0 = unlimited)");
             } else if (setting == "UploadRateLimit") {
-                edited = integerValue(settings.uploadRateLimit, "Upload limit in KiB/s (0 = unlimited)", 1, 0, 1000000000);
+                edited = rateValue(settings.uploadRateLimit, "Upload limit in Mbit/s (0 = unlimited)");
             }
             if (!edited) return;
 
@@ -761,8 +785,8 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             const int network = std::atoi(key.c_str() + strlen("Network "));
             if (item->name == "Add user") {
                 std::string username, password;
-                if (!pplay::Keyboard::edit(pplay::tr("New username"), username) || username.empty()) return;
-                if (!pplay::Keyboard::edit(pplay::tr("New password"), password) || password.empty()) return;
+                if (!main->editText(pplay::tr("New username"), username) || username.empty()) return;
+                if (!main->editText(pplay::tr("New password"), password) || password.empty()) return;
                 const std::string context = main->getConfig()->getOption(PPLAYConfig::networkOption(network))->getString();
                 const int timeout = main->getConfig()->getOption(PPLAYConfig::networkTimeoutOption(network))->getInteger();
                 std::string error;
@@ -807,7 +831,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
 
             if (item->name == "Change password") {
                 std::string password;
-                if (!pplay::Keyboard::edit(pplay::tr("New password"), password) || password.empty()) return;
+                if (!main->editText(pplay::tr("New password"), password) || password.empty()) return;
                 if (!pplay::P2Play::updateUserPassword(context, userId, password, timeout, &error)) {
                     main->getStatus()->show("Error", error);
                     return;

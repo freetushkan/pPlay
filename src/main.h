@@ -58,6 +58,10 @@ inline c2d::Color &COLOR_ACCENT = pplay::Utility::getAccentColor();
 class LogView;
 class RoundRect;
 class WaitOverlay;
+class MessageDialog;
+class TextEntryDialog;
+class Dialog;
+class OpenFileDialog;
 
 class Main : public c2d::C2DRenderer {
 
@@ -123,7 +127,13 @@ public:
     c2d::Font *getFont() override;
 
     int showMessage(const std::string &title, const std::string &message, const std::string &buttonLeft,
-                    const std::string &buttonRight = "");
+                    const std::string &buttonRight = "", bool dismissible = true);
+
+    // Shared single-line text dialog. False means the user cancelled the edit.
+    bool editText(const std::string &title, std::string &text);
+
+    void openFile(const std::vector<std::string> &extensions, const std::string &directory,
+                  std::function<void(const std::string &)> onSelection);
 
     StatusBox *getStatus();
 
@@ -216,7 +226,9 @@ private:
 
     void createMenus();
 
-    void createMessageBox();
+    void createMessageDialog();
+    void createTextEntryDialog();
+    void pumpModal(Dialog *dialog, const std::function<bool()> &completed);
 
     void applyScalesNow();
 
@@ -225,10 +237,8 @@ private:
     pplay::Io *pplayIo;
     c2d::Font *font;
     c2d::Clock *timer;
-    c2d::MessageBox *messageBox;
-    RoundRect *messageFrame = nullptr;
-    RoundRect *messageSurface = nullptr;
-    RoundRect *messageButtonBackground[2] = {};
+    MessageDialog *messageDialog = nullptr;
+    TextEntryDialog *textEntryDialog = nullptr;
     c2d::RectangleShape *dim = nullptr;
     float dimAlpha = 0;
     c2d::C2DClock dimClock;
@@ -237,6 +247,7 @@ private:
     c2d::C2DClock syncClock;
     StatusBox *statusBox;
     WaitOverlay *waitOverlay = nullptr;
+    OpenFileDialog *openFileDialog = nullptr;
     PPLAYConfig *config = nullptr;
     Filer *filer = nullptr;
     StatusBar *statusBar = nullptr;

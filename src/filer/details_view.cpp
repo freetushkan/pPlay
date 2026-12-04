@@ -50,6 +50,8 @@ struct CatalogDetailsJob {
     bool refreshMetadata = false;
     bool setTorrentPoster = false;
     bool torrentPosterSet = false;
+    bool deleteTorrentPoster = false;
+    bool torrentPosterDeleted = false;
     bool detailsLoaded = false;
     bool providerRefresh = false;
     pplay::P2Play::FileMediaInfo fileMedia;
@@ -62,7 +64,15 @@ struct CatalogDetailsJob {
 namespace {
     int loadCatalogDetails(void *data) {
         auto *job = static_cast<CatalogDetailsJob *>(data);
-        if (job->setTorrentPoster) {
+        if (job->deleteTorrentPoster) {
+            job->torrentPosterDeleted = pplay::P2Play::deleteTorrentPoster(
+                job->path, job->hash, job->timeout, &job->error);
+            job->ok = job->torrentPosterDeleted;
+            if (job->torrentPosterDeleted) {
+                job->detailsLoaded = pplay::P2Play::getLibraryTorrentDetails(
+                    job->path, job->hash, job->timeout, &job->details, &job->refreshError);
+            }
+        } else if (job->setTorrentPoster) {
             job->torrentPosterSet = pplay::P2Play::setFileAsTorrentPoster(job->path, job->timeout, &job->error);
             job->ok = job->torrentPosterSet;
             if (job->torrentPosterSet) {
@@ -169,12 +179,10 @@ DetailsView::DetailsView(Main *m, const c2d::FloatRect &rect) : Rectangle(rect),
     DetailsView::add(scrollBar);
 
 
-    separator = new RectangleShape(Vector2f{rect.width - margin * 2, std::max(1.0f, main->getScaling().y)});
-    separator->setFillColor(Color(255, 255, 255, 50));
-    DetailsView::add(separator);
-
+    // KeyHints is retained as the internal source of context actions only.
     hints = new KeyHints(main, rect.width - margin * 2);
     DetailsView::add(hints);
+    hints->setVisibility(Visibility::Hidden, false);
 }
 
 DetailsView::~DetailsView() {
@@ -195,14 +203,29 @@ DetailsView::~DetailsView() {
 }
 
 bool DetailsView::isResettable(const MediaFile &file) {
-    return file.type == Io::Type::File && !Filer::isPlaceholder(file)
-           && (pplay::Utility::isWatchLaterExist(pplay::TorrServe::toStreamUrl(file.path))
-               || pplay::TorrServe::isFileViewed(file.path));
+    if (file.type != Io::Type::File || Filer::isPlaceholder(file)) return false;
+    auto *io = pplay::Io::get();
+    const bool p2playLibraryFile = io != nullptr &&
+        io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
+        pplay::P2Play::isLibraryFilePath(file.path);
+    const std::string url = p2playLibraryFile ? io->streamUrl(file.path) : pplay::TorrServe::toStreamUrl(file.path);
+    pplay::P2Play::PlaybackProgress progress;
+    const bool p2playProgress = p2playLibraryFile &&
+        pplay::P2Play::cachedTorrentFileProgress(file.path, &progress) &&
+        (progress.position > 0 || progress.viewed);
+    return pplay::Utility::isWatchLaterExist(url) ||
+           (p2playProgress || (!p2playLibraryFile && pplay::TorrServe::isFileViewed(file.path)));
 }
 
 bool DetailsView::isWatched(const MediaFile &file, double position) {
-    std::string url = pplay::TorrServe::toStreamUrl(file.path);
+    auto *io = pplay::Io::get();
+    const bool p2playLibraryFile = io != nullptr &&
+        io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
+        pplay::P2Play::isLibraryFilePath(file.path);
+    std::string url = p2playLibraryFile ? io->streamUrl(file.path) : pplay::TorrServe::toStreamUrl(file.path);
     long duration = file.mediaInfo.duration;
+    pplay::P2Play::PlaybackProgress progress;
+    if (p2playLibraryFile && pplay::P2Play::cachedTorrentFileProgress(file.path, &progress) && progress.viewed) return true;
     if (pplay::Utility::isWatchLaterExist(url)) {
         return pplay::Utility::isWatchLaterWatched(url)
                || pplay::Utility::isWatchLaterNearEnd(url, (double) duration)
@@ -220,7 +243,8 @@ void DetailsView::setFile(const MediaFile &f) {
                                 info.poster != posterInfoUrl || folderCover != posterFolderCover;
     std::shared_ptr<pplay::P2Play::CatalogDetails> cachedCatalogDetails;
     if (changed) {
-        scroll = scrollShown = 0;
+        scrollState.setOffset(0.0f);
+        scrollShown = 0.0f;
         posterError.clear();
         ++catalogGeneration;
         catalogPending = false;
@@ -228,6 +252,8 @@ void DetailsView::setFile(const MediaFile &f) {
         catalogRequestHash.clear();
         catalogRequestTagsOnly = false;
         catalogSetTorrentPosterRequested = false;
+        catalogDeleteTorrentPosterRequested = false;
+        catalogCanDeleteTorrentPoster = false;
         // looked at: kept by the cleanups
         if (f.type == Io::Type::File) {
             MediaInfo::touch(f);
@@ -365,8 +391,10 @@ void DetailsView::startCatalogDetails() {
     catalogJob->tagsOnly = catalogRequestTagsOnly;
     catalogJob->refreshMetadata = catalogMetadataRefreshRequested;
     catalogJob->setTorrentPoster = catalogSetTorrentPosterRequested;
+    catalogJob->deleteTorrentPoster = catalogDeleteTorrentPosterRequested;
     catalogMetadataRefreshRequested = false;
     catalogSetTorrentPosterRequested = false;
+    catalogDeleteTorrentPosterRequested = false;
     catalogPending = false;
     catalogWorker = new pplay::Worker(loadCatalogDetails, catalogJob);
 }
@@ -390,6 +418,10 @@ void DetailsView::pollCatalogDetails() {
                         pplay::P2Play::catalogDetailsCacheKey(catalogJob->path, catalogJob->hash);
                     const std::string cacheKey = baseCacheKey +
                         (catalogJob->tagsOnly ? "\n:library" : "\n:catalog");
+                    if (catalogJob->torrentPosterDeleted) {
+                        if (!shownPoster.empty()) failedPosters.insert(shownPoster);
+                        catalogCanDeleteTorrentPoster = false;
+                    }
                     if (catalogJob->detailsLoaded) {
                         if (!baseCacheKey.empty()) {
                             auto cached = std::make_shared<pplay::P2Play::CatalogDetails>(catalogJob->details);
@@ -405,7 +437,9 @@ void DetailsView::pollCatalogDetails() {
                         pplay::Utility::log(pplay::Utility::LogLevel::Info,
                                             "P2Play metadata/action refresh: " + catalogJob->refreshError);
                     }
-                    if (catalogJob->setTorrentPoster && catalogJob->torrentPosterSet) {
+                    if (catalogJob->deleteTorrentPoster && catalogJob->torrentPosterDeleted) {
+                        main->getStatus()->show("Info", pplay::tr("Torrent poster deleted; automatic lookup restored"));
+                    } else if (catalogJob->setTorrentPoster && catalogJob->torrentPosterSet) {
                         main->getStatus()->show("Info", pplay::tr("Torrent poster updated"));
                     } else if (catalogJob->refreshMetadata) {
                         main->getStatus()->show(catalogJob->refreshError.empty() ? "Info" : "Error",
@@ -500,6 +534,7 @@ void DetailsView::pollCatalogDetails() {
 }
 
 void DetailsView::applyCatalogDetails(const pplay::P2Play::CatalogDetails &catalog, bool updatePoster) {
+    catalogCanDeleteTorrentPoster = catalog.canDeleteTorrentPoster;
     const bool searchResult = pplay::P2Play::isSearchResultPath(file.path);
     const bool libraryTorrent = !pplay::P2Play::removeTorrentAction(file.path).empty();
     const bool catalogEntry = searchResult || libraryTorrent;
@@ -522,6 +557,11 @@ void DetailsView::applyCatalogDetails(const pplay::P2Play::CatalogDetails &catal
         if (pplay::P2Play::libraryDownloadSpeed(file.path, &downloadSpeed)) {
             const std::string formatted = pplay::RateFormat::bytesPerSecond(downloadSpeed);
             if (!formatted.empty()) out << pplay::tr("Download speed") << ": " << formatted << "\n";
+        }
+        double uploadSpeed = 0.0;
+        if (pplay::P2Play::libraryUploadSpeed(file.path, &uploadSpeed)) {
+            const std::string formatted = pplay::RateFormat::bytesPerSecond(uploadSpeed);
+            if (!formatted.empty()) out << pplay::tr("Upload speed") << ": " << formatted << "\n";
         }
     }
     if (catalogEntry) {
@@ -578,7 +618,28 @@ void DetailsView::applyCatalogDetails(const pplay::P2Play::CatalogDetails &catal
             details = metadata;
         }
     } else if (!metadata.empty()) {
-        details += (details.empty() ? "" : "\n") + metadata;
+        const std::string &base = fileInfoDetails;
+        size_t insertion = 0;
+        size_t lineStart = 0;
+        const std::vector<std::string> basicLabels = {
+            pplay::tr("Duration") + ":", pplay::tr("Size") + ":",
+            pplay::tr("Bitrate") + ":", pplay::tr("Format") + ":"
+        };
+        while (lineStart < base.size()) {
+            const size_t lineEnd = base.find('\n', lineStart);
+            const size_t end = lineEnd == std::string::npos ? base.size() : lineEnd;
+            const std::string currentLine = base.substr(lineStart, end - lineStart);
+            if (std::any_of(basicLabels.begin(), basicLabels.end(), [&](const std::string &label) {
+                    return currentLine.compare(0, label.size(), label) == 0;
+                })) insertion = lineEnd == std::string::npos ? end : lineEnd + 1;
+            if (lineEnd == std::string::npos) break;
+            lineStart = lineEnd + 1;
+        }
+        details = base.substr(0, insertion);
+        if (!details.empty() && details.back() != '\n') details += "\n";
+        details += metadata;
+        if (insertion < base.size()) details += "\n";
+        details += base.substr(insertion);
     }
 
     if (updatePoster) {
@@ -631,73 +692,31 @@ void DetailsView::onPointerDown(const Vector2f &position) {
     pointerDown = true;
     pointerDragging = false;
     pointerStart = pointerLast = position;
-    const auto detailsPointer = pplay::PointerTransform::fromParent(position).child(*this);
-    pointerOnHints = detailsPointer.child(*hints).contains(*hints);
 }
 
 void DetailsView::onPointerMove(const Vector2f &position) {
     if (!pointerDown) return;
     float dy = position.y - pointerLast.y;
-    if (!pointerOnHints) {
-        pointerDragging = pointerDragging || std::fabs(position.y - pointerStart.y) > 12 * main->getScaling().y;
-        if (pointerDragging) scrollBy(-dy);
-    }
+    pointerDragging = pointerDragging || std::fabs(position.y - pointerStart.y) > 12 * main->getScaling().y;
+    if (pointerDragging) scrollBy(-dy);
     pointerLast = position;
 }
 
 void DetailsView::cancelPointer() {
-    pointerDown = pointerDragging = pointerOnHints = false;
+    pointerDown = pointerDragging = false;
 }
 
-DetailsView::Action DetailsView::onPointerUp(const Vector2f &position) {
+DetailsView::Action DetailsView::onPointerUp(const Vector2f &) {
     if (!pointerDown) return Action::None;
-    const auto detailsPointer = pplay::PointerTransform::fromParent(position).child(*this);
-    const bool hintsArea = pointerOnHints || detailsPointer.child(*hints).contains(*hints);
     const bool dragged = pointerDragging;
-    pointerDown = pointerDragging = pointerOnHints = false;
+    pointerDown = pointerDragging = false;
     if (dragged) return Action::None;
 
-    if (!hintsArea) {
-        // The information area behaves like Right from the file list: enter the details
-        // panel, but keep the text area focused so it can be read / scrolled.
-        if (!focused) {
-            return Action::Panel;
-        }
-        button = -1;
-        hints->setFocus(-1);
-        return Action::None;
-    }
-
-    const int hit = hints->indexAt(detailsPointer.child(*hints).localPosition());
-    if (!focused) {
-        // The first tap enters button mode and transfers focus to the action
-        // that was actually clicked. "Details" becomes the text/content focus.
-        const std::string clickedAction = hit >= 0 && !hints->isOff(hit)
-                                          ? hints->actionAt(hit) : std::string();
-        setFocused(true);
-        if (clickedAction == "Details") {
-            button = -1;
-        } else {
-            button = hints->indexOfAction(clickedAction);
-            if (button < 0) {
-                button = hints->usable(0, 1);
-            }
-        }
-        hints->setFocus(button);
-        return Action::None;
-    }
-
-    if (hit >= 0 && !hints->isOff(hit)) {
-        if (hit != button) {
-            // First click on another button only moves the focus.
-            button = hit;
-            hints->setFocus(button);
-            return Action::None;
-        }
-        // The same button is already focused: the second click activates it.
-        return (Action) hints->idAt(button);
-    }
-
+    // A tap on the details pane focuses it; actions are available from the
+    // selected file's context menu rather than a permanent shortcut strip.
+    if (!focused) return Action::Panel;
+    button = -1;
+    hints->setFocus(-1);
     return Action::None;
 }
 
@@ -715,15 +734,12 @@ void DetailsView::setFocused(bool value) {
         pplay::FolderMarks::request(file, true);
     }
     button = -1;
-    scroll = 0;
-    hints->setButtons(focused);
+    scrollState.setOffset(0.0f);
+    scrollShown = 0.0f;
+    hints->setButtons(false);
+    hints->setVisibility(Visibility::Hidden, false);
     updateHints();
     layout();
-    // nothing to scroll: the buttons at once
-    if (focused && contentHeight <= view->getSize().y - contentTop + 0.5f && hints->count() > 0) {
-        button = hints->usable(0, 1);
-        hints->setFocus(button);
-    }
 }
 
 void DetailsView::updateHints() {
@@ -735,7 +751,19 @@ void DetailsView::updateHints() {
     bool resume = false, watched = false;
     // a kept position: where it goes on
     if (file.type == Io::Type::File && !empty && !untrackedP2Play) {
-        double position = pplay::TorrServe::keptPosition(file.path, main->getConfig()->getOption(OPT_TS_PROGRESS)->getInteger());
+        double position = pplay::TorrServe::keptPosition(file.path,
+            main->getConfig()->getOption(OPT_TS_PROGRESS)->getInteger());
+        auto *io = pplay::Io::get();
+        if (io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
+            pplay::P2Play::isLibraryFilePath(file.path)) {
+            pplay::P2Play::PlaybackProgress progress;
+            const bool available = pplay::P2Play::cachedTorrentFileProgress(file.path, &progress);
+            const double local = pplay::Utility::watchLaterPosition(io->streamUrl(file.path));
+            const int mode = main->getConfig()->getOption(OPT_TS_PROGRESS)->getInteger();
+            if (mode == 0) position = local;
+            else if (mode == 2) position = available && progress.position > 0 ? progress.position : local;
+            else position = local > 0 ? local : (available ? progress.position : 0);
+        }
         watched = isWatched(file, position);
         if (position >= 10 && !watched) {
             resume = true;
@@ -763,6 +791,11 @@ void DetailsView::updateHints() {
             add(Input::A, open, Action::Open);
         }
         if (removableP2PlayTorrent) {
+            add(0, "Search poster…", Action::SearchP2PlayPoster);
+            if (catalogCanDeleteTorrentPoster) {
+                add(0, "Delete poster", Action::DeleteP2PlayPoster);
+            }
+            add(0, "Set category…", Action::SetP2PlayCategory);
             add(0, "Edit title…", Action::EditP2PlayTitle);
             add(0, "Edit category…", Action::EditP2PlayCategory);
             add(0, "Remove from library…", Action::RemoveP2PlayTorrent);
@@ -881,6 +914,36 @@ void DetailsView::updateHints() {
     hints->setFocus(button);
 }
 
+std::vector<DetailsView::ContextAction> DetailsView::getContextActions() {
+    const bool wasFocused = focused;
+    const int previousButton = button;
+    focused = true;
+    updateHints();
+    const std::vector<KeyHints::Hint> available = hints->getHints();
+
+    focused = wasFocused;
+    button = previousButton;
+    updateHints();
+
+    std::vector<ContextAction> result;
+    result.reserve(available.size());
+    for (const auto &hint : available) {
+        const Action action = static_cast<Action>(hint.id);
+        if (action == Action::None || action == Action::Files ||
+            action == Action::Parent || action == Action::Menu ||
+            action == Action::Panel || hint.action == "Back") {
+            continue;
+        }
+        result.push_back({action, hints->glyphsAreVisible() ? hint.keys : 0u,
+                          pplay::tr(hint.action), !hint.off});
+    }
+    return result;
+}
+
+bool DetailsView::glyphsAreVisible() const {
+    return hints != nullptr && hints->glyphsAreVisible();
+}
+
 bool DetailsView::requestSetTorrentPoster() {
     if (file.type != Io::Type::File || !pplay::P2Play::isLibraryFilePath(file.path) ||
         !file.mediaInfo.p2playHasCover || !file.mediaInfo.p2playCanSetTorrentPoster) return false;
@@ -892,6 +955,21 @@ bool DetailsView::requestSetTorrentPoster() {
     auto *io = pplay::Io::get();
     catalogRequestTimeout = io != nullptr ? io->networkTimeout(file.path) : 15;
     catalogSetTorrentPosterRequested = true;
+    catalogPending = true;
+    catalogRequestClock.restart();
+    return true;
+}
+
+bool DetailsView::requestDeleteTorrentPoster() {
+    if (!catalogCanDeleteTorrentPoster || pplay::P2Play::removeTorrentAction(file.path).empty()) return false;
+    const std::string hash = pplay::P2Play::catalogRecordHashForDetails(file.path);
+    if (hash.empty()) return false;
+    catalogRequestPath = file.path;
+    catalogRequestHash = hash;
+    catalogRequestTagsOnly = true;
+    auto *io = pplay::Io::get();
+    catalogRequestTimeout = io != nullptr ? io->networkTimeout(file.path) : 15;
+    catalogDeleteTorrentPosterRequested = true;
     catalogPending = true;
     catalogRequestClock.restart();
     return true;
@@ -963,10 +1041,7 @@ void DetailsView::layout() {
     // Keep the details controls at a stable bottom inset; the movable player
     // miniature no longer reserves a dynamic strip in this panel.
     const float limit = main->getSize().y - margin - getPosition().y;
-    hints->setPosition(margin, limit - hints->getHeight());
-    float separatorY = hints->getPosition().y - margin * 0.6f;
-    separator->setPosition(margin, separatorY);
-    float viewHeight = std::max(1.0f, separatorY - margin * 0.6f - top);
+    const float viewHeight = std::max(1.0f, limit - top);
     // clipped at the panel edge, the top margin scrolls with the content
     contentTop = top;
     view->setPosition(0, 0);
@@ -1017,81 +1092,46 @@ void DetailsView::layout() {
 }
 
 void DetailsView::scrollBy(float delta) {
-    float max = std::max(0.0f, contentHeight - (view->getSize().y - contentTop));
-    scroll = std::max(0.0f, std::min(max, scroll + delta));
+    scrollState.configure(contentHeight, view->getSize().y - contentTop);
+    scrollState.scrollBy(delta);
     updateScroll();
 }
 
 void DetailsView::updateScroll() {
+    const float viewHeight = view->getSize().y - contentTop;
+    scrollState.configure(contentHeight, viewHeight);
     content->setPosition(0, contentTop - std::round(scrollShown));
-    float viewHeight = view->getSize().y - contentTop;
-    if (contentHeight <= viewHeight + 1) {
+    if (!scrollState.canScroll(1.0f)) {
         scrollBar->setVisibility(Visibility::Hidden);
         return;
     }
-    float barHeight = std::max(viewHeight * viewHeight / contentHeight, 24 * main->getScaling().y);
-    float max = contentHeight - viewHeight;
+    const float barHeight = scrollState.thumbExtent(viewHeight, 24.0f * main->getScaling().y);
     scrollBar->setSize(scrollBar->getSize().x, barHeight);
     scrollBar->setPosition(getSize().x - MARGIN * main->getScaling().x / 2,
-                           contentTop + (viewHeight - barHeight) * std::min(1.0f, scrollShown / max));
+        contentTop + scrollState.thumbOffset(viewHeight, barHeight, scrollShown));
     scrollBar->setVisibility(Visibility::Visible);
 }
 
 DetailsView::Action DetailsView::onKeys(unsigned int keys) {
-    if (keys & Input::B) {
-        return Action::Files;
-    }
-    if (keys & (Input::LB | Input::RB)) {
-        return Action::Menu;
-    }
-    if (keys & Input::X) {
-        return Action::Player;
-    }
-    if (keys & Input::Y) {
-        return Action::Reset;
-    }
+    if (keys & Input::B) return Action::Files;
+    if (keys & (Input::LB | Input::RB)) return Action::Menu;
+    if (keys & Input::X) return Action::Player;
+    if (keys & Input::Y) return Action::Reset;
 
-    if (button < 0) {
-        float max = std::max(0.0f, contentHeight - (view->getSize().y - contentTop));
-        float step = std::max((view->getSize().y - contentTop) * 0.35f, (float) detailsText->getCharacterSize() * 3);
-        if ((keys & Input::Right) && hints->count() > 0) {
-            button = hints->usable(0, 1);
-        } else if (keys & (Input::Down | Input::Right)) {
-            // at the end: the buttons
-            if (scroll < max - 0.5f) {
-                scrollBy(step);
-            } else if (hints->count() > 0) {
-                button = hints->usable(0, 1);
-            }
-        } else if (keys & Input::Up) {
-            scrollBy(-step);
-        } else if (keys & Input::Left) {
-            return Action::Files;
-        } else if (keys & Input::A) {
-            return Action::Open;
-        }
-    } else {
-        if (keys & Input::Up) {
-            // the row above, or the content
-            button = hints->neighbor(button, -1);
-        } else if (keys & Input::Down) {
-            int below = hints->neighbor(button, 1);
-            button = below >= 0 ? below : button;
-        } else if (keys & Input::Left) {
-            // the row start: out of the panel
-            int left = hints->usable(button - 1, -1);
-            if (left < 0 || !hints->sameRow(button, left)) {
-                return Action::Files;
-            }
-            button = left;
-        } else if (keys & Input::Right) {
-            int right = hints->usable(button + 1, 1);
-            button = right >= 0 && hints->sameRow(button, right) ? right : button;
-        } else if (keys & Input::A) {
-            return (Action) hints->idAt(button);
-        }
+    scrollState.configure(contentHeight, view->getSize().y - contentTop);
+    const float max = scrollState.maxOffset();
+    const float step = std::max((view->getSize().y - contentTop) * 0.35f,
+                                static_cast<float>(detailsText->getCharacterSize()) * 3.0f);
+    if (keys & Input::Up) {
+        scrollBy(-step);
+    } else if (keys & (Input::Down | Input::Right)) {
+        if (scrollState.offset() < max - 0.5f) scrollBy(step);
+    } else if (keys & Input::Left) {
+        return Action::Files;
+    } else if (keys & Input::A) {
+        // Filer handles the select key and opens the context menu on long press.
+        return Action::None;
     }
-    hints->setFocus(button);
     return Action::None;
 }
 
@@ -1120,10 +1160,7 @@ void DetailsView::onUpdate() {
 
     if (pplay::FolderMarks::generation() != folderGeneration) {
         folderGeneration = pplay::FolderMarks::generation();
-        if (focused && file.type == Io::Type::Directory) {
-            updateHints();
-            layout();
-        }
+        if (focused && file.type == Io::Type::Directory) updateHints();
     }
 
     Player *player = main->getPlayer();
@@ -1133,7 +1170,6 @@ void DetailsView::onUpdate() {
         playing = nowPlaying;
         playerShown = nowShown;
         updateHints();
-        layout();
         hintsClock.restart();
     } else if (!player->isFullscreen()
                && (pplay::TorrServe::viewedGeneration() != viewedGeneration
@@ -1143,17 +1179,14 @@ void DetailsView::onUpdate() {
         viewedGeneration = pplay::TorrServe::viewedGeneration();
         savedGeneration = pplay::Saved::generation();
         hintsClock.restart();
-        float height = hints->getHeight();
         updateHints();
-        if (hints->getHeight() != height) {
-            layout();
-        }
     }
 
-    if (scrollShown != scroll) {
-        scrollShown += (scroll - scrollShown) * std::min(1.0f, dt * 14);
-        if (std::fabs(scroll - scrollShown) < 0.5f) {
-            scrollShown = scroll;
+    const float targetScroll = scrollState.offset();
+    if (scrollShown != targetScroll) {
+        scrollShown += (targetScroll - scrollShown) * std::min(1.0f, dt * 14);
+        if (std::fabs(targetScroll - scrollShown) < 0.5f) {
+            scrollShown = targetScroll;
         }
         updateScroll();
     }

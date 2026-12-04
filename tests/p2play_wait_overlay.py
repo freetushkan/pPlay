@@ -18,6 +18,8 @@ main = read("src/main.cpp")
 overlay_h = read("src/ui/wait_overlay.h")
 overlay = read("src/ui/wait_overlay.cpp")
 filer = read("src/filer/filer_dir.cpp")
+menu_button = read("src/menus/menu_button.h")
+menu = read("src/menus/menu.cpp")
 p2play = read("src/net/p2play.cpp")
 list_ui = read("src/net/p2play_list_ui.h")
 ru = read("data/common/romfs/lang/ru.lang")
@@ -49,6 +51,12 @@ lock_at = get_dir.find("mutex->lock();", show_at)
 hide_at = get_dir.find("main->hideWaitOverlay")
 assert show_at >= 0 and lock_at >= 0 and show_at < lock_at
 assert hide_at > lock_at
+# Ordinary library refresh/startup, torrent directories and History must not
+# enter the blocking overlay path. The root is fetched during Main construction,
+# before the renderer's first frame.
+assert "isLibraryListingPath(p)" not in get_dir
+assert "isLibraryDirectoryPath(p)" not in get_dir
+assert "isContinueWatchingPath(p)" not in get_dir
 assert "isSearchResultsPath(p)" in get_dir
 assert "isTorrentBrowsePath(p)" in get_dir
 assert "isTagBrowsePath(p)" in get_dir
@@ -65,32 +73,291 @@ assert "Wait = Пожалуйста, подождите…" in ru
 assert "Wait = Please wait…" in en
 print("PASS tag route classification and English/Russian wait labels are covered")
 
-# Lists are a section at the P2Play network root; search, tag browsing and list
-# entries are siblings inside that section, not flattened into the root or nested
-# under the search-results screen.
+# The P2Play network root is the library listing. Its service actions are rows,
+# not navigable pseudo-directories; History alone remains a virtual directory.
 catalog_root_start = p2play.find("if (parts.empty()) {", p2play.find("getDirList("))
 catalog_root_end = p2play.find('if (parts.size() == 2 && parts[0] == ".p2play")', catalog_root_start)
 catalog_root = p2play[catalog_root_start:catalog_root_end]
-assert 'section("catalogs", "Lists");' in catalog_root
-assert 'virtualPath(context, {".p2play", "list", list.pubkey})' not in catalog_root
-catalog_section_start = p2play.find('if (parts[1] == "catalogs")', catalog_root_end)
-catalog_section_end = p2play.find('if (parts[1] == "add")', catalog_section_start)
-catalog_section = p2play[catalog_section_start:catalog_section_end]
-search_pos = catalog_section.find('pplay::tr("Search lists…")')
-tags_pos = catalog_section.find('pplay::tr("Browse tags")')
-key_pos = catalog_section.find('pplay::tr("Open list by key…")')
-lists_pos = catalog_section.find("for (const auto &list : catalogs)")
-assert 0 <= search_pos < key_pos < lists_pos < tags_pos
-assert 'virtualPath(context, {".p2play", "tags"})' in catalog_section
-assert "getCatalogLists(context, timeout, &catalogs, &failure)" in catalog_section
-assert 'section == "discover" || section == "lists" || section == "tags"' in p2play
-discover_start = p2play.find('(parts.size() == 2 || parts.size() == 3) && parts[1] == "discover"')
-discover_end = p2play.find('if (parts.size() == 2 && parts[1] == "lists")', discover_start)
-discover_section = p2play[discover_start:discover_end]
-assert 'pplay::tr("Browse tags")' not in discover_section
-print("PASS Lists is a root section with sibling search/tag actions followed by the available lists")
+assert 'pplay::tr("History")' in catalog_root
+assert 'pplay::tr("Add torrent")' in catalog_root
+assert 'pplay::tr("Search torrents")' in catalog_root
+assert 'pplay::tr("Sort and filter")' in catalog_root
+assert 'virtualPath(context, {".p2play", "progress"})' in catalog_root
+assert 'virtualPath(context, {".p2play", "action", "add-torrent"})' in catalog_root
+assert 'virtualPath(context, {".p2play", "action", "search-torrents"})' in catalog_root
+assert 'virtualPath(context, {".p2play", "action", "filter-library"})' in catalog_root
+assert 'section("catalogs", "Lists");' not in catalog_root
+assert "if (parts.empty() || (parts.size() >= 2 && parts[1] == \"library\"))" in p2play
+pagination_start = p2play.find("// The API caps each page at 1000 rows.")
+pagination_end = p2play.find("if (!parts.empty() && pplay::P2PlayActivity::isLibraryListing(parts))", pagination_start)
+pagination = p2play[pagination_start:pagination_end]
+assert pagination_start >= 0 and pagination_end > pagination_start
+assert "query.offset = 0;" in pagination and "query.limit = 1000;" in pagination
+assert "while (library.size() < static_cast<size_t>(total))" in pagination
+assert "query.offset = static_cast<int>(library.size());" in pagination
+assert "page.empty()" in pagination and "pagination stopped before the reported total" in pagination
+print("PASS P2Play Filer root lists the library and exposes only History as a virtual service directory")
+print("PASS P2Play client reconstructs the complete library from bounded pages and fails on a truncated snapshot")
+
+dialog_workflow = read("src/filer/p2play_dialog_workflow.cpp")
+dialog_header = read("src/filer/p2play_dialog.h")
+dialog_impl = read("src/filer/p2play_dialog.cpp")
+shared_dialog_header = read("src/ui/dialog.h")
+shared_dialog_impl = read("src/ui/dialog.cpp")
+text_input_header = read("src/ui/text_input.h")
+text_input_impl = read("src/ui/text_input.cpp")
+input_map_header = read("src/app/input_map.h")
+input_map_impl = read("src/app/input_map.cpp")
+cross2d_input = read("libcross2d/include/cross2d/skeleton/input.h")
+
+# Reuse the same blocking WaitOverlay for synchronous dialog operations. This is
+# deliberately distinct from a status-bar message: Main::onInput consumes all
+# controller/keyboard/pointer input until the network operation has completed.
+assert "class P2PlayWaitScope" in dialog_header
+assert "P2PlayWaitScope::P2PlayWaitScope" in dialog_impl
+assert 'main->showWaitOverlay(pplay::tr("Wait"))' in dialog_impl
+assert "main->hideWaitOverlay();" in dialog_impl
+assert "P2PlayWaitScope wait(main);" in dialog_workflow
+assert 'getStatus()->show("Wait"' not in dialog_workflow
+filer_source = read("src/filer/filer.cpp")
+assert "P2PlayWaitScope wait(main);" in filer_source
+assert 'getStatus()->show("Wait"' not in filer_source
+for method, following in [
+    ("void Filer::searchP2PlayCatalog()", "void Filer::refreshP2PlayLibrarySelect"),
+    ("void Filer::addP2PlayLink(", "void Filer::addP2PlayFile"),
+    ("void Filer::addP2PlayFile(", "void Filer::showP2PlayCatalogRecord"),
+    ("void Filer::showP2PlayCatalogRecord(", "void Filer::handleP2PlayDialogAction"),
+]:
+    method_start = dialog_workflow.find(method)
+    method_end = dialog_workflow.find(following, method_start + len(method))
+    assert method_start >= 0 and method_end > method_start
+    assert "P2PlayWaitScope wait(main);" in dialog_workflow[method_start:method_end]
+search_start = dialog_workflow.find("void Filer::rebuildP2PlaySearchDialog()")
+search_end = dialog_workflow.find("void Filer::openP2PlayListSelection()", search_start)
+search_dialog = dialog_workflow[search_start:search_end]
+assert 'p2playDialogRow("torrent-name"' in search_dialog
+assert 'pplay::tr("Enter a torrent name")' in search_dialog
+assert "input.textInput = true;" in search_dialog
+assert "input.inputSuggestions = filteredP2PlaySearchHistory(p2playSearchQuery);" in search_dialog
+assert 'p2playDialogRow("search-close"' in search_dialog
+assert 'p2playDialogRow("search-choose-lists"' in search_dialog
+assert 'p2playDialogRow("search-run"' in search_dialog
+assert "search-manage-lists" not in search_dialog
+assert 'p2playDialogRow("search-no-results", pplay::tr("No results found")' in search_dialog
+assert 'p2playDialogRow("search-lists-all", pplay::tr("Search all lists")' in dialog_workflow
+assert 'pplay::tr("No subscribed lists. Search all lists is still available.")' in dialog_workflow
+assert "p2playSelectedLists" in dialog_workflow
+assert "searchCatalogRecords(p2playDialogContext, p2playSearchQuery," in dialog_workflow
+assert "p2playSelectedLists, timeout" in dialog_workflow
+assert search_dialog.find('p2playDialogRow("search-close"') < search_dialog.find('p2playDialogRow("search-choose-lists"')
+assert search_dialog.find('p2playDialogRow("search-choose-lists"') < search_dialog.find('p2playDialogRow("search-run"')
+assert 'true, Position::Body, {}, 0, 2));' in search_dialog
+assert "true, Position::Footer, {}, 0, 2));" not in search_dialog
+assert "pplay::Keyboard::edit" not in search_dialog
+lists_start = dialog_workflow.find("void Filer::rebuildP2PlayListSelection()")
+lists_end = dialog_workflow.find("void Filer::openP2PlayManageLists", lists_start)
+list_selection = dialog_workflow[lists_start:lists_end]
+assert 'p2playDialogRow("search-lists-manage"' in list_selection
+assert list_selection.find('p2playDialogRow("search-lists-manage"') < list_selection.find('p2playDialogRow("search-lists-done"')
+assert "returnFromP2PlayManageLists();" in dialog_workflow
+assert 'p2play_search_" + key + ".json"' in dialog_workflow
+assert 'loginOf(contextPath, &account, &ignoredPassword)' in dialog_workflow
+assert 'md5hash(historyContext + "|torrent-name")' in dialog_workflow
+assert 'document["queries"] = p2playSearchHistory;' in dialog_workflow
+assert "p2playSearchHistory.size() > 10" in dialog_workflow
+assert "candidate.find(needle) != std::string::npos" in dialog_workflow
+assert "filteredP2PlaySearchHistory(p2playSearchQuery)" in dialog_workflow
+assert "class TextInput : public c2d::RectangleShape" in text_input_header
+assert "TextInput::handleInput" in text_input_impl
+assert "TextEditing::previousCharacter" in text_input_impl
+assert "TextEditing::nextCharacter" in text_input_impl
+assert "suggestionHeight = std::max(18.0f * scale.y, fieldHeight * (2.0f / 3.0f));" in text_input_impl
+assert "historyActive = true;" in text_input_impl and "keys & Input::Down" in text_input_impl
+assert "MoveNext" in text_input_header
+assert "return Action::MoveNext;" in text_input_impl
+assert "keys & Input::Right" in text_input_impl and "keys & Input::Left" in text_input_impl
+assert "historyActive = false;" in text_input_impl[text_input_impl.find("bool TextInput::updateTextEvents()"):text_input_impl.find("TextInput::Action TextInput::handleInput")]
+assert "historyActive = false;" in text_input_impl[text_input_impl.find("void TextInput::setCursorAt"):text_input_impl.find("bool TextInput::chooseSuggestion")]
+assert "TextInputEvents takeTextInputEvents();" in input_map_header
+assert "void setInlineTextInput(bool active);" in input_map_header
+assert "event->type == SDL_TEXTINPUT" in input_map_impl
+assert "g_textBackspaces" in input_map_impl
+assert "!(g_inlineTextInput && sym == SDLK_SPACE)" in input_map_impl
+assert "const Vector2f dialogPoint =" in shared_dialog_impl
+assert "fromParent(pointerStart).child(*this).localPosition()" in shared_dialog_impl
+assert "for (size_t inputIndex = 0; inputIndex < rows.size(); ++inputIndex)" in shared_dialog_impl
+assert "index = static_cast<int>(inputIndex);" in shared_dialog_impl
+assert "input->containsField(dialogPoint)" in shared_dialog_impl
+assert "fromParent(point).child(*this).localPosition()" in shared_dialog_impl
+assert "if (action == TextInput::Action::MoveNext)" in shared_dialog_impl
+assert "keys & Input::Y" in text_input_impl
+assert "row.input = new TextInput" in shared_dialog_impl
+assert "onTextInputChange(item, rows[index].input->text())" in shared_dialog_impl
+assert "for (Dialog *other : dialogs)" in shared_dialog_impl
+assert "other->onTextInputChange(&row.item, row.input->text())" in shared_dialog_impl
+assert "dialog->updateSelectionState();" in shared_dialog_impl
+assert 'p2playDialog->hasPointerCapture()) return;' in dialog_workflow
+assert "class Dialog : public c2d::RectangleShape" in shared_dialog_header
+assert "static bool routeInput(c2d::Input::Player *players);" in shared_dialog_header
+assert "static bool anyVisible();" in shared_dialog_header
+assert "Dialog::routeInput" in shared_dialog_impl
+assert "Dialog::anyVisible" in shared_dialog_impl
+assert "[](Dialog *dialog) { return dialog != nullptr && dialog->isVisible(); }" in shared_dialog_impl
+assert "Dialog::routeInput(players)" in main
+assert "Dialog::anyVisible()" in main
+assert "onP2PlayDialogInput" not in read("src/filer/filer.h")
+assert "isP2PlayDialogVisible" not in read("src/filer/filer.h")
+assert "class P2PlayDialog : public Dialog" in dialog_header
+assert "P2PlayDialogItem" not in dialog_header and "MenuItem" not in dialog_header
+assert "P2PlayDialogMenu" not in dialog_header and "class Menu" not in dialog_header
+assert "struct DialogItem" in shared_dialog_header
+assert "std::string payload;" in shared_dialog_header
+assert "data_str" not in shared_dialog_header
+assert "enum class Position" in shared_dialog_header
+assert "new Button(" in shared_dialog_impl and "new RoundRect(" in shared_dialog_impl
+assert "footerSeparator" in shared_dialog_header
+assert "frame->setFillColor(COLOR_ACCENT)" not in shared_dialog_impl
+assert "Main::FontSize::Medium" in shared_dialog_impl
+assert "46.0f * scale.y" in shared_dialog_impl
+assert "tallestButtonText + buttonPaddingY * 2.0f" in shared_dialog_impl
+assert "setOverflow(Text::NewLine)" in shared_dialog_impl
+assert "maximumWidth" in shared_dialog_header and "maximumHeight" in shared_dialog_header
+assert "const FloatRect bounds = measure->getLocalBounds();" in shared_dialog_impl
+assert "bounds.top + bounds.height" in shared_dialog_impl
+assert 'label += ": " + item.value;' in shared_dialog_impl
+assert "row.trailingValue" not in shared_dialog_impl
+assert "row.item.trailingValue" in shared_dialog_impl
+assert "row.item.valueAccent" in shared_dialog_impl
+assert "row.valueText->setFillColor(selected ? COLOR_FONT" in shared_dialog_impl
+assert "const bool returnToSearch = p2playDialogMode == P2PlayDialogMode::Search;" in dialog_workflow
+assert 'p2playSearchFocusName = "catalog-result";' in dialog_workflow
+assert "case P2PlayDialogMode::TorrentDetails:" in dialog_workflow
+assert "openP2PlaySearchDialog(p2playDialogContext, true);" in dialog_workflow
+assert "p2playDetailsReturnToSearch = false;" in dialog_workflow
+assert "pplay::TextWrap::ellipsize" in shared_dialog_impl
+assert "text->setOrigin(Origin::Center);" in shared_dialog_impl
+assert "available * row.contentWidth / std::max(1.0f, baseWidth)" in shared_dialog_impl
+assert "struct DialogContentBlock" in shared_dialog_header
+assert "pplay::ClipRect *contentClip" in shared_dialog_header
+assert "Dialog::layoutContent" in shared_dialog_impl
+assert "void Dialog::updateContentScroll()" in shared_dialog_impl
+assert "void Dialog::jumpToEnd()" in shared_dialog_impl
+assert "contentCanScroll" in shared_dialog_impl
+assert "pointerDown = pointerDragging = pointerContent = false;" in shared_dialog_impl
+assert "const float maxHeight = std::max(1.0f, std::min(maximumHeight, main->getSize().y * 0.84f));" in shared_dialog_impl
+assert "maximumHeight = std::max" not in shared_dialog_impl
+search_lists_start = dialog_workflow.find("void Filer::rebuildP2PlaySearchDialog()")
+search_lists_end = dialog_workflow.find("void Filer::openP2PlayListSelection()", search_lists_start)
+search_dialog = dialog_workflow[search_lists_start:search_lists_end]
+assert 'pplay::tr("Lists")' in search_dialog
+assert "p2playSelectedLists.empty()" in search_dialog
+assert "p2playSubscribedListCount" in search_dialog
+assert "pplay::tr(\"All\")" in search_dialog
+assert "p2playDialog->openContent" not in search_dialog
+assert 'true, Position::Body, {}, 0, 2));' in search_dialog
+assert "input.inputHistory = true;" in search_dialog
+assert "input.nextFocused = TextInputNextFocused::Right;" in search_dialog
+assert "bool historyEnabled = false;" in text_input_header
+assert "bool suggestionsVisible = false;" in text_input_header
+assert "if (suggestionsVisible)" in text_input_impl
+assert "moveSelection(1, nextFocused);" in shared_dialog_impl
+assert 'row.trailingValue = !size.empty();' in search_dialog
+assert 'row.id = static_cast<int>(i) + 1;' in search_dialog
+assert 'row.valueAccent = true;' in search_dialog
+assert 'row.valueLarge = true;' in search_dialog
+assert 'searchResultId = static_cast<int>(result - p2playDialogResults.begin()) + 1;' in dialog_workflow
+assert 'heading.showBackground = false;' in search_dialog
+assert 'heading.heading = true;' in search_dialog
+assert 'pplay::P2Play::getCatalogLists' in dialog_workflow
+assert 'p2playSubscribedListCount = static_cast<int>(std::count_if' in dialog_workflow
+
+details_start = dialog_workflow.find("void Filer::showP2PlayCatalogRecord(")
+details_end = dialog_workflow.find("void Filer::handleP2PlayDialogAction(", details_start)
+details_dialog = dialog_workflow[details_start:details_end]
+assert "DialogContentBlock::Style::Heading" in details_dialog
+assert "DialogContentBlock::Style::Metadata" in details_dialog
+assert "DialogContentBlock::Style::Paragraph" in details_dialog
+assert "DialogContentBlock::Style::Section" in details_dialog
+assert "DialogContentBlock::Style::ListItem" in details_dialog
+assert "torrent.files" in details_dialog
+assert "p2playDialog->openContent" in details_dialog
+assert "main->showMessage(pplay::tr(\"Torrent details\")" not in details_dialog
+assert "P2PlayDialogMode::TorrentDetails" in details_dialog
+details_actions = dialog_workflow[dialog_workflow.find("if (p2playDialogMode == P2PlayDialogMode::TorrentDetails)"):
+    dialog_workflow.find("if (p2playDialogMode == P2PlayDialogMode::Search)")]
+assert 'action == "torrent-add"' in details_actions
+assert 'action == "torrent-cancel"' in details_actions
+assert 'if (returnToSearch) openP2PlaySearchDialog(p2playDialogContext, true);' in details_actions
+assert "pplay::P2Play::addCatalogRecord" in details_actions
+assert "std::string paragraph;" in details_dialog
+assert "flushParagraph();" in details_dialog
+print("PASS Search list counts, split result values, Search/Close footer and rich scrollable torrent details are covered")
+
+sort_start = dialog_workflow.find("void Filer::rebuildP2PlaySortFilterDialog()")
+sort_end = dialog_workflow.find("void Filer::openP2PlayAddDialog(", sort_start)
+sort_dialog = dialog_workflow[sort_start:sort_end]
+assert sort_dialog.count("Position::Footer, {}, 0, 2") == 3
+assert 'p2playDialogRow("filter-query"' in sort_dialog
+assert 'p2playDialogRow("filter-category"' in sort_dialog
+assert 'p2playDialogRow("filter-sort"' in sort_dialog
+assert 'p2playDialogRow("filter-order"' in sort_dialog
+filter_actions_start = dialog_workflow.find("if (p2playDialogMode == P2PlayDialogMode::SortFilter)")
+filter_actions_end = dialog_workflow.find("if (p2playDialogMode == P2PlayDialogMode::Add)", filter_actions_start)
+filter_actions = dialog_workflow[filter_actions_start:filter_actions_end]
+assert 'values = {"", "none"}' in filter_actions
+assert 'values = {"date", "title", "size"}' in filter_actions
+assert 'p2playFilterOrder == "asc" ? "desc" : "asc"' in filter_actions
+assert 'query.category = p2playFilterCategory;' in filter_actions
+assert 'query.sort = p2playFilterSort;' in filter_actions
+assert 'query.order = p2playFilterOrder;' in filter_actions
+assert 'setLibraryQuery(p2playDialogContext, query)' in filter_actions
+assert 'action == "filter-cancel"' in filter_actions
+assert "COLOR_ACCENT : Color(48, 52, 58)" in shared_dialog_impl
+assert "Main::FontSize::Large" in shared_dialog_impl
+assert "setVisibility(Visibility::Visible, false)" in shared_dialog_impl
+assert "TweenPosition" not in shared_dialog_impl
+assert "bool Dialog::onInput" in shared_dialog_impl
+assert "void Dialog::onUpdate" in shared_dialog_impl
+assert "keys & (Input::B | Input::X | Input::Quit)" in shared_dialog_impl
+assert "Dialog::onOptionSelection(DialogItem *)" in shared_dialog_impl
+assert "Dialog::onOptionChange(DialogItem *, int)" in shared_dialog_impl
+assert "P2PlayDialog::onOptionSelection" in dialog_impl
+assert "P2PlayDialog::onOptionChange" in dialog_impl
+assert "P2PlayDialog::onUpdate" in dialog_impl
+assert "class P2PlayDialog : public Dialog" in dialog_header
+assert "Dialog::open(title, items, selection, preserveSelection)" in dialog_impl
+assert "class Dialog" in shared_dialog_header and "P2Play" not in shared_dialog_header
+assert "p2playDialogShade" not in dialog_workflow
+assert "p2playDialogShade" not in read("src/filer/filer.h")
+assert "p2playDialogShade" not in read("src/filer/filer.cpp")
+print("PASS Search uses the shared inline TextInput, network-scoped query history and the Close / Lists / Search footer")
+
+assert "std::chrono::seconds(15)" in dialog_impl
+assert 'handler("manage-auto-refresh"' in dialog_impl
+assert "startP2PlayManageListsRefresh();" in dialog_workflow
+assert "getDiscoveredCatalogLists(context, timeout" in dialog_workflow
+assert "p2playStableDialogId" in dialog_workflow
+manage_start = dialog_workflow.find("void Filer::rebuildP2PlayManageListsDialog")
+manage_end = dialog_workflow.find("void Filer::startP2PlayManageListsRefresh", manage_start)
+manage_dialog = dialog_workflow[manage_start:manage_end]
+assert 'name.column = 0;' in manage_dialog and 'statusCell.column = 1;' in manage_dialog
+assert 'subscription.column = 2;' in manage_dialog and 'configure.column = 3;' in manage_dialog
+assert 'pplay::tr(list.subscribed ? "Unsubscribe" : "Subscribe")' in manage_dialog
+assert 'list.subscribed, Position::Body' in manage_dialog
+assert 'manage-config-refresh' in manage_dialog and 'manage-config-policy' in manage_dialog
+assert 'Position::Footer, {}, 0, 2));' in manage_dialog
+assert 'std::map<int, float> columnWidths;' in read("src/ui/dialog.cpp")
+assert 'row.item.column >= 0' in shared_dialog_impl
+assert 'pplay::TextWrap::ellipsize(main->getFont(), fontSize, label, textWidth)' in shared_dialog_impl
+assert "rebuildP2PlayManageListsDialog(true)" in dialog_workflow
+assert "openP2PlayManageLists(true);" in dialog_workflow
+assert "generation == p2playManageListsRefreshGeneration.load()" in dialog_workflow
+assert "std::lock_guard<std::mutex> lock(p2playManageListsRefreshMutex);" in dialog_workflow
+assert "preserveSelection" in dialog_header
+print("PASS Manage lists refreshes in the background and rebuilds rows with stable focus identity")
 
 modules = read("src/main_modules.cpp")
+p2play_impl = read("src/net/p2play.cpp")
 assert "P2Play::isLibraryListingPath(path)" in modules
 assert "P2Play::isLibraryDirectoryPath(path)" in modules
 assert "P2Play::isLibraryListingPath(currentPath)" in modules
@@ -98,16 +365,257 @@ assert "P2Play::isLibraryDirectoryPath(currentPath)" in modules
 assert 'config->getOption(lastOption)->setString(path);' in modules
 print("PASS P2Play startup restoration and saved location are restricted to the library")
 
+restore_helper = modules[modules.find("static std::string p2playRestoreLocation("):
+                         modules.find("void Main::showLast()")]
+assert "pplay::P2Play::directoryForRestore(sourcePath)" in restore_helper
+assert "P2Play::isLibraryListingPath(path)" in restore_helper
+assert "P2Play::isLibraryDirectoryPath(path)" in restore_helper
+
+restore_directory = p2play_impl[p2play_impl.find("std::string directoryForRestore("):
+                                p2play_impl.find("std::string directoryIcon(")]
+assert 'if (parts[1] == "file")' in restore_directory
+assert "libraryDirectoryForFile(path)" in restore_directory
+assert 'if (parts[1] == "action")' in restore_directory
+assert "isP2PlayVirtualDirectory(parts) ? path : root" in restore_directory
+
+sync_location = modules[modules.find("void Main::syncLastLocation()"):]
+assert "const bool keepLibraryLocation = p2playNetwork &&" in sync_location
+assert "P2Play::isLibraryListingPath(currentPath)" in sync_location
+assert "P2Play::isLibraryDirectoryPath(currentPath)" in sync_location
+assert "p2playNetwork ? (keepLibraryLocation ? currentPath : p2playRoot)" in sync_location
+keep_session = modules[modules.find("void Main::keepSession()"):
+                       modules.find("void Main::restoreSession()")]
+assert "p2playRestoreLocation(networkRoot, path)" in keep_session
+assert "setString(lastLocation)" in keep_session
+show_module = modules[modules.find("void Main::show(MenuType type)"):
+                      modules.find("void Main::openLink(")]
+assert "path = p2playRestoreLocation(root, path);" in show_module
+print("PASS P2Play restore maps library files to torrent folders and rejects History/service paths")
+
 filer_h = read("src/filer/filer.h")
 filer = read("src/filer/filer.cpp")
 filer_dir = read("src/filer/filer_dir.cpp")
 tracks = read("src/player/player_tracks.cpp")
-assert "bool returnToPlayerOnCancel = true" in filer_h
-assert "pickReturnToPlayerOnCancel = returnToPlayerOnCancel" in filer_dir
-assert "returnToPlayer && !player->getMpv()->isStopped()" in filer
-assert '}, false);' in filer[filer.find('if (action == "add-file")'):]
-assert "startPick(" in tracks and "setFullscreen(true)" in tracks
-print("PASS .torrent cancellation is separate from the external-track picker")
+open_file_h = read("src/ui/open_file_dialog.h")
+open_file = read("src/ui/open_file_dialog.cpp")
+main_h = read("src/main.h")
+main = read("src/main.cpp")
+assert "class OpenFileDialog : public Dialog" in open_file_h
+assert "io->getDirList" in open_file
+assert "io->getLastError()" in open_file
+assert 'normalized.find(":/")' in open_file
+assert "const auto pickerLess = [](const auto &left, const auto &right)" in open_file
+assert "Dialog::open" in open_file and "setDismissible(true)" in open_file
+assert "void openFile(" in main_h and "openFileDialog->open" in main
+workflow_add_file = read("src/filer/p2play_dialog_workflow.cpp")
+assert 'main->openFile({".torrent"}, home' in workflow_add_file
+assert "startPick(" not in workflow_add_file
+assert "closeP2PlayDialog();" not in workflow_add_file[workflow_add_file.find("void Filer::addP2PlayFile"):workflow_add_file.find("void Filer::showP2PlayCatalogRecord")]
+assert "main->openFile(" in tracks
+assert "pplay::ExternalTracks::fromPath(audio, pickedPath, file.path)" in tracks
+
+add_dialog_start = dialog_workflow.find("void Filer::openP2PlayAddDialog(")
+add_dialog_end = dialog_workflow.find("void Filer::searchP2PlayCatalog()", add_dialog_start)
+add_dialog = dialog_workflow[add_dialog_start:add_dialog_end]
+assert 'p2playDialogRow("add-link", pplay::tr("Magnet or torrent URL"))' in add_dialog
+assert 'p2playDialogRow("add-file", pplay::tr("Local .torrent file"))' in add_dialog
+assert 'p2playDialogRow("add-cancel", pplay::tr("Cancel")' in add_dialog
+
+add_link_start = dialog_workflow.find("void Filer::addP2PlayLink(")
+add_link_end = dialog_workflow.find("void Filer::addP2PlayFile(", add_link_start)
+add_link = dialog_workflow[add_link_start:add_link_end]
+assert 'main->editText(pplay::tr("Magnet or torrent URL"), link' in add_link
+assert "Keyboard::edit(" not in add_link
+assert "if (link.empty()) return;" in add_link
+assert "addTorrentLink(contextPath, link" in add_link
+assert 'main->showMessage("P2Play", error' in add_link
+assert "refreshP2PlayLibrarySelect(contextPath, torrent.hash)" in add_link
+
+add_file_start = dialog_workflow.find("void Filer::addP2PlayFile(")
+add_file_end = dialog_workflow.find("void Filer::showP2PlayCatalogRecord(", add_file_start)
+add_file = dialog_workflow[add_file_start:add_file_end]
+assert 'main->openFile({".torrent"}, home' in add_file
+assert "addTorrentFile(contextPath, selectedPath" in add_file
+assert 'main->showMessage("P2Play", error' in add_file
+assert "refreshP2PlayLibrarySelect(contextPath, torrent.hash)" in add_file
+assert "startPick(" not in add_file
+assert "startPick(" not in filer_h + filer + filer_dir + tracks
+assert "bool picking" not in filer_h and "pickExtensions" not in filer_h
+assert "details->setPicking(picking)" not in filer
+track_picker = tracks[tracks.find("void Player::pickExternalTrack"):]
+track_picker = track_picker[:track_picker.find("\nvoid Player::", 5)]
+assert "setFullscreen(false)" not in track_picker and "setFullscreen(true)" not in track_picker
+assert "setDismissible(bool value)" in read("src/ui/dialog.h")
+assert "raiseDialogStack()" in read("src/ui/dialog.cpp")
+assert "if (dismissible) onPointerBack();" in read("src/ui/dialog.cpp")
+assert "if (!inside && dismissible)" in read("src/ui/dialog.cpp")
+message_dialog_header = read("src/ui/message_dialog.h")
+message_dialog_impl = read("src/ui/message_dialog.cpp")
+assert "class MessageDialog : public Dialog" in message_dialog_header
+assert "messageDialog->openMessage(title, message, buttonLeft, buttonRight, dismissible);" in main
+assert "textEntryDialog->openText(title, text);" in main
+assert "textEntryDialog->accepted()" in main
+assert "bool Main::editText(const std::string &title, std::string &text)" in main
+assert "void Main::pumpModal(Dialog *dialog" in main
+assert "class TextEntryDialog : public Dialog" in read("src/ui/message_dialog.h")
+assert 'input.name = "text-entry";' in read("src/ui/message_dialog.cpp")
+assert "input.maxLength = pplay::Keyboard::maxLength(false);" in read("src/ui/message_dialog.cpp")
+assert "new TextInput(main, item.label, item.value, item.maxLength" in read("src/ui/dialog.cpp")
+assert "messageDialog->close();" in main
+assert "Keyboard::edit(" not in read("src/filer/filer.cpp")
+assert "Keyboard::edit(" not in read("src/filer/p2play_dialog_workflow.cpp")
+assert "Keyboard::edit(" not in read("src/menus/menu_file_editor.cpp")
+assert "Keyboard::edit(" not in read("src/menus/menu_main_options_submenu.cpp")
+assert "Dialog::routeInput(players)" in main
+assert "MessageBox::LEFT" in main and "MessageBox::CANCEL" in message_dialog_impl
+assert "messageBox" not in main and "messageBackdrop" not in main and "messageFrame" not in main
+assert "bool dismissible" in main_h
+assert "setLayer(12000)" in read("src/ui/wait_overlay.cpp")
+
+# A single slider visual / hit geometry is reused by both non-modal Menu and modal Dialog.
+slider_header = read("src/ui/slider_control.h")
+slider_impl = read("src/ui/slider_control.cpp")
+menu_button_impl = read("src/menus/menu_button.cpp")
+assert "class SliderControl : public c2d::RectangleShape" in slider_header
+assert "SliderControl::valueAt" in slider_impl
+assert "sliderControl = new pplay::SliderControl" in menu_button_impl
+assert "row.slider = new pplay::SliderControl" in shared_dialog_impl
+assert "applySliderValue" in shared_dialog_impl
+assert 'action == "policy-budget-slider"' in dialog_workflow
+assert 'if (direction == 1)' in dialog_workflow
+print("PASS Open file picker, dialog stack and dismissal policy")
+
+workflow_add_file = read("src/filer/p2play_dialog_workflow.cpp")
+assert 'main->openFile({".torrent"}, home' in workflow_add_file
+torrent_add = workflow_add_file[workflow_add_file.find("void Filer::addP2PlayFile"):workflow_add_file.find("void Filer::showP2PlayCatalogRecord")]
+assert "startPick(" not in torrent_add and "closeP2PlayDialog();" not in torrent_add
+assert 'audioExtensions()' in tracks and 'subtitleExtensions()' in tracks
+print("PASS P2Play .torrent and external-track picking use extension-filtered Open file")
+
+context_header = read("src/filer/context_menu_dialog.h")
+context_impl = read("src/filer/context_menu_dialog.cpp")
+filer_header = read("src/filer/filer.h")
+filer_source = read("src/filer/filer.cpp")
+details_header = read("src/filer/details_view.h")
+details_source = read("src/filer/details_view.cpp")
+key_hints = read("src/filer/key_hints.h")
+assert "class FilerContextDialog : public Dialog" in context_header
+assert 'Dialog::open("", items)' in context_impl
+assert "setTitleVisible(false)" in context_impl
+assert "setRightAligned(true)" in context_impl
+assert "setSpotlightRect(spotlight)" in context_impl
+assert "const c2d::FloatRect &anchor, const c2d::FloatRect &spotlight" in context_header
+assert "const c2d::FloatRect rowBounds = selectedRowBounds();" in filer_source
+assert "contextMenu->open(rows, menuAnchor, rowBounds," in filer_source
+assert "void Filer::openContextMenu()" in filer_source
+assert "delete contextMenu;" in filer_source
+assert "contextMenu->close();" in filer_source
+assert "selectedRowBounds()" in filer_source
+pointer_release = filer_source[filer_source.find("if (keys & pplay::InputMap::PointerUp)"):
+                               filer_source.find("if (player->isMiniatureSelected())")]
+assert "const bool touchGesture = pointerTouchGesture;" in pointer_release
+assert "const bool longPress = touchGesture &&" in pointer_release
+assert "pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS" in pointer_release
+assert "const bool doubleClick = !touchGesture && pointerClickActive &&" in pointer_release
+assert "pointerClickIndex == fileIndex" in pointer_release
+assert "FilerPointerActivation::resolve(" in pointer_release
+assert "rowWasFocused = fileIndex == selectionAtDown && !detailsFocusedAtDown" in pointer_release
+assert "opensImmediately(row)" in pointer_release
+assert "FilerPointerActivation::Action::ContextMenu" in pointer_release
+assert "FilerPointerActivation::Action::Open" in pointer_release
+assert "pointerClickActive = true;" in pointer_release
+activation = read("src/filer/pointer_activation.h")
+assert "if (serviceEntry) return Action::Open;" in activation
+assert "if (source == Source::Touch)" in activation
+assert "return rowFocused && !detailsFocused ? Action::Open : Action::Focus;" in activation
+assert "return doubleClick ? Action::Open : Action::Focus;" in activation
+assert "if (longPress) return Action::ContextMenu;" in activation
+service_helper = filer_source[filer_source.find("bool opensImmediately"):filer_source.find("Filer::Filer")]
+for helper in ("isServiceEntry", "isSearchPromptPath", "isSearchResultsPath",
+               "isTagBrowsePath", "isTorrentBrowsePath", "isContinueWatchingPath",
+               "isSearchResultPath", "libraryAction"):
+    assert helper in service_helper
+assert "opensImmediately(selected)" in filer_source
+assert "opensImmediately(selection)" in filer_source
+
+input_map_header = read("src/app/input_map.h")
+input_map_impl = read("src/app/input_map.cpp")
+mouse_events = input_map_impl[input_map_impl.find("int onEvent"):
+                              input_map_impl.find("SDL_MOUSEMOTION && g_pointerDown")]
+assert "PointerContext = BIT(0)" in input_map_header
+assert "Quit = BIT(21)" in cross2d_input
+assert "PointerContext = BIT(21)" not in input_map_header
+context_branch_start = filer_source.find("if (keys & pplay::InputMap::PointerContext)")
+context_branch_end = filer_source.find("if (keys & Input::Touch)", context_branch_start)
+context_branch = filer_source[context_branch_start:context_branch_end]
+assert context_branch_start >= 0 and context_branch_end > context_branch_start
+assert "fileIndex < 0 || fileIndex >= static_cast<int>(filesSize)) return false;" in context_branch
+assert context_branch.rstrip().endswith("return false;\n    }")
+assert "SDL_BUTTON_RIGHT" in mouse_events
+assert "addPending(pplay::InputMap::PointerContext)" in mouse_events
+assert "addPending(Input::Button::B)" not in mouse_events
+assert "bool isPointerTouch()" in input_map_impl
+assert "bool takePointerContext(" in input_map_impl
+main_source = read("src/main.cpp")
+assert "pplay::InputMap::takePointerContext(&players[0].touch)" in main_source
+assert "pplay::InputMap::PointerContext" in main_source
+assert "Action::ContextMenu" in details_header
+assert "getContextActions()" in details_header and "DetailsView::getContextActions()" in details_source
+assert "glyphsAreVisible()" in details_header and "glyphsAreVisible()" in details_source
+assert "getHints() const" in key_hints
+assert "shortcutKeys" in read("src/ui/dialog.h")
+dialog_impl = read("src/ui/dialog.cpp")
+assert "shortcutIcon" in dialog_impl
+assert "row.shortcutIcon->setPosition(x + width - paddingX - shortcutWidth" in dialog_impl
+assert "textWidth = halfWidth * 2.0f" in dialog_impl
+assert "anchorRect.top + anchorRect.height * 0.5f - dialogHeight * 0.5f" in dialog_impl
+assert "std::min(maximumTop, std::round(targetTop))" in dialog_impl
+assert "#define CONTEXT_MENU_HOLD_MS 650" in filer_source
+assert "#define POINTER_DOUBLE_CLICK_MS 450" in filer_source
+assert "pointerClickClock.getElapsedTime().asMilliseconds() <= POINTER_DOUBLE_CLICK_MS" in filer_source
+assert "FilerKeyActivation::begin(selectPress)" in filer_source
+assert "FilerKeyActivation::update(" in filer_source
+assert "InputMap::isButtonDown(Input::A)" in filer_source
+assert "InputMap::isButtonHeld(Input::A)" not in filer_source
+assert "FilerKeyActivation::cancel(selectPress);" in filer_source
+visibility_impl = filer_source[filer_source.find("void Filer::setVisibility"):filer_source.find("void Filer::copyStateFrom")]
+assert "FilerKeyActivation::cancel(selectPress);" in visibility_impl
+input_map_impl = read("src/app/input_map.cpp")
+assert "#define LONG_PRESS_DEBOUNCE_MS 450" in input_map_impl
+assert "updateLongPressHeld(currentHeld)" in input_map_impl
+assert "bool isButtonHeld(unsigned int buttons)" in input_map_impl
+assert "bool isButtonDown(unsigned int buttons)" in input_map_impl
+assert "const unsigned int currentHeld = held | mainHeld | keyboardHeld;" in input_map_impl
+assert "mainHeld = mapped(mainPad);" in input_map_impl
+assert "SDL_GetKeyboardState(nullptr)" in input_map_impl
+assert "keyboardHeld |= map.button;" in input_map_impl
+assert "row.shortcutIcon->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);" in read("src/ui/dialog.cpp")
+assert "const unsigned int shortcut = rows[i].item.shortcutKeys;" in read("src/ui/dialog.cpp")
+assert "onOptionSelection(&rows[i].item);" in read("src/ui/dialog.cpp")
+assert "setSpotlightRect" in read("src/ui/dialog.cpp")
+assert "updateBackdrop()" in read("src/ui/dialog.cpp")
+assert "hints->setButtons(false)" in details_source
+assert "hints->setVisibility(Visibility::Hidden" in details_source
+print("PASS Filer context menu uses titleless anchored Dialog, right-side shortcut glyphs and selected-row spotlight")
+
+# Keep the long-filename gradient opaque through the final pixel of the clip.
+filer_item_impl = read("src/filer/filer_item.cpp")
+assert "const float fadeBleed = 1.0f;" in filer_item_impl
+assert "fadeWidth + fadeBleed" in filer_item_impl
+assert "textX + width - fade->getSize().x + fadeBleed" in filer_item_impl
+
+# Search history suggestions form one darker popup, with flush rows and subtle dividers.
+text_input_impl = read("src/ui/text_input.cpp")
+text_input_header = read("src/ui/text_input.h")
+assert "suggestionGap" not in text_input_impl + text_input_header
+assert "Color(32, 38, 46)" in text_input_impl
+assert "Color(255, 255, 255, 42)" in text_input_impl
+assert "view.separator" in text_input_impl
+assert "const float y = fieldHeight + static_cast<float>(row) * suggestionHeight;" in text_input_impl
+assert "const size_t index = suggestionOffset + row;" in text_input_impl
+assert "std::floor((local.y - fieldHeight) / suggestionHeight)" in text_input_impl
+assert "c2d::RectangleShape *separator" in text_input_header
+print("PASS Search suggestions use a distinct flush popup with translucent separators and matching pointer hit-testing")
 
 details_h = read("src/filer/details_view.h")
 details = read("src/filer/details_view.cpp")

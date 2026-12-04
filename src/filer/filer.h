@@ -6,8 +6,10 @@
 #define NXFILER_FILER_H
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <thread>
 #include "cross2d/c2d.h"
 #include "pplay_config.h"
@@ -17,10 +19,15 @@
 #include "breadcrumb.h"
 #include "details_view.h"
 #include "clip_rect.h"
+#include "key_activation.h"
 
 class Main;
 
 class MediaProbe;
+class P2PlayDialog;
+class AddToPlaylistDialog;
+class FilerContextDialog;
+struct DialogItem;
 
 class Filer : public c2d::Rectangle {
 
@@ -43,8 +50,8 @@ public:
     virtual std::vector<MediaFile> getFilesSnapshot() const;
     virtual bool selectByPath(const std::string &targetPath);
 
-    // Copy the current listing and transient picker/focus state into a freshly
-    // constructed filer after the interface scale changes.
+    // Copy the current listing and focus state into a freshly constructed filer
+    // after the interface scale changes.
     void copyStateFrom(const Filer &other);
 
     virtual void setSelection(int index);
@@ -80,20 +87,13 @@ public:
     // parent alpha tween would set them all)
     void setVisibility(c2d::Visibility visibility, bool tweenPlay = false) override;
 
-    // file picker: files with these extensions listed too, A picks one, X cancels;
-    // the previous directory comes back after
-    void startPick(const std::vector<std::string> &extensions, const std::string &dir, const std::string &hint,
-                   std::function<void(const MediaFile &)> onPick, bool returnToPlayerOnCancel = true);
 
 private:
 
-    void endPick();
-
-    // A on a picked file
-    void pick();
-
-    // a key (or a panel button) action
+    // a key or context-menu action.
     void run(DetailsView::Action action);
+    void openContextMenu();
+    c2d::FloatRect selectedRowBounds() const;
 
     void resetProgress(const MediaFile &file);
 
@@ -110,6 +110,8 @@ private:
 
     // the last playlist used, else a name asked
     void addToPlaylist(const MediaFile &file);
+    void ensureAddToPlaylistDialog();
+    void completeAddToPlaylist(const std::string &name, bool cancelled);
 
     void renamePlaylist(const MediaFile &file);
 
@@ -120,6 +122,55 @@ private:
 
     // Native P2Play library management actions shown by the virtual directory.
     void runP2PlayLibraryAction(const MediaFile &file);
+    void ensureP2PlayDialog();
+    void showP2PlayDialog(const std::string &title, const std::vector<DialogItem> &items,
+                          const std::string &selection = {}, bool preserveFocus = false);
+    void closeP2PlayDialog();
+    void openP2PlaySearchDialog(const std::string &contextPath, bool preserveFocus = false);
+    void openP2PlayPosterSearchDialog(const std::string &contextPath, const std::string &hash,
+                                      const std::string &initialTitle);
+    void rebuildP2PlayPosterSearchDialog();
+    void openP2PlayCategoryDialog(const std::string &contextPath, const std::string &hash);
+    void rebuildP2PlayCategoryDialog();
+    void rebuildP2PlaySearchDialog();
+    void openP2PlayListSelection();
+    void rebuildP2PlayListSelection();
+    void openP2PlayManageLists(bool preserveFocus = false);
+    void rebuildP2PlayManageListsDialog(bool preserveFocus);
+    void rebuildP2PlayManageListActionsDialog();
+    void startP2PlayManageListsRefresh();
+    void applyP2PlayManageListsRefresh();
+    void openP2PlayListPolicy(const std::string &key);
+    void rebuildP2PlayPolicyDialog();
+    void openP2PlaySortFilter(const std::string &contextPath);
+    void rebuildP2PlaySortFilterDialog();
+    void openP2PlayAddDialog(const std::string &contextPath);
+    void handleP2PlayDialogAction(const std::string &action, const std::string &data, int id, int direction);
+    void searchP2PlayCatalog();
+    void loadP2PlaySearchHistory(const std::string &contextPath);
+    void saveP2PlaySearchHistory();
+    void rememberP2PlaySearchQuery(const std::string &query);
+    std::vector<std::string> filteredP2PlaySearchHistory(const std::string &query) const;
+    void returnFromP2PlayManageLists();
+    void refreshP2PlayLibrarySelect(const std::string &contextPath, const std::string &hash);
+    void addP2PlayLink(const std::string &contextPath);
+    void addP2PlayFile(const std::string &contextPath);
+    void showP2PlayCatalogRecord(const std::string &contextPath, const std::string &hash);
+
+    struct P2PlayDialogList {
+        std::string pubkey, name, description;
+        int holders = 0;
+        bool subscribed = false;
+    };
+    struct P2PlayDialogResult {
+        std::string hash, title;
+        int64_t size = 0;
+    };
+    struct P2PlayPosterSuggestion { std::string title, id, label; int year = 0; };
+    enum class P2PlayDialogMode {
+        None, Search, SearchLists, ManageLists, ManageListActions, ManagePolicy, SortFilter, Add,
+        TorrentDetails, PosterSearch, SetCategory
+    };
 
     virtual void enter(int index);
 
@@ -147,6 +198,9 @@ private:
     Highlight *highlight;
     c2d::RectangleShape *scrollBar = nullptr;
     DetailsView *details = nullptr;
+    FilerContextDialog *contextMenu = nullptr;
+    AddToPlaylistDialog *addToPlaylistDialog = nullptr;
+    MediaFile addToPlaylistFile;
     MediaProbe *probe = nullptr;
     float listWidth = 0;
     float item_height;
@@ -169,6 +223,38 @@ private:
     unsigned int torrentsGeneration = 0;
     unsigned int durationsGeneration = 0;
 
+    // One modal surface owns native P2Play workflows. Service rows never become
+    // Filer paths and therefore cannot be persisted as a last location.
+    P2PlayDialog *p2playDialog = nullptr;
+    P2PlayDialogMode p2playDialogMode = P2PlayDialogMode::None;
+    std::string p2playDialogContext, p2playSearchQuery, p2playSearchFocusName,
+                p2playManageKey, p2playManageListsError, p2playDetailsHash,
+                p2playDialogTorrentHash, p2playPosterTitle, p2playCategoryValue;
+    std::vector<P2PlayPosterSuggestion> p2playPosterSuggestions;
+    std::vector<std::string> p2playDialogCategories;
+    std::string p2playSearchHistoryKey, p2playSearchHistoryFile;
+    std::vector<std::string> p2playSearchHistory;
+    int p2playSearchFocusId = -1;
+    int p2playSubscribedListCount = -1;
+    bool p2playSearchRestoreFocus = false;
+    bool p2playDetailsReturnToSearch = false;
+    bool p2playSearchPerformed = false;
+    bool p2playManageReturnToListSelection = false;
+    std::string p2playFilterQuery, p2playFilterCategory = "", p2playFilterSort = "date",
+                p2playFilterOrder = "desc";
+    std::vector<std::string> p2playSelectedLists, p2playCategories, p2playPolicyShards,
+                              p2playPolicyShardNames;
+    std::vector<P2PlayDialogList> p2playDialogLists;
+    std::vector<P2PlayDialogResult> p2playDialogResults;
+    int64_t p2playRecordBudget = 0;
+    std::thread p2playManageListsThread;
+    std::atomic<bool> p2playManageListsRefreshRunning{false};
+    std::atomic<uint64_t> p2playManageListsRefreshGeneration{0};
+    std::mutex p2playManageListsRefreshMutex;
+    bool p2playManageListsRefreshReady = false;
+    std::string p2playManageListsRefreshContext, p2playManageListsRefreshError;
+    std::vector<P2PlayDialogList> p2playManageListsPending;
+
     // Refresh P2Play activity off the render thread while its library root is open.
     std::thread libraryActivityThread;
     std::atomic<bool> libraryActivityRunning{false};
@@ -177,25 +263,26 @@ private:
     // the files with a kept position but no duration (no progress line): probed in turn
     void queueDurations();
 
-    bool picking = false;
-    bool pickReturnToPlayerOnCancel = true;
-    std::vector<std::string> pickExtensions;
-    std::function<void(const MediaFile &)> pickCallback;
-    std::string pickPrevPath;
-    std::string pickPrevSelection;
-    std::vector<int> pickPrevIndexHistory;
-    std::vector<std::string> pickPrevPathHistory;
     float crumbsWidth = 0;
     float safeLeft = 0, safeRight = 0;
 
     bool pointerDown = false;
-    c2d::C2DClock pointerClock;
+    c2d::C2DClock pointerClock, pointerClickClock;
+    int pointerClickIndex = -1;
+    bool pointerClickActive = false;
+    int pointerSelectionAtDown = 0;
+    bool pointerTouchGesture = false;
+    bool pointerDetailsFocusedAtDown = false;
+    c2d::C2DClock selectPressClock;
+    pplay::FilerKeyActivation::Press selectPress;
     bool pointerDragging = false;
     bool pointerInDetails = false;
     bool pointerInCrumbs = false;
     bool pointerInPlayer = false;
     c2d::Vector2f pointerStart;
     c2d::Vector2f pointerLast;
+    c2d::Vector2f pointerContextPosition;
+    bool pointerContextPositionValid = false;
     int pointerStartRow = 0;
     bool pointerListScrolling = false;
 };

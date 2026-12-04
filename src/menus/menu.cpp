@@ -7,6 +7,7 @@
 
 #include "main.h"
 #include "menu.h"
+#include "focus_navigator.h"
 #include "menu_layout.h"
 #include "text_wrap.h"
 #include "round_rect.h"
@@ -131,24 +132,34 @@ int Menu::visibleSlots() {
 
 int Menu::topButtonCount() const {
     int count = 0;
+    int previousGroup = 0;
     for (auto *button: buttons) {
-        if (button->item.enabled && button->item.position == MenuItem::Position::Top) {
-            count++;
+        if (!button->item.enabled || button->item.position != MenuItem::Position::Top) {
+            previousGroup = 0;
+            continue;
         }
+        const int group = button->item.rowGroup;
+        if (group == 0 || group != previousGroup) count++;
+        previousGroup = group;
     }
     return count;
 }
 
 int Menu::topIndexOf(int buttonIndex) const {
     int topIndex = 0;
+    int previousGroup = 0;
     for (int i = 0; i < (int) buttons.size(); i++) {
         if (!buttons[i]->item.enabled || buttons[i]->item.position != MenuItem::Position::Top) {
+            previousGroup = 0;
             continue;
         }
+        const int group = buttons[i]->item.rowGroup;
+        const bool sameRow = group != 0 && group == previousGroup;
         if (i == buttonIndex) {
-            return topIndex;
+            return sameRow ? std::max(0, topIndex - 1) : topIndex;
         }
-        topIndex++;
+        if (!sameRow) topIndex++;
+        previousGroup = group;
     }
     return 0;
 }
@@ -216,7 +227,7 @@ bool Menu::onInput(c2d::Input::Player *players) {
                         pointerSlider = i;
                         buttons[i]->setSliderPreview(part, onOptionSliderPreview(&buttons[i]->item, part));
                     }
-                    highlight->snapTo({0, buttons[index]->getPosition().y});
+                    updateFocusHighlight(true);
                     break;
                 }
             }
@@ -260,7 +271,6 @@ bool Menu::onInput(c2d::Input::Player *players) {
         }
         return true;
     } else if (keys & pplay::InputMap::PointerUp) {
-        Vector2f touch = players[0].touch;
         bool dragged = pointerDragging;
         int button = pointerButton;
         int slider = pointerSlider;
@@ -308,7 +318,7 @@ bool Menu::onInput(c2d::Input::Player *players) {
                     onOptionSelection(&item);
                 }
                 if (index >= 0 && index < (int) buttons.size()) {
-                    highlight->snapTo({0, buttons[index]->getPosition().y});
+                    updateFocusHighlight(true);
                 }
             }
         }
@@ -319,9 +329,21 @@ bool Menu::onInput(c2d::Input::Player *players) {
     } else if (keys & Input::Down) {
         moveSelection(1);
         updateSelectionState();
-    } else if (keys & (Input::Left | Input::Right) && isButtonSelectable(index)
-               && onOptionChange(&buttons[index]->item, (keys & Input::Right) ? 1 : -1)) {
-        buttons[index]->refreshValue();
+    } else if (keys & (Input::Left | Input::Right) && isButtonSelectable(index)) {
+        const int direction = (keys & Input::Right) ? 1 : -1;
+        if (onOptionChange(&buttons[index]->item, direction)) {
+            buttons[index]->refreshValue();
+        } else {
+            std::vector<const pplay::ControlItem *> items;
+            items.reserve(buttons.size());
+            for (const auto *button : buttons) items.push_back(&button->item);
+            const int next = pplay::FocusNavigator::move(items, index,
+                direction > 0 ? pplay::FocusDirection::Right : pplay::FocusDirection::Left, false);
+            if (next != index) {
+                index = next;
+                updateSelectionState();
+            }
+        }
     } else if (keys & Input::A && isButtonSelectable(index)) {
         if (buttons[index]->item.slider >= 0) {
             onOptionSliderReset(&buttons[index]->item);
@@ -336,7 +358,7 @@ bool Menu::onInput(c2d::Input::Player *players) {
     }
     skipEnsure = false;
     if (index >= 0 && index < (int) buttons.size()) {
-        highlight->tweenTo({0, buttons[index]->getPosition().y});
+        updateFocusHighlight();
     }
 
     return true;
@@ -431,7 +453,7 @@ void Menu::setVisibility(c2d::Visibility visibility, bool tweenPlay) {
         if (index >= 0 && index < (int) buttons.size()) {
             // Re-target the existing tween as well as the position. A tween left active
             // when the menu was hidden must not carry the highlight to its stale endpoint.
-            highlight->tweenTo({0, buttons[index]->getPosition().y});
+            updateFocusHighlight();
         }
     }
 }
@@ -458,35 +480,25 @@ void Menu::moveSelection(int direction) {
     if (buttons.empty()) {
         return;
     }
-    // a held key stops on the last item, a new press wraps
-    if (pplay::InputMap::isRepeat()) {
-        int ahead = index + direction;
-        while (ahead >= 0 && ahead < (int) buttons.size() && !isButtonSelectable(ahead)) {
-            ahead += direction;
-        }
-        if (ahead < 0 || ahead >= (int) buttons.size()) {
-            return;
-        }
-    }
     moveDirection = direction;
     moveWrapped = false;
     skipEnsure = false;
 
-    int next = index;
-    do {
-        next += direction;
-        if (next < 0 || next >= (int) buttons.size()) {
-            // wrapped: the other end shown
-            next = next < 0 ? (int) buttons.size() - 1 : 0;
-            moveWrapped = true;
+    std::vector<const pplay::ControlItem *> items;
+    items.reserve(buttons.size());
+    for (const auto *button : buttons) items.push_back(&button->item);
+    const int next = pplay::FocusNavigator::move(items, index,
+        direction > 0 ? pplay::FocusDirection::Down : pplay::FocusDirection::Up,
+        !pplay::InputMap::isRepeat());
+
+    if (next != index) {
+        moveWrapped = (direction > 0 && next < index) || (direction < 0 && next > index);
+        if (moveWrapped) {
             skipEnsure = true;
-            scrollOffset = next == 0 ? 0 : (float) std::max(0, topButtonCount() - visibleSlots()) * itemHeight();
+            scrollOffset = next == 0 ? 0
+                : static_cast<float>(std::max(0, topButtonCount() - visibleSlots())) * itemHeight();
             updateScroll();
         }
-    } while (!isButtonSelectable(next) && next != index);
-
-    if (isButtonSelectable(next)) {
-        moveWrapped = (direction > 0 && next < index) || (direction < 0 && next > index);
         index = next;
     }
 }
@@ -498,18 +510,37 @@ void Menu::updateScroll() {
     const int startSlot = std::max(0, (int) (scrollOffset / height + 0.5f));
 
     int topIndex = 0;
-    for (auto &button: buttons) {
-        if (button->item.position != MenuItem::Position::Top) {
+    for (size_t i = 0; i < buttons.size();) {
+        auto *first = buttons[i];
+        if (first->item.position != MenuItem::Position::Top) {
+            ++i;
             continue;
         }
-        if (!button->item.enabled) {
-            button->setVisibility(Visibility::Hidden);
-            continue;
+        const int group = first->item.rowGroup;
+        size_t end = i + 1;
+        if (group != 0) {
+            while (end < buttons.size() && buttons[end]->item.position == MenuItem::Position::Top &&
+                   buttons[end]->item.rowGroup == group) ++end;
         }
+        bool rowEnabled = false;
+        for (size_t j = i; j < end; ++j) rowEnabled = rowEnabled || buttons[j]->item.enabled;
         const float y = top + (float) (topIndex - startSlot) * height;
-        button->setPosition(0, y);
-        button->setVisibility(y + height > top && y < bottom ? Visibility::Visible : Visibility::Hidden);
-        topIndex++;
+        const float gap = group != 0 ? 8.0f * main->getMenuScaling().x : 0.0f;
+        const float width = (getSize().x - gap * static_cast<float>(end - i - 1)) /
+                            static_cast<float>(end - i);
+        for (size_t j = i; j < end; ++j) {
+            auto *button = buttons[j];
+            if (!button->item.enabled) {
+                button->setVisibility(Visibility::Hidden);
+                continue;
+            }
+            const float x = group != 0 ? static_cast<float>(j - i) * (width + gap) : 0.0f;
+            button->setPosition(x, y);
+            button->setVisibility(rowEnabled && y + height > top && y < bottom
+                                  ? Visibility::Visible : Visibility::Hidden);
+        }
+        if (rowEnabled) topIndex++;
+        i = end;
     }
 
     // the bottom ones: half a row under the list when it fits, else at the bottom
@@ -573,6 +604,36 @@ void Menu::updateSelectionState() {
     }
 }
 
+bool Menu::hasPointerCapture() const {
+    return pointerDown;
+}
+
+void Menu::updateFocusHighlight(bool snap) {
+    if (highlight == nullptr) return;
+    if (buttons.empty() || index < 0 || index >= (int) buttons.size()) {
+        highlight->resize({getSize().x, itemHeight()});
+        highlight->setPosition(0, menuTop());
+        return;
+    }
+
+    MenuButton *button = buttons[index];
+    const bool grouped = button->item.rowGroup != 0;
+    const c2d::Vector2f size{grouped ? button->getSize().x : getSize().x, itemHeight()};
+    if (highlight->getSize().x != size.x || highlight->getSize().y != size.y) {
+        highlight->resize(size);
+    }
+    const auto position = button->getPosition();
+    const c2d::Vector2f target{grouped ? position.x : 0.0f, position.y};
+    if (snap && !grouped) {
+        // Keep the established full-row snap path for ordinary menu items.
+        highlight->snapTo({0, buttons[index]->getPosition().y});
+    } else if (snap) {
+        highlight->snapTo(target);
+    } else {
+        highlight->tweenTo(target);
+    }
+}
+
 void Menu::showCurrent(MenuButton *button) {
     current->setVisibility(button->isVisible() ? Visibility::Visible : Visibility::Hidden);
     current->tweenTo(button->getPosition());
@@ -624,12 +685,31 @@ void Menu::setItems(const std::vector<MenuItem> &list) {
     const unsigned int fontSize = main->getMenuFontSize(compact ? Main::FontSize::Small : Main::FontSize::Medium);
     FloatRect top = {0, menuTop(), Menu::getSize().x, height};
     FloatRect bottom = {0, Menu::getSize().y - pplay::MenuLayout::kBottomPadding * main->getMenuScaling().y, Menu::getSize().x, height};
-    for (auto &item: items) {
+    for (size_t i = 0; i < items.size();) {
+        const auto &item = items[i];
         FloatRect &rect = item.position == MenuItem::Position::Top ? top : bottom;
-        auto *button = new MenuButton(main, item, rect, fontSize);
-        Menu::add(button);
-        buttons.push_back(button);
+        const int group = item.rowGroup;
+        size_t end = i + 1;
+        if (item.position == MenuItem::Position::Top && group != 0) {
+            while (end < items.size() && items[end].position == MenuItem::Position::Top &&
+                   items[end].rowGroup == group) ++end;
+        }
+        const size_t count = end - i;
+        const float gap = group != 0 ? 8.0f * main->getMenuScaling().x : 0.0f;
+        const float width = (rect.width - gap * static_cast<float>(count - 1)) /
+                            static_cast<float>(count);
+        for (size_t j = i; j < end; ++j) {
+            FloatRect cell = rect;
+            if (group != 0) {
+                cell.left = rect.left + static_cast<float>(j - i) * (width + gap);
+                cell.width = width;
+            }
+            auto *button = new MenuButton(main, items[j], cell, fontSize);
+            Menu::add(button);
+            buttons.push_back(button);
+        }
         rect.top += item.position == MenuItem::Position::Top ? height : -height;
+        i = end;
     }
 
     index = findFirstSelectableIndex();
@@ -662,8 +742,9 @@ void Menu::setItems(const std::vector<MenuItem> &list) {
     ensureSelectionVisible();
     updateScroll();
     if (!buttons.empty()) {
-        highlight->tweenTo({0, buttons[index]->getPosition().y});
+        updateFocusHighlight();
     } else {
+        highlight->resize({getSize().x, itemHeight()});
         highlight->setPosition(0, menuTop());
     }
 }
@@ -671,8 +752,15 @@ void Menu::fit() {
     // as high as the title and the items (the bottom ones half a row apart), centered
     const float sc = main->getMenuScaling().y, h = itemHeight();
     int topItems = 0, bottomItems = 0;
+    int previousTopGroup = 0;
     for (auto *button: buttons) {
-        topItems += button->item.enabled && button->item.position == MenuItem::Position::Top;
+        if (button->item.enabled && button->item.position == MenuItem::Position::Top) {
+            const int group = button->item.rowGroup;
+            if (group == 0 || group != previousTopGroup) topItems++;
+            previousTopGroup = group;
+        } else if (button->item.position == MenuItem::Position::Top) {
+            previousTopGroup = 0;
+        }
         bottomItems += button->item.position == MenuItem::Position::Bottom;
     }
     float titleBottom = title->getPosition().y + std::max((float) title->getCharacterSize(), title->getLocalBounds().height);
@@ -755,7 +843,7 @@ void Menu::select(const std::string &name) {
             updateSelectionState();
             ensureSelectionVisible();
             updateScroll();
-            highlight->tweenTo({0, buttons[index]->getPosition().y});
+            updateFocusHighlight();
             return;
         }
     }
@@ -768,7 +856,7 @@ void Menu::selectId(int id) {
             updateSelectionState();
             ensureSelectionVisible();
             updateScroll();
-            highlight->tweenTo({0, buttons[index]->getPosition().y});
+            updateFocusHighlight();
             return;
         }
     }
@@ -787,6 +875,6 @@ void Menu::reset() {
     skipEnsure = false;
     updateScroll();
     if (!buttons.empty()) {
-        highlight->tweenTo({0, buttons[index]->getPosition().y});
+        updateFocusHighlight();
     }
 }

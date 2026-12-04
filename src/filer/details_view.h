@@ -14,6 +14,7 @@
 #include "cross2d/c2d.h"
 #include "media_file.h"
 #include "details_cache.h"
+#include "scroll_state.h"
 
 class Main;
 
@@ -56,10 +57,17 @@ public:
         WatchedFolder,
         EditP2PlayTitle,
         EditP2PlayCategory,
+        SearchP2PlayPoster,
+        SetP2PlayCategory,
         RemoveP2PlayTorrent,
         RefreshMetadata,
-        SetTorrentPoster
+        SetTorrentPoster,
+        DeleteP2PlayPoster,
+        ContextMenu
     };
+
+    // Canonical action used by the Filer when a row opens its context menu.
+    static constexpr Action contextMenuAction() noexcept { return Action::ContextMenu; }
 
     DetailsView(Main *main, const c2d::FloatRect &rect);
 
@@ -68,6 +76,7 @@ public:
     void setFile(const MediaFile &file);
     bool requestCatalogMetadataRefresh();
     bool requestSetTorrentPoster();
+    bool requestDeleteTorrentPoster();
 
     // the directory picture (PosterLoader url) of the next files, "" for none
     void setFolderCover(const std::string &url) { folderCover = url; }
@@ -81,6 +90,15 @@ public:
     bool isFocused() const { return focused; }
 
     void setFocused(bool focused);
+
+    struct ContextAction {
+        Action action = Action::None;
+        unsigned int keys = 0;
+        std::string label;
+        bool enabled = true;
+    };
+    std::vector<ContextAction> getContextActions();
+    bool glyphsAreVisible() const;
 
     // the filer picks a file (external tracks)
     void setPicking(bool value) { picking = value; }
@@ -136,6 +154,8 @@ private:
     bool catalogPending = false;
     bool catalogRequestTagsOnly = false;
     bool catalogSetTorrentPosterRequested = false;
+    bool catalogDeleteTorrentPosterRequested = false;
+    bool catalogCanDeleteTorrentPoster = false;
     // Small route-aware metadata LRU. Poster bytes are never retained here: only
     // their key is cached, while PosterCache owns the disk-backed image lifecycle.
     pplay::BoundedDetailsCache<std::string,
@@ -158,14 +178,13 @@ private:
     c2d::RectangleShape *posterFrame;
     c2d::Text *detailsText;
     c2d::RectangleShape *scrollBar;
-    c2d::RectangleShape *separator;
     KeyHints *hints;
 
     bool focused = false;
     bool picking = false;
     // focused: -1 the content, else a hint button
     int button = -1;
-    float scroll = 0;
+    pplay::ScrollState scrollState;
     float scrollShown = 0;
     float contentTop = 0;
     float contentHeight = 0;
@@ -179,7 +198,6 @@ private:
     unsigned int savedGeneration = 0;
     bool pointerDown = false;
     bool pointerDragging = false;
-    bool pointerOnHints = false;
     c2d::Vector2f pointerStart;
     c2d::Vector2f pointerLast;
 };

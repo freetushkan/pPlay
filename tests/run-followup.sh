@@ -36,6 +36,10 @@ python3 tests/p2play_wait_overlay.py
 python3 tests/menu_network_focus.py
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/menus tests/menu_layout.cpp -o "$TMP/menu-layout"
 "$TMP/menu-layout"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/ui tests/focus_navigator.cpp -o "$TMP/focus-navigator"
+"$TMP/focus-navigator"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/ui tests/scroll_state.cpp -o "$TMP/scroll-state"
+"$TMP/scroll-state"
 g++ -std=c++17 -pthread -I"$CORE/src/core" tests/p2play_http_shutdown.cpp "$CORE/src/core/http.cpp" -o "$TMP/http"
 for scenario in 0 1 2; do timeout 5 "$TMP/http" "$scenario"; done
 incs=(-Ilibcross2d/include -Ilibcross2d/source/platforms/glad/gl2/include)

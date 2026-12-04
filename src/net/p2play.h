@@ -28,6 +28,7 @@ namespace pplay::P2Play {
     // Owner-only server engine settings exposed by /api/v1/settings.
     struct EngineSettings {
         int64_t cacheSize = 128ll << 20;
+        int cacheTtlDays = 7;
         int readAhead = 95;
         int preloadCache = 50;
         bool useDisk = false;
@@ -52,9 +53,14 @@ namespace pplay::P2Play {
         int uploadRateLimit = 0;
         bool disableUpload = false;
     };
+    struct MetadataSuggestion {
+        std::string title, id;
+        int year = 0;
+    };
     struct CatalogDetails {
         std::string title, description, posterBytes, posterCacheKey, posterSource, torrentLink;
         std::string descriptionError, posterError, provenance;
+        bool canDeleteTorrentPoster = false;
         int64_t size = 0, date = 0;
         int files = 0;
         double imdbRating = 0.0, kinopoiskRating = 0.0;
@@ -65,6 +71,16 @@ namespace pplay::P2Play {
         std::string pubkey, name, description;
         bool meta = false;
         std::vector<std::string> includes;
+    };
+    struct DiscoveredCatalogList {
+        CatalogList list;
+        int holders = 0;
+        bool subscribed = false;
+    };
+    struct CatalogSearchResult {
+        std::string hash, title;
+        int64_t size = 0;
+        std::vector<std::string> tags;
     };
 
     struct ShardInfo {
@@ -133,6 +149,14 @@ namespace pplay::P2Play {
                                   const std::vector<std::string> &selectedLists = {});
     bool getCatalogLists(const std::string &contextPath, int timeout,
                          std::vector<CatalogList> *lists, std::string *error);
+    bool getDiscoveredCatalogLists(const std::string &contextPath, int timeout,
+                                   std::vector<DiscoveredCatalogList> *lists, std::string *error);
+    bool getCatalogListStatus(const std::string &contextPath, const std::string &key, int timeout,
+                              std::string *status, std::string *error);
+    bool searchCatalogRecords(const std::string &contextPath, const std::string &query,
+                              const std::vector<std::string> &selectedLists, int timeout,
+                              std::vector<CatalogSearchResult> *records, std::string *error,
+                              int limit = 500);
     // Name cached from list metadata/status requests or an already-visible parent row;
     // breadcrumb reads never do network I/O.
     std::string cachedCatalogListName(const std::string &contextPath, const std::string &pubkey);
@@ -178,7 +202,7 @@ namespace pplay::P2Play {
         int limit = 1000;
     };
     bool getLibrary(const std::string &contextPath, int timeout, std::vector<LibraryTorrent> *torrents,
-                    std::string *error, const LibraryQuery &query = LibraryQuery{});
+                    std::string *error, const LibraryQuery &query = LibraryQuery{}, int *total = nullptr);
     // Refresh activity while a full or filtered library listing is visible.
     // The UI reads the cached state/generation and never requests activity per row.
     bool isLibraryListingPath(const std::string &path);
@@ -188,13 +212,21 @@ namespace pplay::P2Play {
     unsigned int libraryActivityGeneration(const std::string &path);
     // Latest byte/sec sample from the account-scoped library listing cache.
     bool libraryDownloadSpeed(const std::string &path, double *bytesPerSecond);
+    bool libraryUploadSpeed(const std::string &path, double *bytesPerSecond);
     bool getLibraryCategories(const std::string &contextPath, int timeout, std::vector<std::string> *categories,
                               std::string *error);
     bool updateTorrent(const std::string &contextPath, const std::string &hash,
                        const std::string &title, bool updateTitle,
                        const std::string &category, bool updateCategory,
                        int timeout, std::string *error);
+    bool getMetadataSuggestions(const std::string &contextPath, const std::string &title,
+                                int timeout, std::vector<MetadataSuggestion> *suggestions,
+                                std::string *error);
+    bool updateTorrentProviderMetadata(const std::string &contextPath, const std::string &hash,
+                                       const std::string &originalTitle, const std::string &imdbId,
+                                       int timeout, std::string *error);
     bool deleteTorrent(const std::string &contextPath, const std::string &hash, int timeout, std::string *error);
+    bool deleteTorrentPoster(const std::string &contextPath, const std::string &hash, int timeout, std::string *error);
     bool addTorrentFile(const std::string &contextPath, const std::string &localFilePath, int timeout,
                         TorrentInfo *torrent, std::string *error);
     // Filer virtual paths used for native library browsing and management.
@@ -229,6 +261,9 @@ namespace pplay::P2Play {
     bool isLibraryFilePath(const std::string &filePath);
     bool getTorrentFileProgress(const std::string &filePath, int timeout,
                                 std::map<int, PlaybackProgress> *progress, std::string *error);
+    void requestTorrentFileProgress(const std::string &filePath, int timeout);
+    bool cachedTorrentFileProgress(const std::string &filePath, PlaybackProgress *progress);
+    unsigned int torrentFileProgressGeneration();
     bool getFileMediaInfo(const std::string &filePath, int timeout, FileMediaInfo *media, std::string *error);
     bool setFileAsTorrentPoster(const std::string &filePath, int timeout, std::string *error);
     std::string fileCoverPath(const std::string &filePath);

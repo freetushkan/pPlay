@@ -101,14 +101,20 @@ namespace {
     // tap during a long frame (the state read after it has none) not lost
     unsigned int g_pressed = 0, g_seen = 0;
     bool g_textInput = false;
+    bool g_inlineTextInput = false;
+    std::string g_textBuffer;
+    unsigned int g_textBackspaces = 0;
     std::atomic<bool> g_fullscreenToggle{false};
+    std::atomic<bool> g_quitRequested{false};
     c2d::Input *g_input = nullptr;
 
     bool g_pointerDown = false;
     bool g_pointerPressed = false;
-    bool g_pointerIsFinger = false;
+    bool g_pointerGestureTouch = false;
     bool g_pointerReleased = false;
+    bool g_pointerContextReleased = false;
     c2d::Vector2f g_pointerPosition;
+    c2d::Vector2f g_pointerContextPosition;
     SDL_FingerID g_pointerFinger = 0;
     SDL_TouchID g_pointerTouch = 0;
 
@@ -146,7 +152,8 @@ namespace {
 
     bool isKeyboardMapped(SDL_Scancode scancode) {
 #if !defined(NO_KEYBOARD) || defined(__ANDROID__)
-        for (const auto &map: g_keyboard) {
+        const auto &mapping = g_inlineTextInput ? g_textKeyboard : g_keyboard;
+        for (const auto &map: mapping) {
             if (map.value == (int) scancode) {
                 return true;
             }
@@ -487,6 +494,7 @@ namespace {
     // other devices auto repeat, with a debounce (CEC remotes may report a held key
     // as quick release/press)
 #define DEBOUNCE_MS 120
+#define LONG_PRESS_DEBOUNCE_MS 450
 #define STICK_DEADZONE 16000
 #define MIRROR_MS 400
     c2d::C2DClock *g_mirrorClock = nullptr;
@@ -499,6 +507,20 @@ namespace {
     bool g_extraRepeat = false;
     bool g_repeat = false;
     bool g_filerNavigation = false;
+    unsigned int g_longPressHeld = 0;
+    unsigned int g_currentHeld = 0;
+    c2d::C2DClock *g_longPressReleaseClock = nullptr;
+
+    void updateLongPressHeld(unsigned int held) {
+        if (g_longPressReleaseClock == nullptr) g_longPressReleaseClock = new c2d::C2DClock();
+        if (held & Input::Button::A) {
+            g_longPressHeld |= Input::Button::A;
+            g_longPressReleaseClock->restart();
+        } else if ((g_longPressHeld & Input::Button::A) &&
+                   g_longPressReleaseClock->getElapsedTime().asMilliseconds() >= LONG_PRESS_DEBOUNCE_MS) {
+            g_longPressHeld &= ~Input::Button::A;
+        }
+    }
 
     unsigned int extraFire(unsigned int held) {
         if (g_extraClock == nullptr) {
@@ -508,7 +530,10 @@ namespace {
         }
         unsigned int fire = 0;
         unsigned int pressed = held & ~g_extraHeld;
-        bool bounce = pressed && g_extraHeld == 0 && g_releaseClock->getElapsedTime().asMilliseconds() < DEBOUNCE_MS;
+        const int debounceMs = ((held | g_extraHeld) & Input::Button::A) != 0
+            ? LONG_PRESS_DEBOUNCE_MS : DEBOUNCE_MS;
+        bool bounce = pressed && g_extraHeld == 0 &&
+            g_releaseClock->getElapsedTime().asMilliseconds() < debounceMs;
         g_extraRepeat = false;
         if (pressed && !bounce) {
             fire = held;
@@ -533,6 +558,16 @@ namespace {
     int onEvent(void *, SDL_Event *event) {
         char buf[256];
 
+        // Window close and Alt+F4 always request application shutdown. Record them
+        // before any modal text editor or input mapping can consume the event.
+        if (event->type == SDL_QUIT ||
+            (event->type == SDL_WINDOWEVENT && event->window.event == SDL_WINDOWEVENT_CLOSE) ||
+            (event->type == SDL_KEYDOWN && event->key.keysym.sym == SDLK_F4 &&
+             (event->key.keysym.mod & KMOD_ALT) != 0)) {
+            g_quitRequested.store(true, std::memory_order_release);
+            return 1;
+        }
+
         // SDL synthesizes mouse events for touch on Android. Do not feed those
         // alongside SDL_FINGER events: the two coordinate streams can interleave and
         // make a single drag jump or reverse direction.
@@ -549,15 +584,20 @@ namespace {
         // Pointer coordinates are stored in the same window space as libcross2d's touch.
         if (event->type == SDL_MOUSEBUTTONDOWN) {
             if (event->button.button == SDL_BUTTON_LEFT) {
+                g_pointerGestureTouch = false;
                 { c2d::Vector2f p = mousePosition(event->button.x, event->button.y); setPointer(p.x, p.y, true, true); }
-            } else if (event->button.button == SDL_BUTTON_RIGHT && !g_textInput) {
-                addPending(Input::Button::B);
             }
         } else if (event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_LEFT) {
             { c2d::Vector2f p = mousePosition(event->button.x, event->button.y); setPointer(p.x, p.y, false); }
+        } else if (event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_RIGHT
+                   && (!g_textInput || g_inlineTextInput)) {
+            g_pointerGestureTouch = false;
+            g_pointerContextPosition = mousePosition(event->button.x, event->button.y);
+            g_pointerContextReleased = true;
+            addPending(pplay::InputMap::PointerContext);
         } else if (event->type == SDL_MOUSEMOTION && g_pointerDown) {
             { c2d::Vector2f p = mousePosition(event->motion.x, event->motion.y); setPointer(p.x, p.y, true); }
-        } else if (event->type == SDL_MOUSEWHEEL && !g_textInput) {
+        } else if (event->type == SDL_MOUSEWHEEL && (!g_textInput || g_inlineTextInput)) {
             int vertical = event->wheel.y;
             int horizontal = event->wheel.x;
 #if SDL_VERSION_ATLEAST(2, 0, 4)
@@ -576,7 +616,7 @@ namespace {
             c2d::Vector2f pos = fingerPosition(event->tfinger);
             g_pointerFinger = event->tfinger.fingerId;
             g_pointerTouch = event->tfinger.touchId;
-            g_pointerIsFinger = true;
+            g_pointerGestureTouch = true;
             setPointer(pos.x, pos.y, true, true);
         } else if (event->type == SDL_FINGERMOTION
                    && event->tfinger.fingerId == g_pointerFinger && event->tfinger.touchId == g_pointerTouch) {
@@ -586,15 +626,39 @@ namespace {
                    && event->tfinger.fingerId == g_pointerFinger && event->tfinger.touchId == g_pointerTouch) {
             c2d::Vector2f pos = fingerPosition(event->tfinger);
             setPointer(pos.x, pos.y, false);
-            g_pointerIsFinger = false;
             g_pointerFinger = 0;
             g_pointerTouch = 0;
         }
 
-        // Text editors consume their own keyboard/controller events, but keep the
-        // pointer stream alive so their visible OK / Cancel controls work on touch
-        // screens and with a mouse.
-        if (g_textInput) {
+        // Inline fields receive SDL text separately while ordinary navigation
+        // keys still pass through the temporary text-entry mapping.
+        if (g_inlineTextInput && event->type == SDL_TEXTINPUT) {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_textBuffer += event->text.text;
+            return 1;
+        }
+        if (g_inlineTextInput && event->type == SDL_KEYDOWN) {
+            const SDL_Keycode key = event->key.keysym.sym;
+            const bool ctrl = (event->key.keysym.mod & KMOD_CTRL) != 0;
+            if (key == SDLK_BACKSPACE) {
+                std::lock_guard<std::mutex> lock(g_mutex);
+                ++g_textBackspaces;
+                return 1;
+            }
+            if (ctrl && (key == SDLK_v) && SDL_HasClipboardText()) {
+                char *clipboard = SDL_GetClipboardText();
+                std::string pasted = clipboard != nullptr ? clipboard : "";
+                SDL_free(clipboard);
+                std::replace(pasted.begin(), pasted.end(), '\r', ' ');
+                std::replace(pasted.begin(), pasted.end(), '\n', ' ');
+                std::lock_guard<std::mutex> lock(g_mutex);
+                g_textBuffer += pasted;
+                return 1;
+            }
+        }
+
+        // The blocking platform editor owns all keyboard/controller navigation.
+        if (g_textInput && !g_inlineTextInput) {
             return 1;
         }
 
@@ -610,7 +674,7 @@ namespace {
             }
 #endif
             for (const auto &map: g_keycodes) {
-                if (map.code == sym) {
+                if (map.code == sym && !(g_inlineTextInput && sym == SDLK_SPACE)) {
                     if (!event->key.repeat || (map.button & pplay::InputMap::Media) == 0) {
                         addPending(map.button);
                     }
@@ -619,7 +683,8 @@ namespace {
             }
 #if !defined(NO_KEYBOARD) || defined(__ANDROID__)
             if (!event->key.repeat) {
-                for (const auto &map: g_keyboard) {
+                const auto &mapping = g_inlineTextInput ? g_textKeyboard : g_keyboard;
+                for (const auto &map: mapping) {
                     if (map.value == (int) scancode) {
                         std::lock_guard<std::mutex> lock(g_mutex);
                         g_pressed |= map.button;
@@ -627,7 +692,7 @@ namespace {
                 }
             }
 #endif
-            if (!event->key.repeat && !isKeyboardMapped(scancode)) {
+            if (!event->key.repeat && !g_inlineTextInput && !isKeyboardMapped(scancode)) {
                 snprintf(buf, sizeof(buf),
                          "key \"%s\": scancode {Input::Button::?, (SDL_Scancode) %d}, "
                          "keycode {(SDL_Keycode) 0x%x, Button::?}",
@@ -703,6 +768,10 @@ namespace pplay::InputMap {
         return g_pointerDown;
     }
 
+    bool isPointerTouch() {
+        return g_pointerGestureTouch;
+    }
+
     c2d::Vector2f pointerPosition() {
         return g_pointerPosition;
     }
@@ -718,17 +787,34 @@ namespace pplay::InputMap {
         return true;
     }
 
+    bool takePointerContext(c2d::Vector2f *position) {
+        if (!g_pointerContextReleased) {
+            return false;
+        }
+        if (position != nullptr) {
+            *position = g_pointerContextPosition;
+        }
+        g_pointerContextReleased = false;
+        return true;
+    }
+
     unsigned int update() {
         unsigned int held = pollDevices();
-#ifdef __ANDROID__
-        if (!g_textInput) {
+        unsigned int keyboardHeld = 0;
+#if defined(__LINUX__) || defined(__ANDROID__)
+        if (!g_textInput || g_inlineTextInput) {
             const Uint8 *keys = SDL_GetKeyboardState(nullptr);
-            for (const auto &map: g_keyboard) {
+            const auto &mapping = g_inlineTextInput ? g_textKeyboard : g_keyboard;
+            for (const auto &map: mapping) {
                 if (keys[map.value]) {
-                    held |= map.button;
+                    keyboardHeld |= map.button;
                 }
             }
         }
+#endif
+#ifdef __ANDROID__
+        // Android has no libcross2d keyboard poll; retain the repeat path as well.
+        held |= keyboardHeld;
 #endif
 #ifdef __PS4__
         const unsigned int remoteHeld = pollPs4Remote();
@@ -750,6 +836,7 @@ namespace pplay::InputMap {
         };
         auto *mainPad = g_input != nullptr ? (SDL_GameController *) g_input->getPlayer(0)->data : nullptr;
         SDL_Joystick *mainJoy = mainPad ? SDL_GameControllerGetJoystick(mainPad) : nullptr;
+        unsigned int mainHeld = 0;
         for (auto &d: g_devices) {
             if (d.joy != mainJoy) {
                 held |= mapped(d.pad);
@@ -762,7 +849,7 @@ namespace pplay::InputMap {
                 g_mirrorClock = new c2d::C2DClock();
             }
             const int now = (int) g_mirrorClock->getElapsedTime().asMilliseconds();
-            const unsigned int mainHeld = mapped(mainPad);
+            mainHeld = mapped(mainPad);
             for (int bit = 0; bit < 32; bit++) {
                 if (mainHeld & (1u << bit)) {
                     g_mainLastMs[bit] = now;
@@ -776,6 +863,11 @@ namespace pplay::InputMap {
         // Keep the remote independent from the DS4 mirror suppression above.
         held |= remoteHeld;
 #endif
+        // The raw snapshot includes the main SDL gamepad and keyboard. Keep it separate
+        // from extraFire(), which must not synthesize duplicate key repeats.
+        const unsigned int currentHeld = held | mainHeld | keyboardHeld;
+        g_currentHeld = currentHeld;
+        updateLongPressHeld(currentHeld);
         unsigned int fire = extraFire(held);
         if (fire) {
             pplay::Utility::log(pplay::Utility::LogLevel::Debug,
@@ -819,6 +911,14 @@ namespace pplay::InputMap {
         return g_extraRepeat;
     }
 
+    bool isButtonHeld(unsigned int buttons) {
+        return (g_longPressHeld & buttons) == buttons;
+    }
+
+    bool isButtonDown(unsigned int buttons) {
+        return (g_currentHeld & buttons) == buttons;
+    }
+
     void noteSeen(unsigned int buttons) {
         if (buttons != Input::Button::Delay) {
             std::lock_guard<std::mutex> lock(g_mutex);
@@ -843,6 +943,10 @@ namespace pplay::InputMap {
 
     bool takeFullscreenToggle() {
         return g_fullscreenToggle.exchange(false);
+    }
+
+    bool takeQuitRequested() {
+        return g_quitRequested.exchange(false, std::memory_order_acq_rel);
     }
 
     std::string buttonIcon(unsigned int buttons) {
@@ -946,6 +1050,9 @@ namespace pplay::InputMap {
     }
 
     void setTextInput(bool active) {
+        if (g_inlineTextInput) {
+            setInlineTextInput(false);
+        }
         if (g_textInput == active) return;
         g_textInput = active;
 #ifndef NO_KEYBOARD
@@ -953,6 +1060,36 @@ namespace pplay::InputMap {
             g_input->setKeyboardMapping(active ? g_textKeyboard : g_keyboard);
         }
 #endif
+    }
+
+    void setInlineTextInput(bool active) {
+        if (!active && !g_inlineTextInput) return;
+        if (active && g_inlineTextInput && g_textInput) return;
+        if (active && g_textInput && !g_inlineTextInput) return;
+        const bool wasInline = g_inlineTextInput;
+        g_inlineTextInput = active;
+        g_textInput = active;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_textBuffer.clear();
+            g_textBackspaces = 0;
+        }
+        if (active && !wasInline) SDL_StartTextInput();
+        else if (!active && wasInline) SDL_StopTextInput();
+#ifndef NO_KEYBOARD
+        if (g_input != nullptr) {
+            g_input->setKeyboardMapping(active ? g_textKeyboard : g_keyboard);
+        }
+#endif
+    }
+
+    TextInputEvents takeTextInputEvents() {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        TextInputEvents events;
+        events.text.swap(g_textBuffer);
+        events.backspaces = g_textBackspaces;
+        g_textBackspaces = 0;
+        return events;
     }
 
     std::string toString(unsigned int buttons) {

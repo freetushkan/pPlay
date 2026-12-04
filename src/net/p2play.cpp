@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cctype>
 #include <cmath>
 #include <ctime>
@@ -940,7 +941,7 @@ namespace pplay::P2Play {
     }
     bool isContinueWatchingPath(const std::string &path) {
         const auto p = pathParts(path);
-        return p.size() == 2 && p[0] == ".p2play" && p[1] == "progress";
+        return pplay::P2PlayActivity::isHistoryRoot(p);
     }
     std::string progressLabel(const std::string &path) {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -979,7 +980,7 @@ namespace pplay::P2Play {
         if (query.query.empty() && query.category.empty() &&
             (query.sort.empty() || query.sort == "date") &&
             (query.order.empty() || query.order == "desc")) {
-            return virtualPath(root, {".p2play", "library"});
+            return root;
         }
         const std::vector<std::string> parts = {
             ".p2play", "library", "q-" + query.query,
@@ -1155,6 +1156,141 @@ namespace pplay::P2Play {
         });
         return true;
     }
+    bool getDiscoveredCatalogLists(const std::string &contextPath, int timeout,
+                                   std::vector<DiscoveredCatalogList> *lists, std::string *error) {
+        if (lists == nullptr || error == nullptr) return false;
+        lists->clear();
+        error->clear();
+        const std::string context = rootOf(contextPath);
+        if (context.empty()) {
+            *error = "P2Play network path is invalid";
+            return false;
+        }
+
+        // Preserve subscribed inventory even if public discovery temporarily omits it.
+        std::vector<CatalogList> subscribed;
+        if (!getCatalogLists(contextPath, timeout, &subscribed, error)) return false;
+        std::map<std::string, DiscoveredCatalogList> byKey;
+        for (auto &entry : subscribed) {
+            DiscoveredCatalogList item;
+            item.list = std::move(entry);
+            item.subscribed = true;
+            byKey[item.list.pubkey] = std::move(item);
+        }
+
+        json answer;
+        if (!apiJson(cleanRoot(context), context, "/api/v1/lists/discover", "GET",
+                     noBody(), timeout, &answer, error)) return false;
+        const json *items = nullptr;
+        if (!answer.is_object() || !arrayAt(answer, "lists", &items)) {
+            *error = "P2Play discovery response has no lists array";
+            return false;
+        }
+        for (const auto &value : *items) {
+            if (!value.is_object() || !value.value("pubkey", json()).is_string()) continue;
+            const std::string key = value["pubkey"].get<std::string>();
+            if (!listKey(key)) continue;
+            auto &item = byKey[key];
+            item.list.pubkey = key;
+            const auto name = value.value("name", json());
+            if (name.is_string() && !name.get<std::string>().empty()) {
+                item.list.name = name.get<std::string>();
+                rememberListName(context, key, item.list.name);
+            } else if (item.list.name.empty()) {
+                item.list.name = key.substr(0, 12);
+            }
+            const auto description = value.value("description", json());
+            if (description.is_string()) item.list.description = description.get<std::string>();
+            const auto holders = value.value("holders", json(0));
+            if (holders.is_number_integer()) {
+                const int64_t count = holders.get<int64_t>();
+                item.holders = static_cast<int>(std::max<int64_t>(0, std::min<int64_t>(
+                    count, std::numeric_limits<int>::max())));
+            } else if (holders.is_array()) {
+                item.holders = static_cast<int>(std::min<size_t>(
+                    holders.size(), static_cast<size_t>(std::numeric_limits<int>::max())));
+            }
+            const auto isSubscribed = value.value("subscribed", json(item.subscribed));
+            if (isSubscribed.is_boolean() && isSubscribed.get<bool>()) item.subscribed = true;
+            item.list.meta = value.value("type", json()) == "meta";
+        }
+        for (auto &entry : byKey) lists->push_back(std::move(entry.second));
+        std::stable_sort(lists->begin(), lists->end(), [](const DiscoveredCatalogList &a,
+                                                          const DiscoveredCatalogList &b) {
+            if (a.subscribed != b.subscribed) return a.subscribed > b.subscribed;
+            if (a.list.meta != b.list.meta) return !a.list.meta;
+            return a.list.name < b.list.name;
+        });
+        return true;
+    }
+
+    bool getCatalogListStatus(const std::string &contextPath, const std::string &key, int timeout,
+                              std::string *status, std::string *error) {
+        if (status == nullptr || error == nullptr) return false;
+        status->clear();
+        error->clear();
+        const std::string context = rootOf(contextPath);
+        if (context.empty() || !listKey(key)) {
+            *error = "Invalid list key or network";
+            return false;
+        }
+        json answer;
+        if (!apiJson(cleanRoot(context), context, "/api/v1/lists/" + key + "/status",
+                     "GET", noBody(), timeout, &answer, error)) return false;
+        if (!answer.is_object()) {
+            *error = "P2Play list status response is invalid";
+            return false;
+        }
+        for (const char *field : {"status", "state", "phase", "message", "error"}) {
+            const auto value = answer.find(field);
+            if (value != answer.end() && value->is_string() && !value->get<std::string>().empty()) {
+                *status = value->get<std::string>();
+                return true;
+            }
+        }
+        *status = "Status available";
+        return true;
+    }
+
+    bool searchCatalogRecords(const std::string &contextPath, const std::string &query,
+                              const std::vector<std::string> &selectedLists, int timeout,
+                              std::vector<CatalogSearchResult> *records, std::string *error, int limit) {
+        if (records == nullptr || error == nullptr) return false;
+        records->clear();
+        error->clear();
+        const std::string context = rootOf(contextPath);
+        if (context.empty()) {
+            *error = "P2Play network path is invalid";
+            return false;
+        }
+        json values;
+        if (!searchResults(cleanRoot(context), context, query, "", timeout,
+                           &values, error, selectedLists, limit)) return false;
+        for (const auto &value : values) {
+            if (!value.is_object()) continue;
+            const std::string hash = pplay::P2PlayListUi::catalogRecordHash(
+                value.value("hash", std::string()), value.value("ih", std::string()));
+            if (hash.empty()) continue;
+            CatalogSearchResult record;
+            record.hash = hash;
+            const auto title = value.value("title", json());
+            record.title = title.is_string() && !title.get<std::string>().empty()
+                ? title.get<std::string>() : hash;
+            const auto size = value.value("size", json());
+            if (size.is_number_integer()) record.size = std::max<int64_t>(0, size.get<int64_t>());
+            else if (size.is_number_unsigned()) {
+                const auto n = size.get<uint64_t>();
+                record.size = static_cast<int64_t>(std::min<uint64_t>(n, std::numeric_limits<int64_t>::max()));
+            }
+            const auto tags = value.value("tags", json());
+            if (tags.is_array()) {
+                for (const auto &tag : tags) if (tag.is_string()) record.tags.push_back(tag.get<std::string>());
+            }
+            records->push_back(std::move(record));
+        }
+        return true;
+    }
+
     std::string cachedCatalogListName(const std::string &contextPath, const std::string &pubkey) {
         return findListName(contextPath, pubkey);
     }
@@ -1307,18 +1443,26 @@ namespace pplay::P2Play {
         if (!apiJson(cleanRoot(context), context, "/api/v1/torrents/" + pplay::Http::escape(hash),
                      "GET", noBody(), timeout, &answer, error)) return false;
         const json torrent = answer.value("torrent", json::object());
+        details->canDeleteTorrentPoster = answer.value("can_delete_poster", false);
         if (!torrent.is_object() || torrent.value("hash", std::string()) != hash) {
             *error = "P2Play library response has no matching torrent";
             return false;
         }
         details->title = torrent.value("title", std::string());
         details->posterSource = torrent.value("cover_source", std::string());
+        const std::string account = accountKey(cleanRoot(context), contextPath);
         const auto downloadRate = torrent.find("download_speed");
         if (downloadRate != torrent.end() && downloadRate->is_number()) {
             const double bytesPerSecond = downloadRate->get<double>();
             if (std::isfinite(bytesPerSecond) && bytesPerSecond >= 0) {
-                g_activeLibraryCache.observeRates(
-                    accountKey(cleanRoot(context), contextPath), {{hash, bytesPerSecond}}, false);
+                g_activeLibraryCache.observeRates(account, {{hash, bytesPerSecond}}, false);
+            }
+        }
+        const auto uploadRate = torrent.find("upload_speed");
+        if (uploadRate != torrent.end() && uploadRate->is_number()) {
+            const double bytesPerSecond = uploadRate->get<double>();
+            if (std::isfinite(bytesPerSecond) && bytesPerSecond >= 0) {
+                g_activeLibraryCache.observeUploadRates(account, {{hash, bytesPerSecond}}, false);
             }
         }
         details->size = torrent.value("size", int64_t(0));
@@ -1540,6 +1684,16 @@ namespace pplay::P2Play {
         return g_activeLibraryCache.downloadRate(key, hash, bytesPerSecond);
     }
 
+    bool libraryUploadSpeed(const std::string &path, double *bytesPerSecond) {
+        if (bytesPerSecond == nullptr) return false;
+        const std::string context = rootOf(path);
+        if (context.empty()) return false;
+        const std::string hash = catalogRecordHashForDetails(path);
+        if (hash.empty()) return false;
+        const std::string key = accountKey(cleanRoot(context), path);
+        return g_activeLibraryCache.uploadRate(key, hash, bytesPerSecond);
+    }
+
     bool isActiveLibraryTorrentDirectory(const std::string &path) {
         const std::string context = rootOf(path);
         if (context.empty()) return false;
@@ -1624,6 +1778,96 @@ namespace pplay::P2Play {
             (*progress)[fileIndex] = value;
         }
         return true;
+    }
+
+    namespace {
+        class TorrentFileProgressCache {
+        public:
+            ~TorrentFileProgressCache() {
+                { std::lock_guard<std::mutex> lock(mutex); stopping = true; }
+                ready.notify_one();
+                if (worker.joinable()) worker.join();
+            }
+            void request(const std::string &path, int timeout) {
+                std::string hash; int index = -1;
+                if (!libraryFileIdentity(path, &hash, &index)) return;
+                const std::string root = rootOf(path);
+                if (root.empty()) return;
+                const std::string key = accountKey(cleanRoot(root), path) + "\n" + hash;
+                const auto now = std::chrono::steady_clock::now();
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    if (cachedKey == key && now - fetchedAt < std::chrono::seconds(8)) return;
+                    if ((pending && pendingKey == key) || (running && runningKey == key)) return;
+                    if (lastAttemptKey == key && now - lastAttemptAt < std::chrono::seconds(8)) return;
+                    pendingPath = path; pendingKey = key; pendingTimeout = std::max(1, timeout); pending = true;
+                    if (!worker.joinable()) worker = std::thread([this] { run(); });
+                }
+                ready.notify_one();
+            }
+            bool get(const std::string &path, PlaybackProgress *progress) {
+                if (!progress) return false;
+                std::string hash; int index = -1;
+                if (!libraryFileIdentity(path, &hash, &index)) return false;
+                const std::string root = rootOf(path);
+                if (root.empty()) return false;
+                const std::string key = accountKey(cleanRoot(root), path) + "\n" + hash;
+                std::lock_guard<std::mutex> lock(mutex);
+                if (cachedKey != key) return false;
+                const auto found = values.find(index);
+                if (found == values.end()) return false;
+                *progress = found->second;
+                return true;
+            }
+            unsigned int generationValue() {
+                std::lock_guard<std::mutex> lock(mutex);
+                return generation;
+            }
+        private:
+            void run() {
+                for (;;) {
+                    std::string path, key; int timeout = 15;
+                    {
+                        std::unique_lock<std::mutex> lock(mutex);
+                        ready.wait(lock, [this] { return stopping || pending; });
+                        if (stopping) return;
+                        path = std::move(pendingPath); key = std::move(pendingKey);
+                        timeout = pendingTimeout; pending = false; running = true; runningKey = key;
+                        lastAttemptKey = key; lastAttemptAt = std::chrono::steady_clock::now();
+                        if (cachedKey != key) { cachedKey.clear(); values.clear(); }
+                    }
+                    std::map<int, PlaybackProgress> snapshot; std::string error;
+                    const bool ok = getTorrentFileProgress(path, timeout, &snapshot, &error);
+                    {
+                        std::lock_guard<std::mutex> lock(mutex);
+                        if (ok && runningKey == key) {
+                            values = std::move(snapshot); cachedKey = key;
+                            fetchedAt = std::chrono::steady_clock::now(); ++generation;
+                        }
+                        running = false; runningKey.clear();
+                    }
+                }
+            }
+            std::mutex mutex; std::condition_variable ready; std::thread worker;
+            bool stopping = false, pending = false, running = false;
+            std::string pendingPath, pendingKey, runningKey, cachedKey, lastAttemptKey;
+            int pendingTimeout = 15;
+            std::map<int, PlaybackProgress> values;
+            std::chrono::steady_clock::time_point fetchedAt{}, lastAttemptAt{};
+            unsigned int generation = 0;
+        };
+        TorrentFileProgressCache &torrentFileProgressCache() {
+            static TorrentFileProgressCache cache; return cache;
+        }
+    }
+    void requestTorrentFileProgress(const std::string &filePath, int timeout) {
+        torrentFileProgressCache().request(filePath, timeout);
+    }
+    bool cachedTorrentFileProgress(const std::string &filePath, PlaybackProgress *progress) {
+        return torrentFileProgressCache().get(filePath, progress);
+    }
+    unsigned int torrentFileProgressGeneration() {
+        return torrentFileProgressCache().generationValue();
     }
 
     bool getFileMediaInfo(const std::string &filePath, int timeout, FileMediaInfo *media,
@@ -1798,25 +2042,16 @@ namespace pplay::P2Play {
         };
 
         if (parts.empty()) {
-            auto section = [&](const char *id, const char *label) {
-                files.push_back(directory(pplay::tr(label), virtualPath(context, {".p2play", id})));
-            };
-            section("library", "Library");
-            section("progress", "History");
-#if defined(__ANDROID__) || defined(__LINUX__)
-            section("add", "Add torrent");
-#else
-            files.emplace_back(pplay::tr("Add .torrent file…"),
-                virtualPath(context, {".p2play", "action", "add-file"}), c2d::Io::Type::File, 0);
-#endif
-            std::vector<CatalogList> catalogs;
-            if (!getCatalogLists(context, timeout, &catalogs, &failure)) {
-                fail(failure);
-                return files;
-            }
-            if (!catalogs.empty()) section("search", "Search torrents");
-            section("catalogs", "Lists");
-            return files;
+            // History is the only service directory in the root. The other actions
+            // stay on this path and are dispatched as modal workflows by the Filer.
+            files.push_back(directory(pplay::tr("History"),
+                virtualPath(context, {".p2play", "progress"})));
+            files.emplace_back(pplay::tr("Add torrent"),
+                virtualPath(context, {".p2play", "action", "add-torrent"}), c2d::Io::Type::File, 0);
+            files.emplace_back(pplay::tr("Search torrents"),
+                virtualPath(context, {".p2play", "action", "search-torrents"}), c2d::Io::Type::File, 0);
+            files.emplace_back(pplay::tr("Sort and filter"),
+                virtualPath(context, {".p2play", "action", "filter-library"}), c2d::Io::Type::File, 0);
         }
         if (parts.size() == 2 && parts[0] == ".p2play") {
             if (parts[1] == "catalogs") {
@@ -1852,12 +2087,12 @@ namespace pplay::P2Play {
                 return files;
             }
         }
-        if (parts[0] != ".p2play") {
+        if (!parts.empty() && parts[0] != ".p2play") {
             fail("Unknown P2Play virtual path");
             return files;
         }
-        if (parts.size() >= 2 && parts[1] == "library") {
-            const bool torrentFolder = parts.size() >= 3 &&
+        if (parts.empty() || (parts.size() >= 2 && parts[1] == "library")) {
+            const bool torrentFolder = !parts.empty() && parts.size() >= 3 &&
                 (parts[2].size() == 40 || parts[2].size() == 64) &&
                 std::all_of(parts[2].begin(), parts[2].end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
             if (torrentFolder) {
@@ -1924,15 +2159,38 @@ namespace pplay::P2Play {
                 query.category = parts[3] == "all" ? std::string() : parts[3].substr(9);
                 query.sort = parts[4];
                 query.order = parts[5];
-            } else if (parts.size() == 2) {
+            } else if (parts.empty() || parts.size() == 2) {
                 query = getLibraryQuery(context);
             } else {
                 fail("Invalid P2Play library filter path");
                 return files;
             }
+            // The API caps each page at 1000 rows. Reconstruct the complete library
+            // from total/offset/limit instead of silently truncating large accounts.
+            query.offset = 0;
+            query.limit = 1000;
+            int total = 0;
             std::vector<LibraryTorrent> library;
-            if (!getLibrary(context, timeout, &library, &failure, query)) { fail(failure); return files; }
-            if (pplay::P2PlayActivity::isLibraryListing(parts)) {
+            if (!getLibrary(context, timeout, &library, &failure, query, &total)) {
+                fail(failure);
+                return files;
+            }
+            while (library.size() < static_cast<size_t>(total)) {
+                query.offset = static_cast<int>(library.size());
+                std::vector<LibraryTorrent> page;
+                int pageTotal = total;
+                if (!getLibrary(context, timeout, &page, &failure, query, &pageTotal)) {
+                    fail(failure);
+                    return files;
+                }
+                if (page.empty()) {
+                    fail("P2Play library pagination stopped before the reported total");
+                    return files;
+                }
+                library.insert(library.end(), page.begin(), page.end());
+                total = pageTotal;
+            }
+            if (!parts.empty() && pplay::P2PlayActivity::isLibraryListing(parts)) {
                 files.emplace_back(pplay::tr("Search / filter / sort…"),
                     virtualPath(context, {".p2play", "action", "filter-library"}), c2d::Io::Type::File, 0);
             }
@@ -2347,9 +2605,10 @@ namespace pplay::P2Play {
     }
 
     bool getLibrary(const std::string &contextPath, int timeout, std::vector<LibraryTorrent> *torrents,
-                    std::string *error, const LibraryQuery &query) {
+                    std::string *error, const LibraryQuery &query, int *total) {
         if (!torrents || !error) return false;
         torrents->clear(); error->clear();
+        if (total != nullptr) *total = 0;
         const std::string context = rootOf(contextPath);
         if (context.empty()) { *error = "P2Play network path is invalid"; return false; }
         if (query.sort != "date" && query.sort != "title" && query.sort != "size") {
@@ -2377,8 +2636,21 @@ namespace pplay::P2Play {
             *error = "P2Play v1 library response has no items array";
             return false;
         }
+        if (total != nullptr) {
+            const auto count = answer.find("total");
+            if (count == answer.end() || !count->is_number_integer()) {
+                *error = "P2Play v1 library response has no valid total";
+                return false;
+            }
+            const int64_t value = count->get<int64_t>();
+            if (value < 0 || value > std::numeric_limits<int>::max()) {
+                *error = "P2Play v1 library total is out of range";
+                return false;
+            }
+            *total = static_cast<int>(value);
+        }
         std::map<std::string, bool> observedStates;
-        std::map<std::string, double> observedRates;
+        std::map<std::string, double> observedRates, observedUploadRates;
         for (const auto &item : *items) {
             if (!item.is_object() || !item.value("hash", json()).is_string()) continue;
             LibraryTorrent t;
@@ -2411,6 +2683,13 @@ namespace pplay::P2Play {
                         observedRates[normalized] = bytesPerSecond;
                     }
                 }
+                const auto uploadRate = item.find("upload_speed");
+                if (uploadRate != item.end() && uploadRate->is_number()) {
+                    const double bytesPerSecond = uploadRate->get<double>();
+                    if (std::isfinite(bytesPerSecond) && bytesPerSecond >= 0) {
+                        observedUploadRates[normalized] = bytesPerSecond;
+                    }
+                }
                 torrents->push_back(std::move(t));
             }
         }
@@ -2419,12 +2698,13 @@ namespace pplay::P2Play {
         // only update the hashes they returned, so they cannot erase unseen active rows.
         bool completeSnapshot = query.query.empty() && query.category.empty() &&
                                 query.offset == 0 && query.limit >= 1000;
-        const auto total = answer.find("total");
-        completeSnapshot = completeSnapshot && total != answer.end() &&
-                           total->is_number_integer() && total->get<size_t>() == items->size();
+        const auto totalField = answer.find("total");
+        completeSnapshot = completeSnapshot && totalField != answer.end() &&
+                           totalField->is_number_integer() && totalField->get<size_t>() == items->size();
         const std::string cacheKey = accountKey(cleanRoot(context), contextPath);
         g_activeLibraryCache.observe(cacheKey, observedStates, completeSnapshot);
         g_activeLibraryCache.observeRates(cacheKey, observedRates, completeSnapshot);
+        g_activeLibraryCache.observeUploadRates(cacheKey, observedUploadRates, completeSnapshot);
         return true;
     }
 
@@ -2464,6 +2744,73 @@ namespace pplay::P2Play {
                        "PUT", body, timeout, &answer, error);
     }
 
+    bool getMetadataSuggestions(const std::string &contextPath, const std::string &title,
+                                int timeout, std::vector<MetadataSuggestion> *suggestions,
+                                std::string *error) {
+        if (!suggestions || !error) return false;
+        suggestions->clear(); error->clear();
+        if (title.size() < 2 || title.size() > 160) {
+            *error = "Original title must contain between 2 and 160 characters";
+            return false;
+        }
+        const std::string context = rootOf(contextPath);
+        if (context.empty()) { *error = "P2Play network path is invalid"; return false; }
+        json answer;
+        if (!apiJson(cleanRoot(context), context, "/api/v1/metadata/suggest", "POST",
+                     json{{"title", title}}, timeout, &answer, error)) return false;
+        const json values = answer.value("results", json::array());
+        if (!values.is_array()) { *error = "P2Play returned an invalid suggestion list"; return false; }
+        for (const auto &value : values) {
+            if (!value.is_object() || !value.value("title", json()).is_string() ||
+                !value.value("id", json()).is_string()) continue;
+            MetadataSuggestion item;
+            item.title = value["title"].get<std::string>();
+            item.id = value["id"].get<std::string>();
+            if (value.value("year", json()).is_number_integer()) item.year = value["year"].get<int>();
+            if (!item.title.empty() && item.id.rfind("tt", 0) == 0) suggestions->push_back(std::move(item));
+        }
+        return true;
+    }
+
+    bool updateTorrentProviderMetadata(const std::string &contextPath, const std::string &hash,
+                                       const std::string &originalTitle, const std::string &imdbId,
+                                       int timeout, std::string *error) {
+        if (!error) return false;
+        error->clear();
+        if (hash.empty() || originalTitle.empty() || originalTitle.size() > 256 ||
+            imdbId.size() < 3 || imdbId.size() > 96 || imdbId.rfind("tt", 0) != 0 ||
+            !std::all_of(imdbId.begin() + 2, imdbId.end(),
+                         [](unsigned char ch) { return std::isdigit(ch) != 0; })) {
+            *error = "A valid original title and IMDb ID are required";
+            return false;
+        }
+        const std::string context = rootOf(contextPath);
+        if (context.empty()) { *error = "P2Play network path is invalid"; return false; }
+        const std::string route = "/api/v1/torrents/" + pplay::Http::escape(hash);
+        json current;
+        if (!apiJson(cleanRoot(context), context, route, "GET", noBody(), timeout, &current, error)) return false;
+        const json torrent = current.value("torrent", json::object());
+        const json sourceTags = torrent.value("tags", json::array());
+        if (!sourceTags.is_array()) { *error = "P2Play returned invalid torrent tags"; return false; }
+        json tags = json::array();
+        for (const auto &tag : sourceTags) {
+            if (!tag.is_string()) continue;
+            P2PlayIdentifierTag::Identifier identifier;
+            if (P2PlayIdentifierTag::parseIdentifierTagOrLegacy(tag.get<std::string>(), &identifier) &&
+                identifier.provider == "imdb") continue;
+            tags.push_back(tag);
+        }
+        std::string normalizedId = imdbId;
+        std::transform(normalizedId.begin(), normalizedId.end(), normalizedId.begin(),
+                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        tags.push_back("id:imdb:" + normalizedId);
+        json updated;
+        if (!apiJson(cleanRoot(context), context, route, "PUT",
+                     json{{"original_title", originalTitle}, {"tags", tags}},
+                     timeout, &updated, error)) return false;
+        return true;
+    }
+
     bool deleteTorrent(const std::string &contextPath, const std::string &hash, int timeout, std::string *error) {
         if (!error) return false;
         error->clear();
@@ -2471,6 +2818,21 @@ namespace pplay::P2Play {
         if (context.empty()) { *error = "P2Play network path is invalid"; return false; }
         json answer;
         return apiJson(cleanRoot(context), context, "/api/v1/torrents/" + pplay::Http::escape(hash),
+                       "DELETE", json::object(), timeout, &answer, error);
+    }
+
+    bool deleteTorrentPoster(const std::string &contextPath, const std::string &hash,
+                             int timeout, std::string *error) {
+        if (error == nullptr) return false;
+        error->clear();
+        const std::string context = rootOf(contextPath);
+        if (context.empty() || !pplay::P2PlayListUi::isTorrentHash(hash)) {
+            *error = "P2Play torrent path or infohash is invalid";
+            return false;
+        }
+        json answer;
+        return apiJson(cleanRoot(context), context,
+                       "/api/v1/torrents/" + pplay::Http::escape(hash) + "/poster",
                        "DELETE", json::object(), timeout, &answer, error);
     }
 
@@ -2697,6 +3059,7 @@ namespace pplay::P2Play {
             if (values.contains(key) && values[key].is_boolean()) target = values[key].get<bool>();
         };
         integer64("CacheSize", settings->cacheSize);
+        integer("CacheTtlDays", settings->cacheTtlDays);
         integer("ReaderReadAHead", settings->readAhead);
         integer("PreloadCache", settings->preloadCache);
         integer64("DiskCacheSize", settings->diskCacheSize);

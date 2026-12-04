@@ -200,6 +200,15 @@ assert "AVFormatContext *ctx = pplay::AvOpen::open(url, &error);" in probe_run
 assert "pplay::Cover::save(ctx, url, &coverError);" in probe_run
 assert "file.mediaInfo.p2playHasCover" in details and "!file.mediaInfo.p2playHasCover" in details
 filer_selection = read(ROOT / "src/filer/filer.cpp")
+mark_watched = section(filer_selection, "void Filer::markWatched(", "void Filer::markFolder(")
+assert "DeviceType::P2Play" in mark_watched and "!pplay::P2Play::isLibraryFilePath(file.path)" in mark_watched
+assert mark_watched.index("!pplay::P2Play::isLibraryFilePath(file.path)") < mark_watched.index("setWatchLaterWatched")
+mark_folder = section(filer_selection, "void Filer::markFolder(", "void Filer::queueDurations(")
+assert "DeviceType::P2Play" in mark_folder and "!pplay::P2Play::isLibraryDirectoryPath(dir.path)" in mark_folder
+file_viewed = section(client, "bool setFileViewed(", "bool getFileProgress(")
+assert "!isLibraryFilePath(filePath)" in file_viewed and "return false;" in file_viewed
+file_progress = section(client, "bool getFileProgress(", "bool resetFileProgress(")
+assert "!isLibraryFilePath(filePath)" in file_progress and "return false;" in file_progress
 selection = section(filer_selection, "void Filer::setSelection(", "void Filer::scrollList(")
 scroll_commit = section(filer_selection, "if (listScrolled) {", "if (!dragged) {")
 assert "P2Play::isLibraryFilePath(file.path) ||" not in selection
@@ -240,7 +249,7 @@ assert 'item.find("download_speed")' in client
 assert "bool libraryDownloadSpeed(" in client
 assert "libraryDownloadSpeed(file.path, &downloadSpeed)" in details
 rate_formatter = read(ROOT / "src/net/format_rate.h")
-assert '" B/s"' in rate_formatter and '" KiB/s"' in rate_formatter and '" MiB/s"' in rate_formatter
+assert '" bit/s"' in rate_formatter and '"kbit/s"' in rate_formatter and '"Mbit/s"' in rate_formatter and '"Gbit/s"' in rate_formatter
 print("PASS library download rate is account-scoped, cached per listing and localized")
 
 # List descriptions are public list metadata, cached off the UI thread and displayed

@@ -5,9 +5,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 
 #include "main.h"
+#include "dialog.h"
+#include "open_file_dialog.h"
 #include "wait_overlay.h"
+#include "message_dialog.h"
 #include "round_rect.h"
 #include "log_view.h"
 #include "encodings.h"
@@ -120,10 +124,16 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     logView->setLayer(4);
     Main::add(logView);
 
-    createMessageBox();
+    createMessageDialog();
+    createTextEntryDialog();
 
     waitOverlay = new WaitOverlay(this);
     Main::add(waitOverlay);
+
+    const float pickerWidth = std::min(Main::getSize().x * 0.84f, 920.0f * scaling.x);
+    const float pickerHeight = Main::getSize().y * 0.84f;
+    openFileDialog = new OpenFileDialog(this, {0, 0, pickerWidth, pickerHeight});
+    Main::add(openFileDialog);
 
     pplay::Utility::log(pplay::Utility::LogLevel::Debug, "Main: ui created");
 
@@ -228,56 +238,18 @@ void Main::createMenus() {
     Main::add(menu_video);
 }
 
-void Main::createMessageBox() {
+void Main::createMessageDialog() {
     const Vector2f screen = Main::getSize();
-    const float w = std::min(screen.x * 0.72f, 760.0f * scaling.x);
-    const float h = screen.y * 0.5f;
-    const Vector2f center(screen.x / 2.0f, screen.y / 2.0f);
+    messageDialog = new MessageDialog(this,
+        {0.0f, 0.0f, screen.x * 0.84f, screen.y * 0.84f});
+    Main::add(messageDialog);
+}
 
-    // All modal messages share one rounded surface and rounded action controls.
-    // Keep the visual layers below MessageBox so the existing text, focus and
-    // input handling remain the single source of truth.
-    messageFrame = new RoundRect({w + 4.0f * scaling.y, h + 4.0f * scaling.y},
-                                 18.0f * scaling.y);
-    messageFrame->setOrigin(Origin::Center);
-    messageFrame->setPosition(center);
-    messageFrame->setFillColor(Color::Transparent);
-    messageFrame->setLayer(9997);
-    messageFrame->setVisibility(Visibility::Hidden, false);
-    Main::add(messageFrame);
-
-    messageSurface = new RoundRect({w, h}, 16.0f * scaling.y);
-    messageSurface->setOrigin(Origin::Center);
-    messageSurface->setPosition(center);
-    messageSurface->setFillColor(COLOR_SURFACE);
-    messageSurface->setLayer(9998);
-    messageSurface->setVisibility(Visibility::Hidden, false);
-    Main::add(messageSurface);
-
-    for (int i = 0; i < 2; ++i) {
-        messageButtonBackground[i] = new RoundRect({1, 1}, 8.0f * scaling.y);
-        messageButtonBackground[i]->setFillColor(COLOR_BG);
-        messageButtonBackground[i]->setLayer(9999);
-        messageButtonBackground[i]->setVisibility(Visibility::Hidden, false);
-        Main::add(messageButtonBackground[i]);
-    }
-
-    messageBox = new MessageBox({center.x, center.y, w, h}, Main::getInput(), Main::getFont(),
-                                (int) getFontSize(Main::FontSize::Medium));
-    messageBox->setOrigin(Origin::Center);
-    messageBox->setFillColor(Color::Transparent);
-    messageBox->setOutlineThickness(0);
-    messageBox->setLayer(10000);
-    messageBox->getTitleText()->setFillColor(COLOR_FONT);
-    messageBox->getTitleText()->setOutlineThickness(0);
-    messageBox->getMessageText()->setFillColor(COLOR_FONT);
-    messageBox->getMessageText()->setOutlineThickness(0);
-    for (int i = 0; i < 2; ++i) {
-        messageBox->getButton(i)->setFillColor(Color::Transparent);
-        messageBox->getButton(i)->setOutlineThickness(0);
-        messageBox->getButton(i)->getText()->setOutlineThickness(0);
-    }
-    Main::add(messageBox);
+void Main::createTextEntryDialog() {
+    const Vector2f screen = Main::getSize();
+    textEntryDialog = new TextEntryDialog(this,
+        {0.0f, 0.0f, screen.x * 0.84f, screen.y * 0.84f});
+    Main::add(textEntryDialog);
 }
 
 void Main::retranslate() {
@@ -380,21 +352,6 @@ void Main::applyScalesNow() {
             logView->show();
         }
 
-        // A scale change normally comes from Settings, with the modal dialog hidden.
-        if (messageBox != nullptr && !messageBox->isVisible()) {
-            delete messageBox;
-            messageBox = nullptr;
-            for (auto *&background: messageButtonBackground) {
-                delete background;
-                background = nullptr;
-            }
-            delete messageSurface;
-            messageSurface = nullptr;
-            delete messageFrame;
-            messageFrame = nullptr;
-            createMessageBox();
-            messageBox->setVisibility(Visibility::Hidden, false);
-        }
     }
 
     if (osdChanged) {
@@ -492,12 +449,19 @@ Main::~Main() {
 }
 
 bool Main::onInput(c2d::Input::Player *players) {
-    // SDL mouse/controller back actions are queued by InputMap's event watcher;
-    // inject them into the same player stream used by every visible menu/dialog.
+    // Close requests have priority over dialogs, menus and the fullscreen player.
+    if (pplay::InputMap::takeQuitRequested()) {
+        quit();
+        return true;
+    }
+    // Keyboard/controller actions and explicit pointer-context gestures are
+    // queued by InputMap and injected into the shared player stream.
     players[0].buttons |= pplay::InputMap::takePending();
-    // Mouse and finger positions enter through the same window-coordinate path.
-    // Convert exactly once here; injected pointer updates below stay unmodified.
-    if (players[0].buttons & (Input::Touch | pplay::InputMap::PointerUp)) {
+    if (players[0].buttons & pplay::InputMap::PointerContext) {
+        pplay::InputMap::takePointerContext(&players[0].touch);
+    }
+    if (players[0].buttons & (Input::Touch | pplay::InputMap::PointerUp |
+                              pplay::InputMap::PointerContext)) {
         players[0].touch = pplay::DesktopWindow::mapPointer(players[0].touch);
         if (pplay::InputMap::takePointerDown()) {
             players[0].buttons |= pplay::InputMap::PointerDown;
@@ -521,11 +485,6 @@ bool Main::onInput(c2d::Input::Player *players) {
         return false;
     }
 
-    if (messageBox->isVisible()) {
-        // don't handle input if message box is visible
-        return false;
-    }
-
     unsigned int keys = players[0].buttons;
     if (keys == 0 || keys == Input::Button::Delay) {
         return true;
@@ -537,6 +496,11 @@ bool Main::onInput(c2d::Input::Player *players) {
     // media keys: the player, whatever is shown
     if (keys & pplay::InputMap::Media) {
         player->onMediaKeys(keys);
+        return true;
+    }
+
+    // Modal dialogs are routed before non-modal overlays such as LogView.
+    if (Dialog::routeInput(players)) {
         return true;
     }
 
@@ -563,6 +527,7 @@ bool Main::onInput(c2d::Input::Player *players) {
 }
 
 void Main::onUpdate() {
+    if (pplay::InputMap::takeQuitRequested()) quit();
     unsigned int keys = getInput()->getButtons();
     if (keys != Input::Delay && keys != oldKeys) {
         oldKeys = keys;
@@ -578,7 +543,6 @@ void Main::onUpdate() {
     // the keys of this frame: a new press fires at once, a held one after the delay
     bool held = oldKeys != 0 && heldMs >= REPEAT_DELAY / 2;
 
-    messageFrame->setFillColor(COLOR_ACCENT);
     player->updateFrame();
     if (pplayIo->updateEmbedded() && currentModuleIndex > 0 &&
         pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(currentModuleIndex))->getString()) ==
@@ -604,6 +568,7 @@ void Main::onUpdate() {
     for (auto *m: Menu::all()) {
         menu |= m->isVisible();
     }
+    menu |= Dialog::anyVisible();
     // the player menus: no shade (brightness set there)
     if (player->isFullscreen()) {
         menu = false;
@@ -614,7 +579,9 @@ void Main::onUpdate() {
     dim->setVisibility(dimAlpha >= 1 ? Visibility::Visible : Visibility::Hidden);
 
     std::string clockWarning;
-    if (!messageBox->isVisible() && pplay::NetTime::takeWarning(&clockWarning)) {
+    if ((messageDialog == nullptr || !messageDialog->isVisible()) &&
+        (textEntryDialog == nullptr || !textEntryDialog->isVisible()) &&
+        pplay::NetTime::takeWarning(&clockWarning)) {
         showMessage(pplay::tr("Clock"), clockWarning, pplay::tr("OK"));
     }
 
@@ -864,181 +831,91 @@ c2d::Font *Main::getFont() {
     return font;
 }
 
-int Main::showMessage(const std::string &title, const std::string &message, const std::string &buttonLeft,
-                      const std::string &buttonRight) {
-    const Vector2f screen = Main::getSize();
-    const float width = std::min(screen.x * 0.72f, 760.0f * scaling.x);
-    const float margin = std::max(18.0f * scaling.y, 12.0f);
-    Text *titleText = messageBox->getTitleText();
-    Text *text = messageBox->getMessageText();
-    const float fontSize = (float) text->getCharacterSize();
-    const bool buttons = !buttonLeft.empty() || !buttonRight.empty();
-    const int choices = buttonRight.empty() ? (buttonLeft.empty() ? 0 : 1) : 2;
-    const float buttonHeight = buttons ? std::max(48.0f * scaling.y, fontSize * 2.4f) : 0.0f;
-
-    // Measure unconstrained text first, then fit the complete dialog to the display.
-    titleText->setString(title);
-    titleText->setPosition(margin, margin);
-    text->setPosition(margin, margin + titleText->getLocalBounds().height + 16.0f * scaling.y);
-    text->setSizeMax(width - margin * 2.0f, 0);
-    text->setString(message);
-    const float textHeight = message.empty() ? 0.0f
-            : text->getLocalBounds().top + text->getLocalBounds().height;
-    const float textTop = text->getPosition().y;
-    float height = std::max(screen.y / 4.0f,
-                            textTop + textHeight + margin + (buttons ? buttonHeight + margin : 0.0f));
-    height = std::min(height, screen.y * 0.9f);
-    text->setSizeMax(width - margin * 2.0f,
-                     std::max(0.0f, height - textTop - margin - (buttons ? buttonHeight + margin : 0.0f)));
-
-    const Vector2f center(screen.x / 2.0f, screen.y / 2.0f);
-    messageBox->setSize(width, height);
-    messageBox->setOrigin(Origin::Center);
-    messageBox->setPosition(center);
-    messageFrame->setSize({width + 4.0f * scaling.y, height + 4.0f * scaling.y});
-    messageFrame->setOrigin(Origin::Center);
-    messageFrame->setPosition(center);
-    messageSurface->setSize({width, height});
-    messageSurface->setOrigin(Origin::Center);
-    messageSurface->setPosition(center);
-
-    messageFrame->setVisibility(Visibility::Visible, false);
-    messageSurface->setVisibility(Visibility::Visible, false);
-    for (auto *background: messageButtonBackground) {
-        background->setVisibility(Visibility::Hidden, false);
-    }
-
-    // show() initializes the existing MessageBox text and focus state. We keep its
-    // input semantics, but draw the panel and actions with the shared rounded style.
-    messageBox->show(title, message, "", "");
-    if (choices == 0) {
-        return MessageBox::LEFT;
-    }
-
-    Button *left = messageBox->getButton(0), *right = messageBox->getButton(1);
-    const float buttonWidth = std::min(width * (choices == 1 ? 0.52f : 0.32f),
-                                       (choices == 1 ? 300.0f : 260.0f) * scaling.x);
-    const float y = height - buttonHeight - margin;
-    left->setSize(buttonWidth, buttonHeight);
-    left->setText(buttonLeft);
-    left->getText()->setPosition(buttonWidth / 2.0f, buttonHeight / 2.0f);
-    left->setPosition(choices == 1 ? width / 2.0f : width / 3.0f, y);
-    left->setVisibility(Visibility::Visible);
-    if (choices == 2) {
-        right->setSize(buttonWidth, buttonHeight);
-        right->setText(buttonRight);
-        right->getText()->setPosition(buttonWidth / 2.0f, buttonHeight / 2.0f);
-        right->setPosition(width * 2.0f / 3.0f, y);
-        right->setVisibility(Visibility::Visible);
-    }
-
-    auto placeBackground = [&](int index) {
-        const Button *button = messageBox->getButton(index);
-        const Transform localToMain = messageBox->getTransform() * button->getTransform();
-        const FloatRect buttonBounds = button->getLocalBounds();
-        const std::array<Vector2f, 4> corners = {{
-            localToMain.transformPoint({buttonBounds.left, buttonBounds.top}),
-            localToMain.transformPoint({buttonBounds.left + buttonBounds.width, buttonBounds.top}),
-            localToMain.transformPoint({buttonBounds.left, buttonBounds.top + buttonBounds.height}),
-            localToMain.transformPoint({buttonBounds.left + buttonBounds.width, buttonBounds.top + buttonBounds.height})
-        }};
-        const auto backgroundBounds = pplay::ModalBounds::fromCorners(corners);
-        // messageButtonBackground is a sibling of MessageBox under Main. Position it
-        // in Main coordinates, not with a nested child's getGlobalBounds() cache.
-        messageButtonBackground[index]->setSize({backgroundBounds.width, backgroundBounds.height});
-        messageButtonBackground[index]->setPosition(backgroundBounds.left, backgroundBounds.top);
-        messageButtonBackground[index]->setVisibility(Visibility::Visible, false);
-    };
-    placeBackground(0);
-    if (choices == 2) {
-        placeBackground(1);
-    }
-
-    auto paint = [&](int index) {
-        for (int i = 0; i < choices; i++) {
-            Button *button = messageBox->getButton(i);
-            button->setFillColor(Color::Transparent);
-            button->setOutlineThickness(0);
-            button->getText()->setOutlineThickness(0);
-            button->getText()->setFillColor(i == index ? COLOR_FONT : Color(170, 175, 180));
-            messageButtonBackground[i]->setFillColor(i == index ? COLOR_ACCENT : Color(48, 52, 58));
-        }
-    };
-    int index = 0, result = -1;
-    paint(index);
+void Main::pumpModal(Dialog *dialog, const std::function<bool()> &completed) {
+    if (dialog == nullptr || !completed) return;
     getInput()->clear(0);
     pplay::InputMap::takePending();
-    // Ignore the touch that opened the dialog until that finger is released.
-    bool touchReleased = false;
-    while (result < 0) {
+
+    // All synchronous dialogs share Main input routing, pointer transforms and rendering.
+    while (!completed()) {
+        if (exit) break;
         Input::Player *players = getInput()->update();
+        if (players == nullptr) break;
         unsigned int keys = players[0].buttons;
-        if (keys == Input::Button::Delay) {
-            keys = 0;
-        }
+        if (keys == Input::Button::Delay) keys = 0;
         keys |= pplay::InputMap::update() | pplay::InputMap::takePending();
         pplay::InputMap::noteSeen(keys);
         keys |= pplay::InputMap::takeMissed();
-        if (!(keys & Input::Touch)) {
-            touchReleased = true;
+        players[0].buttons = keys;
+        onInput(players);
+        if (exit) break;
+
+        const bool pointerStarted = pplay::InputMap::takePointerDown();
+        if (pointerStarted || pplay::InputMap::isPointerDown()) {
+            const unsigned int savedButtons = players[0].buttons;
+            const Vector2f savedTouch = players[0].touch;
+            players[0].buttons = Input::Touch |
+                (pointerStarted ? pplay::InputMap::PointerDown : 0);
+            players[0].touch = pplay::InputMap::pointerPosition();
+            onInput(players);
+            players[0].buttons = savedButtons;
+            players[0].touch = savedTouch;
         }
 
-        // The modal loop is synchronous, so it handles pointer state here rather than
-        // relying on the regular renderer input dispatch.
-        Vector2f pointerUp;
-        const bool pointerClicked = pplay::InputMap::takePointerUp(&pointerUp);
-        if (pplay::InputMap::isPointerDown()) {
-            const Vector2f pointer = pplay::DesktopWindow::mapPointer(pplay::InputMap::pointerPosition());
-            for (int i = 0; i < choices; i++) {
-                if (pplay::PointerTransform::fromParent(pointer).child(*messageBox)
-                        .child(*messageBox->getButton(i)).contains(*messageBox->getButton(i))) {
-                    index = i;
-                }
-            }
+        Vector2f releasedAt;
+        if (pplay::InputMap::takePointerUp(&releasedAt)) {
+            const unsigned int savedButtons = players[0].buttons;
+            const Vector2f savedTouch = players[0].touch;
+            players[0].buttons = Input::Touch;
+            players[0].touch = releasedAt;
+            onInput(players);
+            players[0].buttons = pplay::InputMap::PointerUp;
+            players[0].touch = releasedAt;
+            onInput(players);
+            players[0].buttons = savedButtons;
+            players[0].touch = savedTouch;
         }
-        if (pointerClicked) {
-            const Vector2f pointer = pplay::DesktopWindow::mapPointer(pointerUp);
-            for (int i = 0; i < choices; i++) {
-                if (pplay::PointerTransform::fromParent(pointer).child(*messageBox)
-                        .child(*messageBox->getButton(i)).contains(*messageBox->getButton(i))) {
-                    index = i;
-                    result = i == 1 ? MessageBox::RIGHT : MessageBox::LEFT;
-                }
-            }
-        } else if ((keys & Input::Touch) && touchReleased) {
-            touchReleased = false;
-            for (int i = 0; i < choices; i++) {
-                const Vector2f touch = pplay::DesktopWindow::mapPointer(players[0].touch);
-                if (pplay::PointerTransform::fromParent(touch).child(*messageBox)
-                        .child(*messageBox->getButton(i)).contains(*messageBox->getButton(i))) {
-                    index = i;
-                    result = i == 1 ? MessageBox::RIGHT : MessageBox::LEFT;
-                }
-            }
-        } else if (keys & Input::Left) {
-            index = std::max(0, index - 1);
-        } else if (keys & Input::Right) {
-            index = std::min(choices - 1, index + 1);
-        } else if (keys & Input::A) {
-            result = index == 1 ? MessageBox::RIGHT : MessageBox::LEFT;
-        } else if (keys & (Input::B | Input::Quit)) {
-            result = MessageBox::CANCEL;
-        }
-        paint(index);
-        c2d_renderer->flip(true, false);
+
+        dialog->onUpdate();
+        flip(true, false);
     }
-    messageBox->setVisibility(Visibility::Hidden);
-    messageFrame->setVisibility(Visibility::Hidden, false);
-    messageSurface->setVisibility(Visibility::Hidden, false);
-    for (auto *background: messageButtonBackground) {
-        background->setVisibility(Visibility::Hidden, false);
-    }
+
     getInput()->clear(0);
-    return result;
+}
+
+int Main::showMessage(const std::string &title, const std::string &message, const std::string &buttonLeft,
+                      const std::string &buttonRight, bool dismissible) {
+    const int choices = buttonRight.empty() ? (buttonLeft.empty() ? 0 : 1) : 2;
+    if (choices == 0) return MessageBox::LEFT;
+    if (messageDialog == nullptr) return MessageBox::CANCEL;
+
+    messageDialog->openMessage(title, message, buttonLeft, buttonRight, dismissible);
+    pumpModal(messageDialog, [this]() { return messageDialog->isComplete(); });
+
+    const int result = messageDialog->result();
+    messageDialog->close();
+    return result < 0 ? MessageBox::CANCEL : result;
+}
+
+bool Main::editText(const std::string &title, std::string &text) {
+    if (textEntryDialog == nullptr) return false;
+    textEntryDialog->openText(title, text);
+    pumpModal(textEntryDialog, [this]() { return textEntryDialog->isComplete(); });
+    const bool accepted = textEntryDialog->accepted();
+    if (accepted) text = textEntryDialog->value();
+    textEntryDialog->close();
+    return accepted;
 }
 
 StatusBox *Main::getStatus() {
     return statusBox;
+}
+
+void Main::openFile(const std::vector<std::string> &extensions, const std::string &directory,
+                    std::function<void(const std::string &)> onSelection) {
+    if (openFileDialog != nullptr) {
+        openFileDialog->open(directory, extensions, std::move(onSelection));
+    }
 }
 
 void Main::showWaitOverlay(const std::string &message) {

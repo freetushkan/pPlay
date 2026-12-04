@@ -125,7 +125,8 @@ void LogView::load() {
     if (lines.empty()) {
         lines.emplace_back(pplay::tr("<Empty>"));
     }
-    first = std::max(0, (int) lines.size() - maxLines);
+    scrollState.configure(static_cast<float>(lines.size()), static_cast<float>(maxLines));
+    scrollState.setOffset(static_cast<float>(std::max(0, static_cast<int>(lines.size()) - maxLines)));
 }
 
 void LogView::show() {
@@ -144,22 +145,23 @@ void LogView::show() {
 }
 
 void LogView::render() {
-    first = std::max(0, std::min(first, (int) lines.size() - maxLines));
+    scrollState.configure(static_cast<float>(lines.size()), static_cast<float>(maxLines));
+    const int first = static_cast<int>(scrollState.offset());
     std::string text;
-    for (int i = first; i < (int) lines.size() && i < first + maxLines; i++) {
+    for (int i = first; i < static_cast<int>(lines.size()) && i < first + maxLines; i++) {
         text += (i > first ? "\n" : "") + (lines[i].empty() ? " " : lines[i]);
     }
     body->setString(text);
 
     float height = bodySize.y;
-    if ((int) lines.size() <= maxLines) {
+    if (!scrollState.canScroll()) {
         scrollBar->setVisibility(Visibility::Hidden);
         return;
     }
-    float barHeight = std::max(height * (float) maxLines / (float) lines.size(), 24 * main->getScaling().y);
-    float shown = (float) first / (float) (lines.size() - maxLines);
+    const float barHeight = scrollState.thumbExtent(height, 24.0f * main->getScaling().y);
     scrollBar->setSize(scrollBar->getSize().x, barHeight);
-    scrollBar->setPosition(scrollBar->getPosition().x, body->getPosition().y + (height - barHeight) * shown);
+    scrollBar->setPosition(scrollBar->getPosition().x,
+        body->getPosition().y + scrollState.thumbOffset(height, barHeight, scrollState.offset()));
     scrollBar->setVisibility(Visibility::Visible);
 }
 
@@ -189,7 +191,7 @@ bool LogView::onInput(c2d::Input::Player *players) {
                 pointerScrollRemainder += pointerLast.y - position.y;
                 int rows = (int) (pointerScrollRemainder / rowHeight);
                 if (rows != 0) {
-                    first += rows;
+                    scrollState.scrollBy(static_cast<float>(rows));
                     pointerScrollRemainder -= rows * rowHeight;
                     render();
                 }
@@ -221,9 +223,10 @@ bool LogView::onInput(c2d::Input::Player *players) {
     }
 #endif
     if (keys & (Input::Up | Input::Down)) {
-        first += (keys & Input::Up) ? -1 : 1;
+        scrollState.scrollBy((keys & Input::Up) ? -1.0f : 1.0f);
     } else if (keys & (Input::Left | Input::Right | Input::LB | Input::RB)) {
-        first += ((keys & (Input::Left | Input::LB)) ? -1 : 1) * std::max(1, maxLines - 1);
+        const float direction = (keys & (Input::Left | Input::LB)) ? -1.0f : 1.0f;
+        scrollState.scrollBy(direction * static_cast<float>(std::max(1, maxLines - 1)));
     }
     render();
     return true;

@@ -3,10 +3,12 @@
 //
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <set>
 #include <sstream>
+#include <utility>
 #include "main.h"
 #include "paths.h"
 #include "filer.h"
@@ -18,22 +20,99 @@
 #include "torrserve.h"
 #include "p2play.h"
 #include "p2play_list_ui.h"
+#include "p2play_dialog.h"
 #include "saved.h"
 #include "pplay_config.h"
 #include "platform.h"
 #include "offline.h"
 #include "playlists.h"
-#include "keyboard.h"
 #include "encodings.h"
 #include "details_view.h"
 #include "media_probe.h"
 #include "input_map.h"
 #include "poster_cache.h"
 #include "pointer_transform.h"
+#include "modal_bounds.h"
+#include "context_menu_dialog.h"
+#include "pointer_activation.h"
 
 #define ITEM_HEIGHT 30
+#define CONTEXT_MENU_HOLD_MS 650
+#define POINTER_DOUBLE_CLICK_MS 450
 
 using namespace c2d;
+
+class AddToPlaylistDialog final : public Dialog {
+public:
+    using Handler = std::function<void(const std::string &, bool)>;
+
+    AddToPlaylistDialog(Main *owner, const FloatRect &rect, Handler callback)
+        : Dialog(owner, rect), handler(std::move(callback)) {}
+
+    void openPlaylist(const std::string &current, const std::vector<std::string> &suggestions) {
+        std::vector<DialogItem> items;
+
+        DialogItem name;
+        name.name = "playlist-name";
+        name.label = pplay::tr("Playlist name");
+        name.value = current;
+        name.textInput = true;
+        name.inputHistory = true;
+        name.inputSuggestions = suggestions;
+        name.selectable = true;
+        items.push_back(std::move(name));
+
+        DialogItem add;
+        add.name = "playlist-add";
+        add.label = pplay::tr("Add");
+        add.position = DialogItem::Position::Body;
+        add.selectable = true;
+        items.push_back(std::move(add));
+
+        DialogItem cancel;
+        cancel.name = "playlist-cancel";
+        cancel.label = pplay::tr("Cancel");
+        cancel.position = DialogItem::Position::Footer;
+        cancel.selectable = true;
+        items.push_back(std::move(cancel));
+
+        Dialog::open(pplay::tr("Add to playlist"), items, "playlist-name");
+    }
+
+protected:
+    void onOptionSelection(DialogItem *item) override {
+        if (item == nullptr || !handler) return;
+        if (item->name == "playlist-add") {
+            handler(inputValue("playlist-name"), false);
+        } else if (item->name == "playlist-cancel") {
+            handler({}, true);
+        } else if (item->name == "playlist-name") {
+            // Enter or a chosen suggestion confirms the playlist currently in the field.
+            handler(inputValue("playlist-name"), false);
+        }
+    }
+
+    void onPointerBack() override {
+        if (handler) handler({}, true);
+    }
+
+private:
+    Handler handler;
+};
+
+namespace {
+    bool opensImmediately(const MediaFile &file) {
+        std::string action;
+        return pplay::P2Play::isServiceEntry(file.path) ||
+               pplay::P2Play::isSearchPromptPath(file.path) ||
+               pplay::P2Play::isSearchResultsPath(file.path) ||
+               pplay::P2Play::isTagBrowsePath(file.path) ||
+               pplay::P2Play::isTorrentBrowsePath(file.path) ||
+               pplay::P2Play::isContinueWatchingPath(file.path) ||
+               pplay::P2Play::isSearchResultPath(file.path) ||
+               pplay::P2Play::libraryAction(file.path, &action);
+    }
+}
 
 Filer::Filer(Main *m, const std::string &path, const c2d::FloatRect &rect) : Rectangle(m->getScaled(rect)) {
 
@@ -108,6 +187,23 @@ Filer::Filer(Main *m, const std::string &path, const c2d::FloatRect &rect) : Rec
 }
 
 void Filer::setVisibility(Visibility visibility, bool tweenPlay) {
+    if (visibility != Visibility::Visible) {
+        pplay::FilerKeyActivation::cancel(selectPress);
+        pointerDown = pointerDragging = pointerInDetails = pointerInCrumbs = pointerInPlayer = false;
+        pointerListScrolling = false;
+        pointerClickActive = false;
+        pointerClickIndex = -1;
+        pointerTouchGesture = false;
+        pointerDetailsFocusedAtDown = false;
+    }
+
+    // A modal opened from this filer must not outlive the filer view it belongs to.
+    if (visibility != Visibility::Visible && p2playDialog != nullptr && p2playDialog->isVisible()) {
+        closeP2PlayDialog();
+    }
+    if (visibility != Visibility::Visible && contextMenu != nullptr && contextMenu->isVisible()) {
+        contextMenu->close();
+    }
     if (!tweenPlay) {
         fadeDirection = 0;
         cover->setVisibility(Visibility::Hidden);
@@ -146,13 +242,6 @@ void Filer::copyStateFrom(const Filer &other) {
     scrollOffset = item_height * (other.item_height > 0 ? other.scrollOffset / other.item_height : 0.0f);
     item_index_prev = other.item_index_prev;
     path_prev = other.path_prev;
-    picking = other.picking;
-    pickExtensions = other.pickExtensions;
-    pickCallback = other.pickCallback;
-    pickPrevPath = other.pickPrevPath;
-    pickPrevSelection = other.pickPrevSelection;
-    pickPrevIndexHistory = other.pickPrevIndexHistory;
-    pickPrevPathHistory = other.pickPrevPathHistory;
     dirty = other.dirty;
     playerWasFullscreen = other.playerWasFullscreen;
     playlistGeneration = other.playlistGeneration;
@@ -165,7 +254,6 @@ void Filer::copyStateFrom(const Filer &other) {
 
     const int maxTop = std::max(0, (int) files.size() - item_max);
     top = std::max(0, std::min(top, maxTop));
-    details->setPicking(picking);
     details->setFocused(detailsFocused);
     auto coverIt = folderCovers.find(path);
     details->setFolderCover(coverIt == folderCovers.end() ? "" : coverIt->second);
@@ -389,6 +477,12 @@ bool Filer::selectByPath(const std::string &targetPath) {
 
 bool Filer::onInput(c2d::Input::Player *players) {
     if (main->getMenuMain()->isMenuVisible() || main->getPlayer()->isFullscreen()) {
+        pplay::FilerKeyActivation::cancel(selectPress);
+        pointerDown = pointerDragging = pointerInDetails = pointerInCrumbs = pointerInPlayer = false;
+        pointerListScrolling = false;
+        pointerClickActive = false;
+        pointerTouchGesture = false;
+        pointerDetailsFocusedAtDown = false;
         return false;
     }
 
@@ -402,6 +496,30 @@ bool Filer::onInput(c2d::Input::Player *players) {
     using Action = DetailsView::Action;
     Player *player = main->getPlayer();
     const pplay::PointerTransform filerPointer = pplay::PointerTransform::fromParent(players[0].touch).child(*this);
+
+    if (keys & pplay::InputMap::PointerContext) {
+        pointerContextPositionValid = false;
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (!items[i]->isVisible() ||
+                !filerPointer.child(*list).child(*items[i]).contains(items[i]->getLocalBounds())) {
+                continue;
+            }
+            const int fileIndex = top - 1 + static_cast<int>(i);
+            if (fileIndex < 0 || fileIndex >= static_cast<int>(filesSize)) return false;
+            details->setFocused(false);
+            setSelection(fileIndex);
+            pointerContextPosition = players[0].touch;
+            pointerContextPositionValid = true;
+            pointerClickActive = false;
+            const auto contextAction = pplay::FilerPointerActivation::contextMenu(
+                opensImmediately(getSelection()));
+            run(contextAction == pplay::FilerPointerActivation::Action::Open
+                    ? Action::Open : Action::ContextMenu);
+            return true;
+        }
+        return false;
+    }
+
     if (keys & Input::Touch) {
         Vector2f position = players[0].touch;
         if (!pointerDown) {
@@ -410,6 +528,10 @@ bool Filer::onInput(c2d::Input::Player *players) {
             pointerDragging = false;
             pointerStart = pointerLast = position;
             pointerStartRow = item_index - top;
+            pointerSelectionAtDown = item_index;
+            pointerTouchGesture = pplay::InputMap::isPointerTouch();
+            pointerDetailsFocusedAtDown = details->isFocused();
+            if (pointerTouchGesture) pointerClickActive = false;
             pointerListScrolling = false;
             pointerInCrumbs = filerPointer.child(*crumbs).contains(*crumbs);
             pointerInPlayer = !player->isFullscreen() && !player->getMpv()->isStopped()
@@ -469,10 +591,17 @@ bool Filer::onInput(c2d::Input::Player *players) {
         bool inCrumbs = pointerInCrumbs;
         bool inPlayer = pointerInPlayer;
         bool listScrolled = pointerListScrolling;
+        const bool touchGesture = pointerTouchGesture;
+        const bool detailsFocusedAtDown = pointerDetailsFocusedAtDown;
+        const int selectionAtDown = pointerSelectionAtDown;
+        const bool longPress = touchGesture &&
+            pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS;
         float dx = position.x - pointerStart.x;
         float dy = position.y - pointerStart.y;
         pointerDown = pointerDragging = pointerInDetails = pointerInCrumbs = pointerInPlayer = false;
         pointerListScrolling = false;
+        pointerTouchGesture = false;
+        pointerDetailsFocusedAtDown = false;
 
         if (wasDown) {
             if (inPlayer) {
@@ -551,11 +680,37 @@ bool Filer::onInput(c2d::Input::Player *players) {
                     if (fileIndex < 0 || fileIndex >= (int) filesSize) {
                         break;
                     }
-                    if (fileIndex == item_index) {
-                        if (picking) pick();
-                        else run(Action::Open);
-                    } else {
-                        setSelection(fileIndex);
+                    const bool rowWasFocused = fileIndex == selectionAtDown && !detailsFocusedAtDown;
+                    const bool doubleClick = !touchGesture && pointerClickActive &&
+                        pointerClickIndex == fileIndex &&
+                        pointerClickClock.getElapsedTime().asMilliseconds() <= POINTER_DOUBLE_CLICK_MS;
+                    setSelection(fileIndex);
+                    const MediaFile row = getSelection();
+                    const auto activation = pplay::FilerPointerActivation::resolve(
+                        touchGesture ? pplay::FilerPointerActivation::Source::Touch
+                                     : pplay::FilerPointerActivation::Source::Mouse,
+                        rowWasFocused, detailsFocusedAtDown, opensImmediately(row),
+                        longPress, doubleClick);
+                    switch (activation) {
+                        case pplay::FilerPointerActivation::Action::Open:
+                            pointerClickActive = false;
+                            run(Action::Open);
+                            break;
+                        case pplay::FilerPointerActivation::Action::ContextMenu:
+                            pointerClickActive = false;
+                            pointerContextPosition = position;
+                            pointerContextPositionValid = true;
+                            run(Action::ContextMenu);
+                            break;
+                        case pplay::FilerPointerActivation::Action::Focus:
+                            if (!touchGesture) {
+                                pointerClickIndex = fileIndex;
+                                pointerClickClock.restart();
+                                pointerClickActive = true;
+                            } else {
+                                pointerClickActive = false;
+                            }
+                            break;
                     }
                     break;
                 }
@@ -575,24 +730,11 @@ bool Filer::onInput(c2d::Input::Player *players) {
         return true;
     }
 
-    if (picking) {
-        if (keys & (Input::LB | Input::RB | Input::Left | Input::Right | Input::Y)) {
-            return true;
+    if (keys & Input::A) {
+        if (pplay::FilerKeyActivation::begin(selectPress)) {
+            selectPressClock.restart();
         }
-        if (keys & Input::X) {
-            const bool returnToPlayer = pickReturnToPlayerOnCancel;
-            endPick();
-            // The external audio/subtitle picker returns to the active player.
-            // A .torrent picker is independent and must never open an idle player.
-            if (returnToPlayer && !player->getMpv()->isStopped()) {
-                player->setFullscreen(true);
-            }
-            return true;
-        }
-        if (keys & Input::A) {
-            pick();
-            return true;
-        }
+        return true;
     }
 
     Action action = Action::None;
@@ -610,8 +752,6 @@ bool Filer::onInput(c2d::Input::Player *players) {
         action = Action::Menu;
     } else if (keys & Input::Right) {
         action = Action::Panel;
-    } else if (keys & Input::A) {
-        action = Action::Open;
     } else if (keys & Input::B) {
         action = Action::Parent;
     } else if (keys & Input::X) {
@@ -624,11 +764,87 @@ bool Filer::onInput(c2d::Input::Player *players) {
     return true;
 }
 
+c2d::FloatRect Filer::selectedRowBounds() const {
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (!items[i]->isVisible() || top - 1 + static_cast<int>(i) != item_index) continue;
+        const Transform localToMain = getTransform() * list->getTransform() * items[i]->getTransform();
+        const FloatRect bounds = items[i]->getLocalBounds();
+        const std::array<Vector2f, 4> corners = {{
+            localToMain.transformPoint({bounds.left, bounds.top}),
+            localToMain.transformPoint({bounds.left + bounds.width, bounds.top}),
+            localToMain.transformPoint({bounds.left, bounds.top + bounds.height}),
+            localToMain.transformPoint({bounds.left + bounds.width, bounds.top + bounds.height})
+        }};
+        const auto rect = pplay::ModalBounds::fromCorners(corners);
+        const float pad = 3.0f * main->getScaling().y;
+        const float left = std::max(0.0f, rect.left - pad);
+        const float topEdge = std::max(0.0f, rect.top - pad);
+        const float right = std::min(main->getSize().x, rect.left + rect.width + pad);
+        const float bottom = std::min(main->getSize().y, rect.top + rect.height + pad);
+        return {left, topEdge, std::max(0.0f, right - left), std::max(0.0f, bottom - topEdge)};
+    }
+    return {};
+}
+
+void Filer::openContextMenu() {
+    const MediaFile selected = getSelection();
+    if (selected.path.empty() || isPlaceholder(selected)) return;
+
+    // Service entries are actions, not file rows. Keep this invariant at the
+    // context-menu boundary as well as in the keyboard/pointer action router.
+    if (opensImmediately(selected)) {
+        run(DetailsView::Action::Open);
+        return;
+    }
+
+    const std::vector<DetailsView::ContextAction> actions = details->getContextActions();
+    std::vector<DialogItem> rows;
+    rows.reserve(actions.size() + 1);
+    for (const auto &action : actions) {
+        DialogItem row;
+        row.name = "context-action";
+        row.label = action.label;
+        row.id = static_cast<int>(action.action);
+        row.shortcutKeys = action.keys;
+        row.selectable = true;
+        row.enabled = action.enabled;
+        rows.push_back(std::move(row));
+    }
+    if (rows.empty()) return;
+
+    if (contextMenu == nullptr) {
+        const Vector2f screen = main->getSize();
+        const float width = std::min(screen.x * 0.42f, 520.0f * main->getScaling().x);
+        contextMenu = new FilerContextDialog(main, {0, 0, width, screen.y * 0.84f});
+        main->add(contextMenu);
+    }
+
+    const c2d::FloatRect rowBounds = selectedRowBounds();
+    c2d::FloatRect menuAnchor = rowBounds;
+    if (pointerContextPositionValid) {
+        const float rowHeight = rowBounds.height > 0.0f ? rowBounds.height : 1.0f;
+        menuAnchor = {pointerContextPosition.x,
+                      std::max(0.0f, pointerContextPosition.y - rowHeight * 0.5f),
+                      1.0f, rowHeight};
+        pointerContextPositionValid = false;
+    }
+    contextMenu->open(rows, menuAnchor, rowBounds,
+        [this](int action) { run(static_cast<DetailsView::Action>(action)); });
+}
+
 void Filer::run(DetailsView::Action action) {
     using Action = DetailsView::Action;
     Player *player = main->getPlayer();
     MediaFile selection = getSelection();
     switch (action) {
+        case Action::ContextMenu: {
+            if (opensImmediately(selection)) {
+                run(Action::Open);
+            } else {
+                openContextMenu();
+            }
+            break;
+        }
         case Action::Open: {
             details->setFocused(false);
             std::string libraryAction;
@@ -742,6 +958,27 @@ void Filer::run(DetailsView::Action action) {
             }
             break;
         }
+        case Action::DeleteP2PlayPoster: {
+            if (details->requestDeleteTorrentPoster()) {
+                main->getStatus()->show("Info", pplay::tr("Deleting torrent poster…"));
+            } else {
+                main->getStatus()->show("Error", pplay::tr("Could not delete torrent poster"));
+            }
+            break;
+        }
+        case Action::SearchP2PlayPoster: {
+            const std::string hash = pplay::P2Play::catalogRecordHashForDetails(selection.path);
+            if (!hash.empty()) {
+                const std::string title = selection.label.empty() ? selection.name : selection.label;
+                openP2PlayPosterSearchDialog(selection.path, hash, title);
+            }
+            break;
+        }
+        case Action::SetP2PlayCategory: {
+            const std::string hash = pplay::P2Play::catalogRecordHashForDetails(selection.path);
+            if (!hash.empty()) openP2PlayCategoryDialog(selection.path, hash);
+            break;
+        }
         case Action::EditP2PlayTitle:
         case Action::EditP2PlayCategory: {
             std::string target = pplay::P2Play::removeTorrentAction(selection.path);
@@ -792,118 +1029,9 @@ namespace {
     }
 }
 
-void Filer::searchP2Play(const std::string &entryPath) {
-    std::string query;
-    if (!pplay::Keyboard::edit(pplay::tr("Search torrents"), query, false)) return;
-    const size_t first = query.find_first_not_of(" \t\r\n");
-    if (first == std::string::npos) return;
-    query = query.substr(first, query.find_last_not_of(" \t\r\n") - first + 1);
-
-    const std::string results = pplay::P2Play::searchResultsPath(entryPath, query, {});
-    if (results.empty()) return;
-    const int previous = item_index;
-    const std::string previousPath = path;
-    if (getDir(results)) {
-        path_prev.push_back(previousPath);
-        item_index_prev.push_back(previous);
-        setSelection(0);
-    }
-}
-
-void Filer::showP2PlayRecord(const MediaFile &file) {
-    const std::string hash = pplay::P2Play::searchResultHash(file.path);
-    if (hash.empty()) return;
-    const int timeout = pplay::Io::get()->networkTimeout(file.path);
-    pplay::P2Play::CatalogDetails catalog;
-    pplay::P2Play::TorrentInfo torrent;
-    std::string error;
-    pplay::P2Play::LibraryQuery query;
-    query.query = hash;
-    query.limit = 20;
-    std::vector<pplay::P2Play::LibraryTorrent> existing;
-    if (!pplay::P2Play::getLibrary(file.path, timeout, &existing, &error, query)) {
-        main->showMessage("P2Play", error, pplay::tr("OK"));
-        return;
-    }
-    const auto found = std::find_if(existing.begin(), existing.end(), [&](const pplay::P2Play::LibraryTorrent &item) {
-        return item.hash == hash;
-    });
-    if (found != existing.end()) {
-        const int previous = item_index;
-        const std::string previousPath = path;
-        const std::string folder = pplay::P2Play::directTorrentPath(file.path, found->hash, found->title);
-        if (!folder.empty() && getDir(folder)) {
-            path_prev.push_back(previousPath);
-            item_index_prev.push_back(previous);
-            setSelection(0);
-        }
-        return;
-    }
-    main->getStatus()->show("Wait", pplay::tr("Loading catalog information"), true);
-    if (!pplay::P2Play::getCatalogDetails(file.path, hash, timeout, &catalog, &error)) {
-        main->getStatus()->hide();
-        main->showMessage("P2Play", error, pplay::tr("OK"));
-        return;
-    }
-    main->getStatus()->hide();
-
-    // A selected search/list record gets one short-lived server preview. The server
-    // activates it under an expiring grant and probes at most one playable file,
-    // caching its embedded art and media streams. Cancel never needs a client DELETE.
-    if (!catalog.torrentLink.empty()) {
-        pplay::P2Play::TorrentInfo preview;
-        std::string previewError;
-        main->getStatus()->show("Wait", pplay::tr("Previewing torrent and reading file media"), true);
-        if (pplay::P2Play::previewTorrentLink(file.path, catalog.torrentLink, catalog.title,
-                                               timeout, &preview, &previewError, catalog.tags)) {
-            torrent = std::move(preview);
-        } else if (!previewError.empty()) {
-            pplay::Utility::log(pplay::Utility::LogLevel::Info,
-                                "P2Play catalog preview: " + previewError);
-        }
-        main->getStatus()->hide();
-    }
-
-    std::ostringstream summary;
-    summary << (catalog.title.empty() ? pplay::tr("Torrent") : catalog.title);
-    if (catalog.size > 0) summary << "\n" << pplay::tr("Size") << ": "
-                                  << pplay::Utility::formatSize(static_cast<uint64_t>(catalog.size));
-    if (catalog.files > 0) summary << "\n" << pplay::tr("Files") << ": " << catalog.files;
-    if (!torrent.previewMediaSummary.empty()) {
-        summary << "\n" << pplay::tr("File") << " #" << (torrent.previewFileIndex + 1);
-        if (!torrent.previewFileName.empty()) summary << " — " << torrent.previewFileName;
-        summary << ": " << torrent.previewMediaSummary;
-        if (torrent.previewHasCover) summary << "\n" << pplay::tr("Embedded cover available");
-    }
-    if (!catalog.provenance.empty()) summary << "\n" << pplay::tr("Catalog sources") << ": " << catalog.provenance;
-    if (!catalog.tags.empty()) {
-        summary << "\n" << pplay::tr("Tags") << ": ";
-        for (size_t i = 0; i < catalog.tags.size(); ++i) { if (i) summary << ", "; summary << catalog.tags[i]; }
-    }
-    if (!catalog.description.empty()) summary << "\n\n" << catalog.description;
-    int action = main->showMessage(pplay::tr("Torrent details"), summary.str(),
-                                   pplay::tr("Add"), pplay::tr("Cancel"));
-    if (action != MessageBox::LEFT) return;
-    main->getStatus()->show("Wait", pplay::tr("Adding torrent"), true);
-    if (!pplay::P2Play::addCatalogRecord(file.path, hash, timeout, &torrent, &error)) {
-        main->getStatus()->hide();
-        main->showMessage("P2Play", error, pplay::tr("OK"));
-        return;
-    }
-    main->getStatus()->hide();
-    const int previous = item_index;
-    const std::string previousPath = path;
-    const std::string folder = pplay::P2Play::directTorrentPath(file.path, torrent.hash, torrent.title);
-    if (!folder.empty() && getDir(folder)) {
-        path_prev.push_back(previousPath);
-        item_index_prev.push_back(previous);
-        setSelection(0);
-    }
-}
-
 void Filer::openP2PlayLink(const std::string &url, const std::string &name) {
     auto *io = pplay::Io::get();
-    const int network = io ? io->lastP2PlayNetworkIndex() : 0;
+    const int network = io != nullptr ? io->lastP2PlayNetworkIndex() : 0;
     if (network <= 0) {
         main->showMessage("P2Play", pplay::tr("Add a P2Play network before opening this link"),
                           pplay::tr("OK"));
@@ -913,28 +1041,34 @@ void Filer::openP2PlayLink(const std::string &url, const std::string &name) {
     std::string root = main->getConfig()->getOption(PPLAYConfig::networkOption(network))->getString();
     if (root.empty()) return;
     if (root.back() != '/') root += '/';
+
     const int timeout = io->networkTimeout(root);
     pplay::P2Play::TorrentInfo torrent;
     std::string error;
-    main->getStatus()->show("Wait", pplay::tr("Loading torrent information"), true);
-    if (!pplay::P2Play::previewTorrentLink(root, url, name, timeout, &torrent, &error)) {
-        main->getStatus()->hide();
+    bool previewed = false;
+    {
+        P2PlayWaitScope wait(main);
+        previewed = pplay::P2Play::previewTorrentLink(root, url, name, timeout, &torrent, &error);
+    }
+    if (!previewed) {
         main->showMessage("P2Play", error, pplay::tr("OK"));
         return;
     }
-    main->getStatus()->hide();
-    int action = main->showMessage(pplay::tr("Torrent details"), p2playTorrentSummary(torrent),
-                                   pplay::tr("Add"), pplay::tr("Cancel"));
+
+    const int action = main->showMessage(pplay::tr("Torrent details"),
+        p2playTorrentSummary(torrent), pplay::tr("Add"), pplay::tr("Cancel"));
     if (action != MessageBox::LEFT) return;
-    main->getStatus()->show("Wait", pplay::tr("Adding torrent"), true);
-    if (!pplay::P2Play::addTorrentLink(root, url, name, timeout, &torrent, &error)) {
-        main->getStatus()->hide();
+
+    bool added = false;
+    {
+        P2PlayWaitScope wait(main);
+        added = pplay::P2Play::addTorrentLink(root, url, name, timeout, &torrent, &error);
+    }
+    if (!added) {
         main->showMessage("P2Play", error, pplay::tr("OK"));
         return;
     }
-    main->getStatus()->hide();
-    const std::string folder = pplay::P2Play::directTorrentPath(root, torrent.hash, torrent.title);
-    if (!folder.empty() && getDir(folder)) { clearHistory(); setSelection(0); }
+    refreshP2PlayLibrarySelect(root, torrent.hash);
 }
 
 void Filer::runP2PlayLibraryAction(const MediaFile &file) {
@@ -943,6 +1077,19 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
     auto *io = pplay::Io::get();
     const int timeout = io != nullptr ? io->networkTimeout(file.path) : 15;
     std::string error;
+
+    if (action == "add-torrent") {
+        openP2PlayAddDialog(file.path);
+        return;
+    }
+    if (action == "search-torrents") {
+        searchP2Play(file.path);
+        return;
+    }
+    if (action == "filter-library") {
+        openP2PlaySortFilter(file.path);
+        return;
+    }
 
     auto openVirtual = [&](const std::string &target, bool remember = true) {
         const auto previousPath = path;
@@ -959,7 +1106,7 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
         std::string query;
         const auto prompt = action == "find-lists" ? "Search lists by name or key"
                           : action == "list-key" ? "Enter a 64-character list key" : "Search this list";
-        if (!pplay::Keyboard::edit(pplay::tr(prompt), query, false)) return;
+        if (!main->editText(pplay::tr(prompt), query)) return;
         const auto first = query.find_first_not_of(" \t\r\n");
         query = first == std::string::npos ? "" : query.substr(first, query.find_last_not_of(" \t\r\n") - first + 1);
         if (action == "find-lists") openVirtual(pplay::P2Play::discoverPath(file.path, query));
@@ -978,7 +1125,12 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
         if (action == "refresh-list") { openVirtual(target, false); return; }
         ListPolicy policy;
         if (action == "catalog-shards" || action == "catalog-budget") {
-            if (!getListPolicy(file.path, hash, timeout, &policy, &error)) {
+            bool loaded = false;
+            {
+                P2PlayWaitScope wait(main);
+                loaded = getListPolicy(file.path, hash, timeout, &policy, &error);
+            }
+            if (!loaded) {
                 main->showMessage("P2Play", error, pplay::tr("OK"));
                 return;
             }
@@ -986,7 +1138,7 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
                 constexpr int64_t mib = 1024 * 1024;
                 const auto original = std::to_string(policy.recordBytes / mib);
                 auto input = original;
-                if (!pplay::Keyboard::edit(pplay::tr("Compressed records per list (0–16384 MiB)"), input, false)) return;
+                if (!main->editText(pplay::tr("Compressed records per list (0–16384 MiB)"), input)) return;
                 if (input == original) return;
                 if (input.empty() || input.size() > 5 || input.find_first_not_of("0123456789") != std::string::npos ||
                     std::stoll(input) > 16384) {
@@ -1028,7 +1180,12 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
         } else if (action == "unsubscribe" && main->showMessage(pplay::tr("Unsubscribe?"),
                        pplay::tr("The server will remove this catalog and its locally downloaded data."),
                        pplay::tr("Unsubscribe"), pplay::tr("Cancel")) != MessageBox::LEFT) return;
-        if (!changeList(file.path, hash, timeout, action, policy, &error)) {
+        bool changed = false;
+        {
+            P2PlayWaitScope wait(main);
+            changed = changeList(file.path, hash, timeout, action, policy, &error);
+        }
+        if (!changed) {
             main->showMessage("P2Play", error, pplay::tr("OK"));
             return;
         }
@@ -1048,11 +1205,13 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
 
     if (action == "add-link") {
         std::string link;
-        if (!pplay::Keyboard::edit(pplay::tr("Magnet or torrent URL"), link) || link.empty()) return;
+        if (!main->editText(pplay::tr("Magnet or torrent URL"), link) || link.empty()) return;
         pplay::P2Play::TorrentInfo torrent;
-        main->getStatus()->show("Wait", pplay::tr("Adding torrent to library"), true);
-        const bool added = pplay::P2Play::addTorrentLink(file.path, link, "", timeout, &torrent, &error);
-        main->getStatus()->hide();
+        bool added = false;
+        {
+            P2PlayWaitScope wait(main);
+            added = pplay::P2Play::addTorrentLink(file.path, link, "", timeout, &torrent, &error);
+        }
         if (!added) {
             main->showMessage("P2Play", error, pplay::tr("OK"));
             return;
@@ -1065,92 +1224,35 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
         std::string home = main->getConfig()->getOption(OPT_HOME_PATH)->getString();
         if (home.empty()) home = "/";
         const std::string context = file.path;
-        startPick({".torrent"}, home, pplay::tr("Select a .torrent file"),
-                  [this, context, timeout](const MediaFile &selected) {
-                      pplay::P2Play::TorrentInfo torrent;
-                      std::string failure;
-                      main->getStatus()->show("Wait", pplay::tr("Uploading torrent file"), true);
-                      const bool added = pplay::P2Play::addTorrentFile(context, selected.path, timeout,
-                                                                       &torrent, &failure);
-                      main->getStatus()->hide();
-                      if (!added) {
-                          main->showMessage("P2Play", failure, pplay::tr("OK"));
-                          return;
-                      }
-                      const std::string folder = pplay::P2Play::directTorrentPath(context, torrent.hash, torrent.title);
-                      if (!folder.empty() && getDir(folder)) {
-                          clearHistory();
-                          setSelection(0);
-                      } else {
-                          getDir(pplay::P2Play::libraryPath(context));
-                      }
-                  }, false);
-        return;
-    }
-
-    if (action == "filter-library") {
-        // Keep filtering as a view of the same Library path. Back returns to the
-        // directory from which Library was opened, not to an unfiltered duplicate.
-        pplay::P2Play::LibraryQuery query = pplay::P2Play::getLibraryQuery(file.path);
-        const int actionChoice = main->showMessage(pplay::tr("Library"),
-            pplay::tr("Choose Search, Filter or Sort."), pplay::tr("Search"), pplay::tr("More"));
-        if (actionChoice == MessageBox::CANCEL) return;
-
-        if (actionChoice == MessageBox::LEFT) {
-            if (!pplay::Keyboard::edit(pplay::tr("Search torrents"), query.query)) return;
-        } else {
-            const int moreChoice = main->showMessage(pplay::tr("Library"),
-                pplay::tr("Choose Filter or Sort."), pplay::tr("Category"), pplay::tr("Sort"));
-            if (moreChoice == MessageBox::CANCEL) return;
-            if (moreChoice == MessageBox::LEFT) {
-                std::vector<std::string> categories;
-                if (!pplay::P2Play::getLibraryCategories(file.path, timeout, &categories, &error)) {
-                    main->showMessage("P2Play", error, pplay::tr("OK"));
-                    return;
-                }
-                std::string categoryHelp = pplay::tr("Leave empty for all categories; type none for uncategorized.");
-                if (!categories.empty()) {
-                    categoryHelp += "\n" + pplay::tr("Available categories: ");
-                    for (size_t i = 0; i < categories.size(); ++i) {
-                        if (i) categoryHelp += ", ";
-                        categoryHelp += pplay::tr(pplay::P2PlayListUi::catalogTagTranslationKey(categories[i]));
-                    }
-                }
-                if (!pplay::Keyboard::edit(pplay::tr("Filter by category") + "\n" + categoryHelp,
-                                           query.category)) return;
-            } else {
-                const int sortChoice = main->showMessage(pplay::tr("Sort library"),
-                    pplay::tr("Choose date or more sort options."), pplay::tr("Date"), pplay::tr("More"));
-                if (sortChoice == MessageBox::CANCEL) return;
-                if (sortChoice == MessageBox::RIGHT) {
-                    const int second = main->showMessage(pplay::tr("Sort library"),
-                        pplay::tr("Choose title or size."), pplay::tr("Title"), pplay::tr("Size"));
-                    if (second == MessageBox::CANCEL) return;
-                    query.sort = second == MessageBox::RIGHT ? "size" : "title";
-                } else {
-                    query.sort = "date";
-                }
-                query.order = "desc";
-            }
-        }
-
-        pplay::P2Play::setLibraryQuery(file.path, query);
-        const std::string previousPath = path;
-        const std::string target = pplay::P2Play::libraryPath(file.path);
-        if (!target.empty() && getDir(target)) {
-            if (!path_prev.empty() && path_prev.back() == target && previousPath != target) {
-                path_prev.pop_back();
-                if (!item_index_prev.empty()) item_index_prev.pop_back();
-            }
-            setSelection(0);
-        }
+        main->openFile({".torrent"}, home,
+                       [this, context, timeout](const std::string &selectedPath) {
+                           pplay::P2Play::TorrentInfo torrent;
+                           std::string failure;
+                           bool added = false;
+                           {
+                               P2PlayWaitScope wait(main);
+                               added = pplay::P2Play::addTorrentFile(context, selectedPath, timeout,
+                                                                    &torrent, &failure);
+                           }
+                           if (!added) {
+                               main->showMessage("P2Play", failure, pplay::tr("OK"));
+                               return;
+                           }
+                           const std::string folder = pplay::P2Play::directTorrentPath(context, torrent.hash, torrent.title);
+                           if (!folder.empty() && getDir(folder)) {
+                               clearHistory();
+                               setSelection(0);
+                           } else {
+                               getDir(pplay::P2Play::libraryPath(context));
+                           }
+                       });
         return;
     }
 
     if (hash.empty()) return;
     if (action == "edit-title") {
         std::string title;
-        if (!pplay::Keyboard::edit(pplay::tr("New shared torrent title"), title) || title.empty()) return;
+        if (!main->editText(pplay::tr("New shared torrent title"), title) || title.empty()) return;
         if (!pplay::P2Play::updateTorrent(file.path, hash, title, true, "", false, timeout, &error)) {
             main->showMessage("P2Play", error, pplay::tr("OK"));
             return;
@@ -1161,7 +1263,7 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
     }
     if (action == "edit-category") {
         std::string category;
-        if (!pplay::Keyboard::edit(pplay::tr("New shared torrent category (empty clears it)"), category)) return;
+        if (!main->editText(pplay::tr("New shared torrent category (empty clears it)"), category)) return;
         if (!pplay::P2Play::updateTorrent(file.path, hash, "", false, category, true, timeout, &error)) {
             main->showMessage("P2Play", error, pplay::tr("OK"));
             return;
@@ -1261,34 +1363,68 @@ void Filer::unsave(const MediaFile &file) {
     dirty = true;
 }
 
+void Filer::ensureAddToPlaylistDialog() {
+    if (addToPlaylistDialog != nullptr) return;
+
+    const Vector2f screen = main->getSize();
+    const float width = std::min(screen.x * 0.84f, 760.0f * main->getScaling().x);
+    const FloatRect rect{0, 0, width, screen.y * 0.72f};
+    addToPlaylistDialog = new AddToPlaylistDialog(main, rect,
+        [this](const std::string &name, bool cancelled) {
+            completeAddToPlaylist(name, cancelled);
+        });
+    main->add(addToPlaylistDialog);
+}
+
 void Filer::addToPlaylist(const MediaFile &file) {
     if (isPlaceholder(file) || file.name == ".." || file.path.empty()) {
         return;
     }
-    // the last one confirmed at once, another name typed
-    PPLAYConfig *config = main->getConfig();
-    std::string name = config->getOption(OPT_LAST_PLAYLIST)->getString();
-    bool other = name.empty();
-    if (!other) {
-        int choice = main->showMessage(pplay::tr("Add to playlist"), pplay::tr("Playlist") + ": " + name,
-                                       pplay::tr("Add"), pplay::tr("Other playlist"));
-        if (choice != MessageBox::LEFT && choice != MessageBox::RIGHT) {
-            return;
+
+    addToPlaylistFile = file;
+    std::vector<std::string> suggestions;
+    if (pplay::Io::get() != nullptr) {
+        auto existing = pplay::Io::get()->getDirList(pplay::Playlists::root(), false, false);
+        pplay::Playlists::filter(existing);
+        for (const auto &playlist : existing) {
+            const std::string playlistName = pplay::Playlists::nameOf(playlist.path);
+            if (!playlistName.empty() &&
+                playlistName != main->getConfig()->getOption(OPT_LAST_PLAYLIST)->getString() &&
+                std::find(suggestions.begin(), suggestions.end(), playlistName) == suggestions.end()) {
+                suggestions.push_back(playlistName);
+            }
         }
-        other = choice == MessageBox::RIGHT;
+        std::sort(suggestions.begin(), suggestions.end());
     }
-    if (other && (!pplay::Keyboard::edit(pplay::tr("Playlist name"), name) || name.empty())) {
+
+    ensureAddToPlaylistDialog();
+    addToPlaylistDialog->openPlaylist(
+        main->getConfig()->getOption(OPT_LAST_PLAYLIST)->getString(), suggestions);
+}
+
+void Filer::completeAddToPlaylist(const std::string &name, bool cancelled) {
+    if (cancelled) {
+        if (addToPlaylistDialog != nullptr) addToPlaylistDialog->close();
+        addToPlaylistFile = MediaFile{};
         return;
     }
+    if (name.empty()) {
+        main->getStatus()->show("Error", pplay::tr("Playlist name"));
+        return;
+    }
+
+    if (addToPlaylistDialog != nullptr) addToPlaylistDialog->close();
+    PPLAYConfig *config = main->getConfig();
     config->getOption(OPT_LAST_PLAYLIST)->setString(name);
     config->save();
-    pplay::Playlists::add(name, file);
+    pplay::Playlists::add(name, addToPlaylistFile);
+    addToPlaylistFile = MediaFile{};
 }
 
 void Filer::renamePlaylist(const MediaFile &file) {
     std::string name = pplay::Playlists::nameOf(file.path);
     std::string old = name;
-    if (!pplay::Keyboard::edit(pplay::tr("Playlist name"), name) || name.empty() || name == old) {
+    if (!main->editText(pplay::tr("Playlist name"), name) || name.empty() || name == old) {
         return;
     }
     if (!pplay::Playlists::rename(file.path, name)) {
@@ -1488,6 +1624,23 @@ void Filer::applySafeInsets() {
 }
 
 void Filer::onUpdate() {
+    const bool selectionUnavailable = !isVisible() ||
+        main->getMenuMain()->isMenuVisible() || main->getPlayer()->isFullscreen();
+    if (selectionUnavailable) {
+        pplay::FilerKeyActivation::cancel(selectPress);
+    } else if (selectPress.active) {
+        const unsigned int inputButtons = main->getInput()->getButtons();
+        const bool selectionHeld = (inputButtons & Input::A) != 0 ||
+            pplay::InputMap::isButtonDown(Input::A);
+        const auto activation = pplay::FilerKeyActivation::update(
+            selectPress, selectionHeld, selectPressClock.getElapsedTime().asMilliseconds());
+        if (activation == pplay::FilerKeyActivation::Action::Open) {
+            run(DetailsView::Action::Open);
+        } else if (activation == pplay::FilerKeyActivation::Action::ContextMenu) {
+            run(DetailsView::Action::ContextMenu);
+        }
+    }
+    applyP2PlayManageListsRefresh();
     const bool playerFullscreen = main->getPlayer()->isFullscreen();
     if (playerWasFullscreen && !playerFullscreen && pplay::P2Play::isContinueWatchingPath(path)) {
         const std::string selectedPath = getSelection().path;
@@ -1616,6 +1769,21 @@ Filer::~Filer() {
     // before this Filer (and its atomic completion flag) goes away.
     if (libraryActivityThread.joinable()) {
         libraryActivityThread.join();
+    }
+    p2playManageListsRefreshGeneration.fetch_add(1);
+    if (p2playManageListsThread.joinable()) p2playManageListsThread.join();
+    closeP2PlayDialog();
+    delete p2playDialog;
+    p2playDialog = nullptr;
+    if (addToPlaylistDialog != nullptr) {
+        addToPlaylistDialog->close();
+        delete addToPlaylistDialog;
+        addToPlaylistDialog = nullptr;
+    }
+    if (contextMenu != nullptr) {
+        contextMenu->close();
+        delete contextMenu;
+        contextMenu = nullptr;
     }
     delete (probe);
     delete (mutex);

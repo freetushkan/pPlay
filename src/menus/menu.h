@@ -79,12 +79,14 @@ public:
     virtual MenuItem *getSelection();
 
     bool isButtonSelectable(int buttonIndex) const;
+    bool hasPointerCapture() const;
 
     virtual std::vector<MenuButton *> getButtons() { return buttons; }
 
 protected:
 
     bool onInput(c2d::Input::Player *players) override;
+    void updateFocusHighlight(bool snap = false);
 
     int findFirstSelectableIndex() const;
 

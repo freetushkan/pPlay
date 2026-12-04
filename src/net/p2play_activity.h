@@ -25,8 +25,15 @@ namespace pplay::P2PlayActivity {
                });
     }
 
+    // The P2Play network root is now the library listing. Keep recognizing the
+    // old virtual library directory so persisted paths and older callers migrate safely.
     inline bool isLibraryRoot(const std::vector<std::string> &parts) {
-        return parts.size() == 2 && parts[0] == ".p2play" && parts[1] == "library";
+        return parts.empty() ||
+               (parts.size() == 2 && parts[0] == ".p2play" && parts[1] == "library");
+    }
+
+    inline bool isHistoryRoot(const std::vector<std::string> &parts) {
+        return parts.size() == 2 && parts[0] == ".p2play" && parts[1] == "progress";
     }
 
     // The Filer may be showing either the full library or a filtered/sorted
@@ -106,6 +113,32 @@ namespace pplay::P2PlayActivity {
             return true;
         }
 
+        void observeUploadRates(const std::string &account, const std::map<std::string, double> &rates,
+                                bool completeSnapshot) {
+            if (account.empty()) return;
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto &known = uploadRatesByAccount_[account];
+            if (completeSnapshot) known.clear();
+            for (const auto &entry : rates) {
+                const std::string hash = normalizeHash(entry.first);
+                if (hash.empty() || !std::isfinite(entry.second) || entry.second < 0) continue;
+                known[hash] = entry.second;
+            }
+        }
+
+        bool uploadRate(const std::string &account, const std::string &hash, double *rate) const {
+            if (account.empty() || rate == nullptr) return false;
+            const std::string normalized = normalizeHash(hash);
+            if (normalized.empty()) return false;
+            std::lock_guard<std::mutex> lock(mutex_);
+            const auto accountIt = uploadRatesByAccount_.find(account);
+            if (accountIt == uploadRatesByAccount_.end()) return false;
+            const auto rateIt = accountIt->second.find(normalized);
+            if (rateIt == accountIt->second.end()) return false;
+            *rate = rateIt->second;
+            return true;
+        }
+
         bool isActive(const std::string &account, const std::string &hash) const {
             if (account.empty()) return false;
             const std::string normalized = normalizeHash(hash);
@@ -133,6 +166,7 @@ namespace pplay::P2PlayActivity {
         mutable std::mutex mutex_;
         std::map<std::string, std::set<std::string>> activeByAccount_;
         std::map<std::string, std::map<std::string, double>> downloadRatesByAccount_;
+        std::map<std::string, std::map<std::string, double>> uploadRatesByAccount_;
         std::map<std::string, unsigned int> generations_;
     };
 

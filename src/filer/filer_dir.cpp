@@ -1,5 +1,5 @@
 //
-// Filer directories: listing, navigation, file picking.
+// Filer directories: listing and navigation.
 //
 
 #include <algorithm>
@@ -16,59 +16,6 @@
 #define EMPTY_NAME "<Empty>"
 
 using namespace c2d;
-
-void Filer::pick() {
-    MediaFile selection = getSelection();
-    if (selection.path.empty() || isPlaceholder(selection)) {
-        return;
-    }
-    if (selection.type == Io::Type::Directory) {
-        enter(item_index);
-        return;
-    }
-    for (auto &ext: pickExtensions) {
-        if (Utility::endsWith(selection.name, ext, false)) {
-            auto callback = pickCallback;
-            endPick();
-            callback(selection);
-            return;
-        }
-    }
-}
-
-void Filer::startPick(const std::vector<std::string> &extensions, const std::string &dir, const std::string &hint,
-                      std::function<void(const MediaFile &)> onPick, bool returnToPlayerOnCancel) {
-    pickPrevPath = path;
-    pickPrevSelection = files.empty() ? "" : getSelection().path;
-    pickPrevIndexHistory = item_index_prev;
-    pickPrevPathHistory = path_prev;
-    pickExtensions = extensions;
-    pickCallback = std::move(onPick);
-    pickReturnToPlayerOnCancel = returnToPlayerOnCancel;
-    picking = true;
-    details->setFocused(false);
-    details->setPicking(true);
-    main->getStatus()->show("Info", hint, true);
-    if (!getDir(dir)) {
-        getDir(pickPrevPath);
-    }
-}
-
-void Filer::endPick() {
-    picking = false;
-    pickReturnToPlayerOnCancel = true;
-    details->setPicking(false);
-    pickCallback = nullptr;
-    main->getStatus()->hide();
-    // listed again without the picked extensions
-    if (getDir(pickPrevPath) && !pickPrevSelection.empty()) {
-        selectByPath(pickPrevSelection);
-    }
-    item_index_prev = pickPrevIndexHistory;
-    path_prev = pickPrevPathHistory;
-    pickPrevIndexHistory.clear();
-    pickPrevPathHistory.clear();
-}
 
 namespace {
     const char *COVER_NAMES[] = {"cover", "folder", "poster", "front"};
@@ -135,6 +82,10 @@ bool Filer::getDir(const std::string &p) {
     const auto requestedNetwork = pplay::Io::get()->getNetworkType(p);
     const bool p2playNetwork = requestedNetwork == pplay::Io::NetworkType::P2Play ||
                                requestedNetwork == pplay::Io::NetworkType::P2PlayEmbedded;
+    // Show the blocking overlay only for catalog/browse views that can trigger
+    // expensive remote enumeration. The library root is loaded during Main's
+    // constructor, before the first renderer frame; History and ordinary torrent
+    // folders should not force an early flip or cover normal navigation.
     const bool waitForP2PlayCatalog = p2playNetwork &&
         (pplay::P2Play::isSearchResultsPath(p) ||
          pplay::P2Play::isTorrentBrowsePath(p) ||
@@ -154,16 +105,13 @@ bool Filer::getDir(const std::string &p) {
     }
 
     std::vector<std::string> ext = pplay::Utility::getMediaExtensions();
-    if (picking) {
-        ext.insert(ext.end(), pickExtensions.begin(), pickExtensions.end());
-    }
     // the pictures too, for the directory cover
     std::vector<std::string> listed = ext;
     listed.insert(listed.end(), std::begin(COVER_EXTENSIONS), std::end(COVER_EXTENSIONS));
     pplay::Io::DeviceType type = ((pplay::Io *) main->getIo())->getDeviceType(p);
     int timeout = ((pplay::Io *) main->getIo())->networkTimeout(p);
     bool hidden = main->getConfig()->getOption(OPT_SHOW_HIDDEN)->getInteger() != 0;
-    bool all = !picking && main->getConfig()->getOption(OPT_SHOW_ALL_FILES)->getInteger() != 0;
+    bool all = main->getConfig()->getOption(OPT_SHOW_ALL_FILES)->getInteger() != 0;
     if (all) {
         listed.clear();
     }
@@ -348,7 +296,7 @@ void Filer::enter(int index) {
 void Filer::exit() {
     // Details and miniature-player focus are handled before this navigation path.
     // At a filer root, Back opens the module menu instead of becoming a no-op.
-    if (!picking && !path.empty() && isTopLevel(path)) {
+    if (!path.empty() && isTopLevel(path)) {
         pplay::Utility::log(pplay::Utility::LogLevel::Info,
                             "Filer: Back at module root opened main menu path=" + path);
         details->setFocused(false);

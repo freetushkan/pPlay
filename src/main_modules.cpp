@@ -29,6 +29,17 @@ static std::string networkModuleName(int index) {
     return "NETWORK" + std::to_string(index);
 }
 
+static std::string p2playRestoreLocation(const std::string &root, const std::string &sourcePath) {
+    // A media file is not a stable Filer location. Resolve it to its owning torrent
+    // folder, then reject History, catalog and transient action directories.
+    const std::string path = pplay::P2Play::directoryForRestore(sourcePath);
+    if (!pplay::P2Play::isLibraryListingPath(path) &&
+        !pplay::P2Play::isLibraryDirectoryPath(path)) {
+        return root;
+    }
+    return path;
+}
+
 void Main::showLast() {
     setCurrentModuleIndex(parseNetworkModule(config->getOption(OPT_LAST_MODULE)->getString(), config->getNetworkCount()));
 #ifdef __SWITCH__
@@ -164,15 +175,11 @@ void Main::show(MenuType type) {
             !c2d::Utility::startWith(path, root) || path.empty()) {
             path = root;
         }
-        if (p2playNetwork &&
-            !pplay::P2Play::isLibraryListingPath(path) &&
-            !pplay::P2Play::isLibraryDirectoryPath(path)) {
-            // Migrate old saved catalog/list/search locations before getDir() can
-            // block startup on a remote enumeration. Only the native library is restored.
-            path = root;
+        if (p2playNetwork) {
+            path = p2playRestoreLocation(root, path);
             config->getOption(lastOption)->setString(path);
         }
-        std::string dirPath = p2playNetwork ? pplay::P2Play::directoryForRestore(path) : std::string();
+        std::string dirPath = p2playNetwork ? path : std::string();
         if (dirPath.empty()) dirPath = Paths::extractDirPath(path);
         if (!filer->getDir(dirPath)) {
             if (!filer->getDir(root)) {
@@ -299,7 +306,14 @@ void Main::keepSession() {
         if (config->getOption(OPT_RESTORE_LOCATION)->getInteger() != 0) {
             if (module > 0) {
                 config->getOption(OPT_LAST_MODULE)->setString(networkModuleName(module));
-                config->getOption(PPLAYConfig::networkLastOption(module))->setString(path);
+                const std::string networkRoot = Paths::ensureTrailingSlash(
+                    config->getOption(PPLAYConfig::networkOption(module))->getString());
+                const auto networkType = pplayIo->getNetworkType(networkRoot);
+                const bool p2playNetwork = networkType == pplay::Io::NetworkType::P2Play ||
+                                           networkType == pplay::Io::NetworkType::P2PlayEmbedded;
+                const std::string lastLocation = p2playNetwork
+                    ? p2playRestoreLocation(networkRoot, path) : path;
+                config->getOption(PPLAYConfig::networkLastOption(module))->setString(lastLocation);
             } else if (module == MODULE_SAVED) {
                 config->getOption(OPT_LAST_MODULE)->setString("SAVED");
                 config->getOption(OPT_LAST_SAVED_PATH)->setString(path);

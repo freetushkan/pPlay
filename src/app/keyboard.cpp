@@ -312,6 +312,14 @@ namespace {
                 }
             }
 
+            // This editor owns SDL polling; honour app-close requests here too,
+            // rather than turning Alt+F4 into a local Cancel action.
+            if (pplay::InputMap::takeQuitRequested()) {
+                main->quit();
+                result = -1;
+                break;
+            }
+
             // Pointer events are still captured by InputMap while text entry
             // suppresses global shortcuts. Buttons and the text field share the same
             // Main -> modal -> field transform for both mouse and touch.

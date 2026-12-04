@@ -18,6 +18,7 @@
 #include "playlists.h"
 #include "p2play.h"
 #include "net_http.h"
+#include "format_rate.h"
 
 using namespace c2d;
 
@@ -650,6 +651,7 @@ void MenuMain::showNetworkEngineSettings(int index, const std::string &section, 
     constexpr int64_t mib = 1024ll * 1024;
     if (section == "cache") {
         add("CacheSize", "RAM cache size (MiB)", std::to_string(settings.cacheSize / mib));
+        add("CacheTtlDays", "Metadata/query cache TTL (days)", std::to_string(settings.cacheTtlDays));
         add("ReaderReadAHead", "Read-ahead cache (%)", std::to_string(settings.readAhead));
         add("PreloadCache", "Preload cache (%)", std::to_string(settings.preloadCache));
     } else if (section == "storage") {
@@ -665,8 +667,12 @@ void MenuMain::showNetworkEngineSettings(int index, const std::string &section, 
         add("PeersListenPort", "BitTorrent port (0 = random)", std::to_string(settings.listenPort));
         add("TorrentDisconnectTimeout", "Idle torrent timeout (s)", std::to_string(settings.disconnectTimeout));
         add("ConnectionsLimit", "Connection limit", std::to_string(settings.connectionsLimit));
-        add("DownloadRateLimit", "Download limit (KiB/s; 0 = unlimited)", std::to_string(settings.downloadRateLimit));
-        add("UploadRateLimit", "Upload limit (KiB/s; 0 = unlimited)", std::to_string(settings.uploadRateLimit));
+        add("DownloadRateLimit", "Download limit",
+            settings.downloadRateLimit == 0 ? pplay::tr("Unlimited")
+                : pplay::RateFormat::bytesPerSecond(static_cast<double>(settings.downloadRateLimit) * 1024.0));
+        add("UploadRateLimit", "Upload limit",
+            settings.uploadRateLimit == 0 ? pplay::tr("Unlimited")
+                : pplay::RateFormat::bytesPerSecond(static_cast<double>(settings.uploadRateLimit) * 1024.0));
         add("DisableUpload", "Disable upload", settings.disableUpload ? pplay::tr("On") : pplay::tr("Off"));
         add("DisableTCP", "Disable TCP", settings.disableTcp ? pplay::tr("On") : pplay::tr("Off"));
         add("DisableUTP", "Disable uTP", settings.disableUtp ? pplay::tr("On") : pplay::tr("Off"));
