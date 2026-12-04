@@ -33,6 +33,9 @@ namespace {
     constexpr size_t MaxPath = 512;
     int crashFd = -1;
     char crashPath[MaxPath] = {};
+#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER
+    uint32_t exceptionInProgress = 0;
+#endif
 
     void writeAll(const char *data, size_t size) {
         if (crashFd < 0 || data == nullptr) {
@@ -100,12 +103,11 @@ namespace {
 
 #ifdef PPLAY_SWITCH_EXCEPTION_HANDLER
 extern "C" void __libnx_exception_handler(ThreadExceptionDump *ctx) {
-    if (exceptionInProgress != 0) {
+    if (__atomic_exchange_n(&exceptionInProgress, 1, __ATOMIC_RELAXED) != 0) {
         svcOutputDebugString("pPlay: nested exception while writing crash report\n",
                              sizeof("pPlay: nested exception while writing crash report\n") - 1);
         return;
     }
-    exceptionInProgress = 1;
 
     if (ctx == nullptr) {
         logLine("\n========== pPlay Switch exception (no context) ==========\n");
