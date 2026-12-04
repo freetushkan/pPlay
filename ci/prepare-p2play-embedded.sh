@@ -51,7 +51,15 @@ apply_core_patch() {
         exit 1
     fi
 }
-apply_core_patch "$ROOT/ci/patches/p2play-http-shutdown.patch" "HTTP shutdown"
+# Newer P2Play revisions already carry this pPlay-owned HTTP shutdown implementation.
+# Keep applying the compatibility patch to older pinned cores, but do not apply it twice.
+if grep -q 'std::mutex m_clientsMutex' "$CORE/src/core/http.hpp" \
+    && grep -q 'FD_SET(m_fd, &readable)' "$CORE/src/core/http.cpp" \
+    && grep -q 'void HttpServer::closeClient(int fd)' "$CORE/src/core/http.cpp"; then
+    echo "Embedded HTTP shutdown support is already present in selected P2Play core"
+else
+    apply_core_patch "$ROOT/ci/patches/p2play-http-shutdown.patch" "HTTP shutdown"
+fi
 python3 "$ROOT/ci/patch-p2play-catalog-tags.py" "$CORE"
 "$CORE/ci/boost-headers.sh" "$BOOST_VERSION" "$BOOST"
 
