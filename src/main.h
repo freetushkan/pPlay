@@ -176,6 +176,9 @@ public:
     void applyConfig();
 #ifdef __ANDROID__
     bool androidTouchModeEnabled() const;
+    bool androidSafeAreaEnabled() const;
+    bool androidSafeAreaActive() const;
+    void applyAndroidSafeArea();
 #endif
     void applyScales();
 
@@ -267,6 +270,9 @@ private:
     float menuScale = 1.0f;
 #ifdef __ANDROID__
     bool androidTouchDetected = false;
+    bool androidSafeAreaReady = false;
+    float androidSafeAreaScale = 1.0f;
+    c2d::Vector2f androidSafeAreaOffset = {0.0f, 0.0f};
 #endif
 
     bool exit = false;

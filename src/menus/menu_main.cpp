@@ -384,6 +384,8 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
                OPT_ANDROID_SHOW_KEY_HINTS, makeIntItems({{"Automatic", -1}, {"Hidden", 0}, {"Shown", 1}}), Submenu::ValueType::Integer);
     addSubmenu("Touch mode", "Automatic device detection or an explicit touch mode",
                OPT_ANDROID_TOUCH_MODE, makeIntItems({{"Automatic", -1}, {"Off", 0}, {"On", 1}}), Submenu::ValueType::Integer);
+    addSubmenu("Safe display area", "Keep the interface inside rounded corners and display cutouts",
+               OPT_ANDROID_SAFE_AREA, makeIntItems({{"Off", 0}, {"On", 1}}), Submenu::ValueType::Integer);
     addSubmenu("Left screen edge margin", "Additional safe margin from the left rounded edge",
                OPT_ANDROID_SAFE_MARGIN_LEFT, makeAdjustItems(), Submenu::ValueType::Float,
                Submenu::MenuType::Adjust, 0.0f, 64.0f, 2.0f, "dp");

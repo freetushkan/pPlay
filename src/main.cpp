@@ -32,6 +32,7 @@
 #include "pointer_transform.h"
 #include "modal_bounds.h"
 #include "touch_mode.h"
+#include "safe_area.h"
 #if defined(__LINUX__) || defined(__PS5__) || defined(__SWITCH__) || defined(__ANDROID__)
 #include "crashlog.h"
 #endif
@@ -387,6 +388,40 @@ bool Main::androidTouchModeEnabled() const {
 }
 #endif
 
+#ifdef __ANDROID__
+bool Main::androidSafeAreaEnabled() const {
+    return config->getOption(OPT_ANDROID_SAFE_AREA)->getInteger() != 0;
+}
+
+bool Main::androidSafeAreaActive() const {
+    return androidSafeAreaReady && androidSafeAreaEnabled();
+}
+
+void Main::applyAndroidSafeArea() {
+    // Replace only the safe-area component, preserving fitDrawable's base scale/offset.
+    const c2d::Vector2f currentScale = getScale();
+    const c2d::Vector2f currentPosition = getPosition();
+    const float previousScale = std::max(0.0001f, androidSafeAreaScale);
+    const c2d::Vector2f baseScale{currentScale.x / previousScale,
+                                  currentScale.y / previousScale};
+    const c2d::Vector2f basePosition{
+            currentPosition.x - baseScale.x * androidSafeAreaOffset.x,
+            currentPosition.y - baseScale.y * androidSafeAreaOffset.y};
+
+    const auto insets = pplay::Platform::safeDisplayInsets(getSize().x, getSize().y);
+    const auto transform = pplay::SafeArea::fit(getSize().x, getSize().y,
+            {insets.left, insets.top, insets.right, insets.bottom}, androidSafeAreaEnabled());
+    androidSafeAreaScale = transform.scale;
+    androidSafeAreaOffset = {transform.offsetX, transform.offsetY};
+    androidSafeAreaReady = true;
+
+    setScale(baseScale.x * transform.scale, baseScale.y * transform.scale);
+    setPosition(basePosition.x + baseScale.x * transform.offsetX,
+                basePosition.y + baseScale.y * transform.offsetY);
+    if (filer != nullptr) filer->applySafeInsets();
+}
+#endif
+
 void Main::applyConfig() {
     pplay::Utility::setLogLevel((pplay::Utility::LogLevel) config->getOption(OPT_LOG_LEVEL)->getInteger());
     int codePage = config->getOption(OPT_TEXT_ENCODING)->getInteger();
@@ -436,10 +471,13 @@ void Main::applyConfig() {
     }
     applyScales();
 #ifdef __ANDROID__
-    // These margins are independent of the global UI scale and should apply live.
+    if (androidSafeAreaReady) {
+        applyAndroidSafeArea();
+    } else if (filer != nullptr) {
+        filer->applySafeInsets();
+    }
     if (statusBox != nullptr) statusBox->applyScale();
     if (statusBar != nullptr) statusBar->applyScale();
-    if (filer != nullptr) filer->applySafeInsets();
 #endif
     if (pplay::I18n::current() != c2d::Utility::toLower(config->getOption(OPT_LANGUAGE)->getString())) {
         setLanguage(config->getOption(OPT_LANGUAGE)->getString());
@@ -481,6 +519,14 @@ bool Main::onInput(c2d::Input::Player *players) {
     if (players[0].buttons & (Input::Touch | pplay::InputMap::PointerUp |
                               pplay::InputMap::PointerContext)) {
         players[0].touch = pplay::DesktopWindow::mapPointer(players[0].touch);
+#ifdef __ANDROID__
+        if (androidSafeAreaActive()) {
+            const auto local = pplay::SafeArea::toLogical(
+                    players[0].touch.x, players[0].touch.y,
+                    {androidSafeAreaOffset.x, androidSafeAreaOffset.y, androidSafeAreaScale});
+            players[0].touch = {local.x, local.y};
+        }
+#endif
         if (pplay::InputMap::takePointerDown()) {
             players[0].buttons |= pplay::InputMap::PointerDown;
         }

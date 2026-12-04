@@ -35,7 +35,15 @@ namespace pplay::Platform {
     int batteryLevel();
 
     // Left/right usable display insets, including rounded edges and user margins, in pixels.
-    c2d::Vector2f safeSideInsets(float extraLeftDp = 0.0f, float extraRightDp = 0.0f);
+    struct DisplayInsets {
+        float left = 0.0f;
+        float top = 0.0f;
+        float right = 0.0f;
+        float bottom = 0.0f;
+    };
+    DisplayInsets safeDisplayInsets(float uiWidth, float uiHeight);
+    c2d::Vector2f safeSideInsets(float extraLeftDp = 0.0f, float extraRightDp = 0.0f,
+                                 bool includeSystemInsets = true);
 
     // Open the Android system share sheet with a text payload.
     bool shareText(const std::string &title, const std::string &text);

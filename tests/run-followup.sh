@@ -30,6 +30,8 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/modal_bounds.cpp -o "$T
 "$TMP/modal-bounds"
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/android_touch_mode.cpp -o "$TMP/android-touch-mode"
 "$TMP/android-touch-mode"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/android_safe_area.cpp -o "$TMP/android-safe-area"
+"$TMP/android-safe-area"
 # The core must have been prepared with ci/prepare-p2play-embedded.sh.
 git -C "$CORE" apply --reverse --check "$PWD/ci/patches/p2play-http-shutdown.patch"
 python3 ci/patch-p2play-catalog-tags.py --check "$CORE"

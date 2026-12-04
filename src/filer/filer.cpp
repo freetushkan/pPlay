@@ -146,7 +146,8 @@ Filer::Filer(Main *m, const std::string &path, const c2d::FloatRect &rect) : Rec
 #ifdef __ANDROID__
     const auto safe = pplay::Platform::safeSideInsets(
             main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat(),
-            main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat());
+            main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat(),
+            !main->androidSafeAreaActive());
     safeLeft = safe.x;
     safeRight = safe.y;
 #endif
@@ -1605,7 +1606,8 @@ void Filer::applySafeInsets() {
 #ifdef __ANDROID__
     const auto safe = pplay::Platform::safeSideInsets(
             main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat(),
-            main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat());
+            main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat(),
+            !main->androidSafeAreaActive());
     safeLeft = safe.x;
     safeRight = safe.y;
     const float gap = 6 * main->getScaling().x;

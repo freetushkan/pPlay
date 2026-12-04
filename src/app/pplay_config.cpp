@@ -85,7 +85,7 @@ namespace {
                                OPT_SHOW_MENU_BUTTON
 #ifdef __ANDROID__
                                , OPT_ANDROID_SAFE_MARGIN_LEFT, OPT_ANDROID_SAFE_MARGIN_RIGHT,
-                                 OPT_ANDROID_SHOW_KEY_HINTS, OPT_ANDROID_TOUCH_MODE
+                                 OPT_ANDROID_SHOW_KEY_HINTS, OPT_ANDROID_TOUCH_MODE, OPT_ANDROID_SAFE_AREA
 #endif
                               }},
                 {"networks", {OPT_NETWORK_TIMEOUT, OPT_TLS_VERIFY, OPT_TS_VIEWED_SYNC, OPT_CACHE_SECS, OPT_CACHE_MB,
@@ -432,6 +432,7 @@ PPLAYConfig::PPLAYConfig(pplay::Io *_io, int version)
     addOption({OPT_ANDROID_SHOW_KEY_HINTS, (int) -1}); // -1: device-aware Auto, 0: Hidden, 1: Shown
     addOption({OPT_ANDROID_SHOW_KEY_HINTS_SET, (int) 0});
     addOption({OPT_ANDROID_TOUCH_MODE, (int) -1}); // -1: Auto, 0: Off, 1: On
+    addOption({OPT_ANDROID_SAFE_AREA, (int) 0}); // Off by default
 #endif
     addOption({OPT_SHOW_LOCAL, (int) 1});
     addOption({OPT_SHOW_MENU_BUTTON, (int) 1});

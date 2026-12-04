@@ -545,7 +545,6 @@ public class PPlayActivity extends SDLActivity {
         final CountDownLatch done = new CountDownLatch(1);
         activity.runOnUiThread(() -> {
             final EditText edit = new EditText(activity);
-            final int padding = Math.round(20 * activity.getResources().getDisplayMetrics().density);
             int safeLeft = 0, safeTop = 0, safeRight = 0, safeBottom = 0;
             String safeInsets = getDisplayTextEditorSafeInsets();
             String[] safeParts = safeInsets.split(",");
@@ -555,9 +554,19 @@ public class PPlayActivity extends SDLActivity {
                 try { safeRight = Math.max(0, Integer.parseInt(safeParts[2])); } catch (NumberFormatException ignored) {}
                 try { safeBottom = Math.max(0, Integer.parseInt(safeParts[3])); } catch (NumberFormatException ignored) {}
             }
+            final android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+            activity.getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+            final int usableWidth = Math.max(1, metrics.widthPixels - safeLeft - safeRight);
+            final int usableHeight = Math.max(1, metrics.heightPixels - safeTop - safeBottom);
+            final int padding = Math.max(1, Math.min(
+                    Math.round(20 * activity.getResources().getDisplayMetrics().density),
+                    Math.max(1, Math.min(usableWidth, usableHeight) / 16)));
+            final int safeWidth = Math.max(1, usableWidth - padding * 2);
+            final int safeHeight = Math.max(1, usableHeight - padding * 2);
             edit.setPadding(padding, padding, padding, padding);
             edit.setText(text);
-            edit.setSelection(edit.getText().length());
+            // Keep the first character visible when the system editor opens.
+            edit.setSelection(0);
             edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
             if (multiline) {
                 edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -592,13 +601,9 @@ public class PPlayActivity extends SDLActivity {
             }
             dialog.show();
             if (dialog.getWindow() != null) {
-                android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
-                activity.getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
-                int safeWidth = Math.max(padding * 8,
-                        metrics.widthPixels - safeLeft - safeRight - padding * 2);
-                int safeHeight = Math.max(padding * 8,
-                        metrics.heightPixels - safeTop - safeBottom - padding * 2);
-                edit.setMaxHeight(Math.max(padding * 4, safeHeight - padding * 8));
+                // Clamp content to the actual usable rectangle. A minimum-size floor larger
+                // than the safe area would push the editor beneath rounded corners or cutouts.
+                edit.setMaxHeight(Math.max(1, safeHeight - padding * 6));
                 android.view.Window window = dialog.getWindow();
                 window.setLayout(safeWidth, WindowManager.LayoutParams.WRAP_CONTENT);
                 // Center in the safe display rectangle, not in the physical panel:

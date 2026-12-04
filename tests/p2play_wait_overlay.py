@@ -692,6 +692,24 @@ assert 'items.emplace_back("Search again", "", MenuItem::Position::Top);' in sea
 assert 'items.emplace_back("No servers found", "", MenuItem::Position::Top);' not in search_menu
 print("PASS menu highlight rebuild and empty discovery result rows are stable")
 
+
+android_ui = read("src/app/safe_area.h")
+android_platform = read("src/app/platform.cpp")
+android_main = main
+android_activity = read("android/app/src/main/java/com/freetushkan/pplay/PPlayActivity.java")
+assert "OPT_ANDROID_SAFE_AREA" in read("src/app/pplay_config.h")
+assert 'addSubmenu("Safe display area"' in read("src/menus/menu_main.cpp")
+assert "SafeArea::fit" in android_main and "SafeArea::toLogical" in android_main
+assert "safeDisplayInsets(getSize().x, getSize().y)" in android_main
+assert "includeSystemInsets" in android_platform
+assert "safeSideInsets" in filer and "!main->androidSafeAreaActive()" in filer
+assert "Math.max(1, usableWidth - padding * 2)" in android_activity
+assert "Math.max(1, usableHeight - padding * 2)" in android_activity
+assert "edit.setSelection(0);" in android_activity
+assert "safeBottom = Math.max(0, Integer.parseInt(safeParts[3]))" in android_activity
+assert "availableWidth / width" in android_ui
+print("PASS Android safe-area transform, pointer inverse mapping and system editor bounds")
+
 filer = read("src/filer/filer.cpp")
 assert "pointerClock.getElapsedTime().asMilliseconds() >= 500" not in filer
 assert "if (pointerDragging && std::fabs(totalDy) > verticalThreshold)" in filer

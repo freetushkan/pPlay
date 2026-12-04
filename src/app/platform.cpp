@@ -525,6 +525,9 @@ namespace pplay::Platform {
 #if defined(__PS5__) || defined(__ANDROID__)
         fitDrawable(main);
 #endif
+#ifdef __ANDROID__
+        main->applyAndroidSafeArea();
+#endif
         logResolution(main);
         pplay::DesktopWindow::setup(main);
 #ifdef __SWITCH__
@@ -674,14 +677,60 @@ namespace pplay::Platform {
         return -1;
     }
 
-    c2d::Vector2f safeSideInsets(float extraLeftDp, float extraRightDp) {
+    DisplayInsets safeDisplayInsets(float uiWidth, float uiHeight) {
+#ifdef __ANDROID__
+        DisplayInsets result;
+        const std::string value = callActivity("getDisplayTextEditorSafeInsets", "()Ljava/lang/String;");
+        float physical[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        size_t start = 0;
+        for (size_t i = 0; i < 4; ++i) {
+            const size_t comma = value.find(',', start);
+            const size_t end = comma == std::string::npos ? value.size() : comma;
+            if (end > start) {
+                physical[i] = std::max(0.0f,
+                    (float) std::atof(value.substr(start, end - start).c_str()));
+            }
+            start = end + 1;
+        }
+
+        SDL_Window *window = c2d_renderer != nullptr
+                ? ((c2d::SDL2Renderer *) c2d_renderer)->getWindow() : nullptr;
+        int drawableWidth = 0, drawableHeight = 0;
+        if (window != nullptr) SDL_GL_GetDrawableSize(window, &drawableWidth, &drawableHeight);
+        if (drawableWidth <= 0 || drawableHeight <= 0 || uiWidth <= 0.0f || uiHeight <= 0.0f) {
+            return result;
+        }
+
+        const float scale = std::min((float) drawableWidth / uiWidth,
+                                     (float) drawableHeight / uiHeight);
+        if (scale <= 0.0f) return result;
+        const float offsetX = std::round(((float) drawableWidth - uiWidth * scale) * 0.5f);
+        const float offsetY = std::round(((float) drawableHeight - uiHeight * scale) * 0.5f);
+        const float letterboxRight = (float) drawableWidth - offsetX - uiWidth * scale;
+        const float letterboxBottom = (float) drawableHeight - offsetY - uiHeight * scale;
+
+        result.left = std::max(0.0f, (physical[0] - offsetX) / scale);
+        result.top = std::max(0.0f, (physical[1] - offsetY) / scale);
+        result.right = std::max(0.0f, (physical[2] - letterboxRight) / scale);
+        result.bottom = std::max(0.0f, (physical[3] - letterboxBottom) / scale);
+        return result;
+#else
+        (void) uiWidth;
+        (void) uiHeight;
+        return {};
+#endif
+    }
+
+    c2d::Vector2f safeSideInsets(float extraLeftDp, float extraRightDp, bool includeSystemInsets) {
 #ifdef __ANDROID__
         float left = 0.0f, right = 0.0f;
-        const std::string value = callActivity("getDisplaySafeInsets", "()Ljava/lang/String;");
-        const size_t comma = value.find(',');
-        if (comma != std::string::npos) {
-            left = std::max(0.0f, (float) std::atof(value.substr(0, comma).c_str()));
-            right = std::max(0.0f, (float) std::atof(value.substr(comma + 1).c_str()));
+        if (includeSystemInsets) {
+            const std::string value = callActivity("getDisplaySafeInsets", "()Ljava/lang/String;");
+            const size_t comma = value.find(',');
+            if (comma != std::string::npos) {
+                left = std::max(0.0f, (float) std::atof(value.substr(0, comma).c_str()));
+                right = std::max(0.0f, (float) std::atof(value.substr(comma + 1).c_str()));
+            }
         }
         const std::string density = callActivity("getDisplayDensity", "()Ljava/lang/String;");
         const float dpi = density.empty() ? 160.0f : std::max(1.0f, (float) std::atof(density.c_str()));
@@ -691,6 +740,7 @@ namespace pplay::Platform {
 #else
         (void) extraLeftDp;
         (void) extraRightDp;
+        (void) includeSystemInsets;
         return {0.0f, 0.0f};
 #endif
     }
