@@ -848,9 +848,12 @@ void Main::quit() {
     }
     pplay::Utility::shutdownStage("Main::quit: save location/session", true);
     // USB stays mounted until playback and background IO have stopped.
+    pplay::Utility::shutdownStage("Main::quit: syncLastLocation");
     syncLastLocation();
     // the playing file reopened at the next start (paused)
+    pplay::Utility::shutdownStage("Main::quit: keepSession");
     keepSession();
+    pplay::Utility::shutdownStage("Main::quit: config->save");
     config->save();
     exit = true;
     pplay::Utility::shutdownStage("Main::quit: request player stop");

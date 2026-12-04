@@ -34,14 +34,22 @@ print("PASS embedded P2Play shutdown remains owned by Io lifetime, not duplicate
 switch_crashlog = read("src/switch/crashlog.cpp")
 cmake = read("CMakeLists.txt")
 workflow = read(".github/workflows/main.yml")
-assert 'set(OPTION_SWITCH_EXCEPTION_HANDLER OFF CACHE BOOL' in cmake
+assert 'set(OPTION_SWITCH_EXCEPTION_HANDLER ON CACHE BOOL' in cmake
 assert "if (OPTION_SWITCH_EXCEPTION_HANDLER)" in cmake
 assert "#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER" in switch_crashlog
+assert "Exception handler: pPlay custom" in switch_crashlog
 assert "Exception handler: libnx default (pPlay handler disabled)" in switch_crashlog
-assert "-DOPTION_SWITCH_EXCEPTION_HANDLER=OFF" in workflow
+assert "-DOPTION_SWITCH_EXCEPTION_HANDLER=OFF" not in workflow
 assert "PPLAY_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}" in workflow
 assert "APP_SOURCE_COMMIT" in cmake and "0 12 APP_COMMIT" in cmake
-print("PASS Switch test build uses libnx default exception handler and exact source SHA")
+print("PASS Switch build uses pPlay exception handler and exact source SHA")
+platform = read("src/app/platform.cpp")
+for stage in ("Main::quit: syncLastLocation", "Main::quit: keepSession",
+              "Main::quit: config->save", "Platform::exit: usbExit",
+              "Platform::exit: appletUnhook", "Platform::exit: appletUnlockExit",
+              "Platform::exit: socketExit", "Platform::exit: csrngExit"):
+    assert stage in main or stage in platform
+print("PASS Switch shutdown trace marks each blocking save/teardown stage")
 assert "WaitOverlay *waitOverlay = nullptr;" in main_h
 assert "void showWaitOverlay(const std::string &message);" in main_h
 assert "waitOverlay = new WaitOverlay(this);" in main

@@ -913,13 +913,19 @@ namespace pplay::Platform {
 
     void exit() {
 #ifdef __SWITCH__
+        pplay::Utility::shutdownStage("Platform::exit: usbExit");
         usbExit();
+        pplay::Utility::shutdownStage("Platform::exit: appletUnhook");
         appletUnhook(&applet_hook_cookie);
+        pplay::Utility::shutdownStage("Platform::exit: appletUnlockExit");
         appletUnlockExit();
 #ifdef NDEBUG
+        pplay::Utility::shutdownStage("Platform::exit: socketExit");
         socketExit();
 #endif
+        pplay::Utility::shutdownStage("Platform::exit: csrngExit");
         csrngExit();
+        pplay::Utility::shutdownStage("Platform::exit: completed");
 #elif __PS5__
         // hand control back to the system; without this the BigApp stays up
         // after the loop ends and the screen goes black

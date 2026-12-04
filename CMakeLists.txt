@@ -22,7 +22,7 @@ set(OPTION_LINUX_STATIC OFF CACHE BOOL "Linux: link the static libraries of ci/l
 set(LINUX_STATIC_PREFIX "/opt/pplay-static" CACHE PATH "Linux: ci/linux-static-deps.sh prefix")
 set(P2PLAY_EMBEDDED_SOURCE_DIR "" CACHE PATH "Pinned P2Play source checkout for embedded mode")
 set(P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR "" CACHE PATH "Patched Boost header tree for embedded P2Play")
-set(OPTION_SWITCH_EXCEPTION_HANDLER OFF CACHE BOOL "Install pPlay custom libnx exception stack/backtrace handler")
+set(OPTION_SWITCH_EXCEPTION_HANDLER ON CACHE BOOL "Install pPlay custom libnx exception stack/backtrace handler")
 
 if (PLATFORM_LINUX AND OPTION_LINUX_STATIC)
     set(ENV{PKG_CONFIG_PATH} "${LINUX_STATIC_PREFIX}/lib/pkgconfig")
