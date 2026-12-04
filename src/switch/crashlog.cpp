@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <exception>
 #include <cstring>
 #include <fcntl.h>
 #include <string>
@@ -58,6 +60,50 @@ namespace {
         const size_t size = strlen(line);
         writeAll(line, size);
         svcOutputDebugString(line, size);
+    }
+
+    std::terminate_handler previousTerminateHandler = nullptr;
+
+    // C++ termination (for example an exception escaping a worker thread) does not
+    // necessarily arrive through libnx's CPU exception callback. Preserve a minimal
+    // report before delegating to the runtime's original terminate handler.
+    void terminateHandler() noexcept {
+        logLine("\n========== pPlay Switch std::terminate ==========\n");
+        const std::exception_ptr current = std::current_exception();
+        if (current) {
+            try {
+                std::rethrow_exception(current);
+            } catch (const std::exception &e) {
+                logLine("Termination reason: uncaught std::exception\n");
+                if (const char *what = e.what()) {
+                    writeAll("what: ", sizeof("what: ") - 1);
+                    writeAll(what, strlen(what));
+                    writeAll("\n", 1);
+                }
+            } catch (...) {
+                logLine("Termination reason: uncaught non-standard exception\n");
+            }
+        } else {
+            logLine("Termination reason: no active C++ exception\n");
+        }
+        if (crashFd >= 0) {
+            fsync(crashFd);
+        }
+        if (previousTerminateHandler != nullptr &&
+            previousTerminateHandler != terminateHandler) {
+            previousTerminateHandler();
+        }
+        std::abort();
+    }
+
+    // Distinguish a normal C/C++ runtime exit from an abrupt process termination.
+    void processExitMarker() noexcept {
+        static constexpr char marker[] =
+            "\n========== pPlay Switch C runtime exit ==========\n";
+        writeAll(marker, sizeof(marker) - 1);
+        if (crashFd >= 0) {
+            fsync(crashFd);
+        }
     }
 
 #ifdef PPLAY_SWITCH_EXCEPTION_HANDLER
@@ -188,6 +234,10 @@ void pplay::CrashLog::install(const std::string &logPath) {
     crashFd = open(crashPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
     char line[768];
     if (crashFd >= 0) {
+        previousTerminateHandler = std::set_terminate(terminateHandler);
+        if (std::atexit(processExitMarker) != 0) {
+            logLine("pPlay CrashLog: cannot register C runtime exit marker\n");
+        }
         logLine("\n========== pPlay Switch session ==========\n");
 #ifdef APP_VERSION_FULL
         snprintf(line, sizeof(line), "Build: %s\n", APP_VERSION_FULL);
