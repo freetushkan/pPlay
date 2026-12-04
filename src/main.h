@@ -174,6 +174,9 @@ public:
     // Configuration values can change during pointer drags. Geometry changes are
     // applied at the next frame boundary, after the active input handler has returned.
     void applyConfig();
+#ifdef __ANDROID__
+    bool androidTouchModeEnabled() const;
+#endif
     void applyScales();
 
     // TS Silo: a token got with the user and password kept in the settings
@@ -262,6 +265,9 @@ private:
     bool scalesPending = false;
     float osdScale = 1.0f;
     float menuScale = 1.0f;
+#ifdef __ANDROID__
+    bool androidTouchDetected = false;
+#endif
 
     bool exit = false;
     bool running = true;

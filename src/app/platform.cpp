@@ -643,11 +643,18 @@ namespace pplay::Platform {
         return 1.0f;
     }
 
+    bool isAndroidTouchDevice() {
+#ifdef __ANDROID__
+        const std::string value = callActivity("isTouchDevice", "()Ljava/lang/String;");
+        return value == "1";
+#else
+        return false;
+#endif
+    }
+
     bool showAndroidKeyHintsByDefault() {
 #ifdef __ANDROID__
-        // If Java cannot classify the device, prefer visible hints (safe for TV/remotes).
-        const std::string value = callActivity("showKeyHintsByDefault", "()Ljava/lang/String;");
-        return value != "0";
+        return !isAndroidTouchDevice();
 #else
         return true;
 #endif

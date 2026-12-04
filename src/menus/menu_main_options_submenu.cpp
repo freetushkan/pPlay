@@ -1011,10 +1011,12 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
     // the item value, if any (accent color, track languages), or its name
     std::string newValue = item->data_str.empty() ? item->name : item->data_str;
 #ifdef __ANDROID__
-    if (option_name == OPT_ANDROID_SHOW_KEY_HINTS) {
+    if (option_name == OPT_ANDROID_SHOW_KEY_HINTS || option_name == OPT_ANDROID_TOUCH_MODE) {
         option->setType(c2d::config::Option::Type::Integer);
         option->setInteger(std::atoi(newValue.c_str()));
-        main->getConfig()->getOption(OPT_ANDROID_SHOW_KEY_HINTS_SET)->setInteger(1);
+        if (option_name == OPT_ANDROID_SHOW_KEY_HINTS) {
+            main->getConfig()->getOption(OPT_ANDROID_SHOW_KEY_HINTS_SET)->setInteger(1);
+        }
     } else
 #endif
     {

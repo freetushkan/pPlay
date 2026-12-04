@@ -679,11 +679,11 @@ public class PPlayActivity extends SDLActivity {
         return insets.length == 4 ? insets[0] + "," + insets[2] : "0,0";
     }
 
-    // Hide keyboard/controller glyphs on touch-first handhelds, but never globally
-    // on Android: TVs and set-top boxes should keep their remote-control hints.
-    public static String showKeyHintsByDefault() {
+    // Device capability detection is separate from the user's Auto/Off/On setting.
+    // Android TV and set-top boxes remain non-touch-first even when they advertise a pointer.
+    public static String isTouchDevice() {
         PPlayActivity activity = instance;
-        if (activity == null) return "1";
+        if (activity == null) return "0";
         android.content.pm.PackageManager pm = activity.getPackageManager();
         boolean television = pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
                 || pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEVISION);
@@ -694,7 +694,7 @@ public class PPlayActivity extends SDLActivity {
         }
         boolean touchscreen = pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
         // Some devices do not advertise touchscreen correctly but do expose safe
-        // insets for their cutout/rounded display. Treat that as a handheld hint too.
+        // insets for a cutout or rounded display. Treat that as a handheld hint too.
         boolean roundedOrCutout = false;
         String[] insets = getDisplayTextEditorSafeInsets().split(",");
         if (insets.length == 4) {
@@ -705,7 +705,13 @@ public class PPlayActivity extends SDLActivity {
                 }
             }
         }
-        return !television && (touchscreen || roundedOrCutout) ? "0" : "1";
+        return !television && (touchscreen || roundedOrCutout) ? "1" : "0";
+    }
+
+    // Default Button hints follows device capability only. The separate Touch mode
+    // setting can force the touch UI on or off independently.
+    public static String showKeyHintsByDefault() {
+        return "1".equals(isTouchDevice()) ? "0" : "1";
     }
 
     // Safe insets in physical pixels: display cutout and rounded corners on all edges.

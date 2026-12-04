@@ -31,6 +31,7 @@
 #include "desktop_window.h"
 #include "pointer_transform.h"
 #include "modal_bounds.h"
+#include "touch_mode.h"
 #if defined(__LINUX__) || defined(__PS5__) || defined(__SWITCH__) || defined(__ANDROID__)
 #include "crashlog.h"
 #endif
@@ -70,6 +71,15 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     osdScale = config->getOption(OPT_OSD_SCALE)->getFloat();
     menuScale = config->getOption(OPT_MENU_SCALE)->getFloat();
     scaling = {baseScaling.x * uiScaleApplied, baseScaling.y * uiScaleApplied};
+#ifdef __ANDROID__
+    androidTouchDetected = Platform::isAndroidTouchDevice();
+    const int touchSetting = config->getOption(OPT_ANDROID_TOUCH_MODE)->getInteger();
+    const char *touchName = touchSetting > 0 ? "On" : (touchSetting == 0 ? "Off" : "Auto");
+    pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                        std::string("pPlay ") + APP_VERSION_FULL + ": Android touch mode=" + touchName +
+                        ", detected=" + (androidTouchDetected ? "true" : "false") +
+                        ", effective=" + (androidTouchModeEnabled() ? "true" : "false"));
+#endif
     pplay::Utility::log(pplay::Utility::LogLevel::Info, "Main: resolution " + std::to_string((int) Main::getSize().x)
                                                                 + "x" + std::to_string((int) Main::getSize().y));
 
@@ -369,6 +379,13 @@ void Main::applyScalesNow() {
         }
     }
 }
+
+#ifdef __ANDROID__
+bool Main::androidTouchModeEnabled() const {
+    return pplay::touchModeEnabled(config->getOption(OPT_ANDROID_TOUCH_MODE)->getInteger(),
+                                   androidTouchDetected);
+}
+#endif
 
 void Main::applyConfig() {
     pplay::Utility::setLogLevel((pplay::Utility::LogLevel) config->getOption(OPT_LOG_LEVEL)->getInteger());

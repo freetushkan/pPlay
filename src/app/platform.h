@@ -29,6 +29,7 @@ namespace pplay::Platform {
 
     // Default visibility for Android key hints: visible on TV/non-touch devices.
     bool showAndroidKeyHintsByDefault();
+    bool isAndroidTouchDevice();
 
     // Android battery percentage; -1 when unavailable.
     int batteryLevel();
