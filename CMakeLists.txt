@@ -64,23 +64,34 @@ set(PROJECT_AUTHOR "freetushkan")
 set(TITLE_ID "PPLAY0001")
 set(APP_VERSION "${VERSION_MAJOR}.${VERSION_MINOR}")
 
-# short commit hash, shown in the logs and the interface only (packages keep APP_VERSION)
-set(APP_COMMIT "")
+# Record the source commit, not GitHub's synthetic refs/pull/<id>/merge commit.
+# PR workflows provide github.event.pull_request.head.sha; local builds use checked-out HEAD.
+set(APP_SOURCE_COMMIT "")
+if (DEFINED ENV{PPLAY_SOURCE_COMMIT})
+    set(APP_SOURCE_COMMIT "$ENV{PPLAY_SOURCE_COMMIT}")
+endif ()
 find_package(Git QUIET)
-if (GIT_FOUND)
-    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --short=8 HEAD
+if (NOT APP_SOURCE_COMMIT AND GIT_FOUND)
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --verify HEAD
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-            OUTPUT_VARIABLE APP_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+            OUTPUT_VARIABLE APP_SOURCE_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 endif ()
-if (NOT APP_COMMIT AND DEFINED ENV{GITHUB_SHA})
-    string(SUBSTRING "$ENV{GITHUB_SHA}" 0 8 APP_COMMIT)
+if (NOT APP_SOURCE_COMMIT AND DEFINED ENV{GITHUB_SHA})
+    set(APP_SOURCE_COMMIT "$ENV{GITHUB_SHA}")
 endif ()
-if (APP_COMMIT)
+string(LENGTH "${APP_SOURCE_COMMIT}" APP_SOURCE_COMMIT_LENGTH)
+if (NOT APP_SOURCE_COMMIT_LENGTH EQUAL 40 OR NOT APP_SOURCE_COMMIT MATCHES "^[0-9a-fA-F]+$")
+    set(APP_SOURCE_COMMIT "")
+endif ()
+if (APP_SOURCE_COMMIT)
+    string(TOLOWER "${APP_SOURCE_COMMIT}" APP_SOURCE_COMMIT)
+    string(SUBSTRING "${APP_SOURCE_COMMIT}" 0 12 APP_COMMIT)
     set(APP_VERSION_FULL "${APP_VERSION}-${APP_COMMIT}")
 else ()
     set(APP_VERSION_FULL "${APP_VERSION}")
 endif ()
 message(STATUS "pPlay version: ${APP_VERSION_FULL}")
+message(STATUS "pPlay source commit: ${APP_SOURCE_COMMIT}")
 
 # deps
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/cmake")
@@ -332,7 +343,10 @@ target_link_libraries(${CMAKE_PROJECT_NAME} p2play_core)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE 
     APP_VERSION="${APP_VERSION}"
 )
-target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE APP_VERSION_FULL="${APP_VERSION_FULL}")
+target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+    APP_VERSION_FULL="${APP_VERSION_FULL}"
+    APP_SOURCE_COMMIT="${APP_SOURCE_COMMIT}"
+)
 if (PLATFORM_LINUX)
     target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -rdynamic)
     target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -g -fno-omit-frame-pointer)

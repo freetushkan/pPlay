@@ -182,8 +182,11 @@ void pplay::CrashLog::install(const std::string &logPath) {
 #ifdef APP_VERSION_FULL
         snprintf(line, sizeof(line),
                  "\n========== pPlay Switch session ==========\n"
-                 "Build: %s\nCrash report: %s\n==========================================\n",
-                 APP_VERSION_FULL, crashPath);
+                 "Build: %s\\n"
+                 "Commit: %s\\n"
+                 "Source: https://github.com/freetushkan/pPlay/commit/%s\\n"
+                 "Crash report: %s\\n==========================================\\n",
+                 APP_VERSION_FULL, APP_SOURCE_COMMIT, APP_SOURCE_COMMIT, crashPath);
 #else
         snprintf(line, sizeof(line),
                  "\n========== pPlay Switch session ==========\n"

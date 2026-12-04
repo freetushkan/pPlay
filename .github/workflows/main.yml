@@ -21,6 +21,8 @@ env:
   P2PLAY_CORE_MASTER_SHA: 1f30ceebd253cd4a71e3b978fcf0e8b70ac1f3dd
   P2PLAY_BOOST_VERSION: "1.86.0"
   P2PLAY_BOOST_INCLUDE_DIR: .cache/p2play-boost-headers
+  # PR builds label artifacts with the source branch commit, not refs/pull/.../merge.
+  PPLAY_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   resolve-p2play:
