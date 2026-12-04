@@ -729,6 +729,12 @@ bool Io::writeText(const std::string &path, const std::string &text) {
 
 Io::~Io() {
     P2PlayEmbedded::shutdown();
+#ifdef __SWITCH__
+    Utility::shutdownStage("Io destructor: Http::cleanup");
+    Utility::shutdownStage(Http::cleanup()
+                                   ? "Io destructor: Http::cleanup complete"
+                                   : "Io destructor: Http::cleanup failed");
+#endif
     if (g_io == this) {
         g_io = nullptr;
     }
