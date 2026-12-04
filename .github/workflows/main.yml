@@ -54,7 +54,7 @@ jobs:
             CORE_SHA="67aa76b0ca7e12b29c48e50796828369e7f4d43f"
             CORE_SOURCE="P2Play libavformat artwork probe matching pPlay MediaProbe"
           elif [[ "$SOURCE_BRANCH" == "fix/embedded-p2play-and-android-touch" ]]; then
-            CORE_SHA="1f6c299faba257b60146106d700f0ff32051c779"
+            CORE_SHA="ab8f275398303653a5c6f7f50c2f03e76e6ad600"
             CORE_SOURCE="P2Play disk-backed MediaMesh, idle API activation guard and route diagnostics"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
