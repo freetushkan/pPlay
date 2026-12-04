@@ -25,13 +25,11 @@ list_ui = read("src/net/p2play_list_ui.h")
 ru = read("data/common/romfs/lang/ru.lang")
 en = read("data/common/romfs/lang/en.lang")
 
-assert "pplay::P2PlayEmbedded::shutdown();" in main
-embedded_shutdown = main.find("pplay::P2PlayEmbedded::shutdown();")
-assert embedded_shutdown >= 0
-assert embedded_shutdown < main.find("pplay::NetTime::stop();", embedded_shutdown)
-assert embedded_shutdown < main.find("delete (main);", embedded_shutdown)
-assert embedded_shutdown < main.find("pplay::Platform::exit();", embedded_shutdown)
-print("PASS embedded P2Play is stopped before app and platform teardown")
+embedded_io = read("src/app/io.cpp")
+assert "Io::~Io()" in embedded_io
+assert "P2PlayEmbedded::shutdown();" in embedded_io
+assert "P2PlayEmbedded::shutdown();" not in main
+print("PASS embedded P2Play shutdown remains owned by Io lifetime, not duplicated in main")
 
 assert "WaitOverlay *waitOverlay = nullptr;" in main_h
 assert "void showWaitOverlay(const std::string &message);" in main_h

@@ -20,7 +20,6 @@
 #include "folder_marks.h"
 #include "torrserve.h"
 #include "p2play.h"
-#include "p2play_embedded.h"
 #include "playlists.h"
 #include "menu_main_items.h"
 #include "i18n.h"
@@ -1058,11 +1057,6 @@ int main(int argc, char *argv[]) {
         }
         pplay::Platform::frameDone(main);
     }
-
-    // Stop the embedded core while Main, Io, logging and the platform socket
-    // subsystem are still alive. Io::~Io keeps an idempotent fallback shutdown.
-    pplay::Utility::shutdownStage("P2PlayEmbedded::shutdown");
-    pplay::P2PlayEmbedded::shutdown();
 
     pplay::Utility::shutdownStage("Main loop stopped: NetTime::stop");
     pplay::NetTime::stop();
