@@ -11,27 +11,27 @@
 #include <fcntl.h>
 #include <string>
 #include <switch.h>
+#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER
 #include <switch/arm/thread_context.h>
+#endif
 #include <switch/kernel/svc.h>
 #include <unistd.h>
 
 #include "crashlog.h"
 
+#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER
 extern "C" {
     // libnx calls this stack when a fatal user-mode exception occurs.
     alignas(16) uint8_t __nx_exception_stack[0x10000];
     uint64_t __nx_exception_stack_size = sizeof(__nx_exception_stack);
     uint32_t __nx_exception_ignoredebug = 1;
 }
+#endif
 
 namespace {
 
     constexpr size_t MaxPath = 512;
-    constexpr int MaxFrames = 32;
-    constexpr uintptr_t MaxFrameGap = 1024 * 1024;
-
     int crashFd = -1;
-    volatile uint32_t exceptionInProgress = 0;
     char crashPath[MaxPath] = {};
 
     void writeAll(const char *data, size_t size) {
@@ -56,6 +56,10 @@ namespace {
         writeAll(line, size);
         svcOutputDebugString(line, size);
     }
+
+#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER
+    constexpr int MaxFrames = 32;
+    constexpr uintptr_t MaxFrameGap = 1024 * 1024;
 
     void logFrame(int index, uintptr_t address, const char *kind) {
         char line[128];
@@ -90,9 +94,11 @@ namespace {
         }
         return true;
     }
+#endif
 
 } // namespace
 
+#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER
 extern "C" void __libnx_exception_handler(ThreadExceptionDump *ctx) {
     if (exceptionInProgress != 0) {
         svcOutputDebugString("pPlay: nested exception while writing crash report\n",
@@ -167,6 +173,7 @@ extern "C" void __libnx_exception_handler(ThreadExceptionDump *ctx) {
     }
     // libnx's exception trampoline issues svcBreak(Panic) after this handler returns.
 }
+#endif
 
 void pplay::CrashLog::install(const std::string &logPath) {
     if (crashFd >= 0) {
@@ -179,20 +186,26 @@ void pplay::CrashLog::install(const std::string &logPath) {
     crashFd = open(crashPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
     char line[768];
     if (crashFd >= 0) {
+        logLine("\n========== pPlay Switch session ==========\n");
 #ifdef APP_VERSION_FULL
+        snprintf(line, sizeof(line), "Build: %s\n", APP_VERSION_FULL);
+        logLine(line);
+#endif
+#ifdef APP_SOURCE_COMMIT
         snprintf(line, sizeof(line),
-                 "\n========== pPlay Switch session ==========\n"
-                 "Build: %s\\n"
-                 "Commit: %s\\n"
-                 "Source: https://github.com/freetushkan/pPlay/commit/%s\\n"
-                 "Crash report: %s\\n==========================================\\n",
-                 APP_VERSION_FULL, APP_SOURCE_COMMIT, APP_SOURCE_COMMIT, crashPath);
+                 "Commit: %s\n"
+                 "Source: https://github.com/freetushkan/pPlay/commit/%s\n",
+                 APP_SOURCE_COMMIT, APP_SOURCE_COMMIT);
+        logLine(line);
+#endif
+#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER
+        logLine("Exception handler: pPlay custom\n");
 #else
+        logLine("Exception handler: libnx default (pPlay handler disabled)\n");
+#endif
         snprintf(line, sizeof(line),
-                 "\n========== pPlay Switch session ==========\n"
                  "Crash report: %s\n==========================================\n",
                  crashPath);
-#endif
         logLine(line);
     } else {
         snprintf(line, sizeof(line), "pPlay CrashLog: cannot open %s\n", crashPath);

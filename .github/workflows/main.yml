@@ -173,6 +173,7 @@ jobs:
           mkdir -p cmake-build && cd cmake-build
           cmake -G "Unix Makefiles" \
             -DPLATFORM_SWITCH=ON \
+            -DOPTION_SWITCH_EXCEPTION_HANDLER=OFF \
             -DOPTION_SMB2=ON \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \

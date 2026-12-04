@@ -31,6 +31,17 @@ assert "P2PlayEmbedded::shutdown();" in embedded_io
 assert "P2PlayEmbedded::shutdown();" not in main
 print("PASS embedded P2Play shutdown remains owned by Io lifetime, not duplicated in main")
 
+switch_crashlog = read("src/switch/crashlog.cpp")
+cmake = read("CMakeLists.txt")
+workflow = read(".github/workflows/main.yml")
+assert 'set(OPTION_SWITCH_EXCEPTION_HANDLER OFF CACHE BOOL' in cmake
+assert "if (OPTION_SWITCH_EXCEPTION_HANDLER)" in cmake
+assert "#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER" in switch_crashlog
+assert "Exception handler: libnx default (pPlay handler disabled)" in switch_crashlog
+assert "-DOPTION_SWITCH_EXCEPTION_HANDLER=OFF" in workflow
+assert "PPLAY_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}" in workflow
+assert "APP_SOURCE_COMMIT" in cmake and "0 12 APP_COMMIT" in cmake
+print("PASS Switch test build uses libnx default exception handler and exact source SHA")
 assert "WaitOverlay *waitOverlay = nullptr;" in main_h
 assert "void showWaitOverlay(const std::string &message);" in main_h
 assert "waitOverlay = new WaitOverlay(this);" in main

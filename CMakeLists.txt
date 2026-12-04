@@ -22,6 +22,7 @@ set(OPTION_LINUX_STATIC OFF CACHE BOOL "Linux: link the static libraries of ci/l
 set(LINUX_STATIC_PREFIX "/opt/pplay-static" CACHE PATH "Linux: ci/linux-static-deps.sh prefix")
 set(P2PLAY_EMBEDDED_SOURCE_DIR "" CACHE PATH "Pinned P2Play source checkout for embedded mode")
 set(P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR "" CACHE PATH "Patched Boost header tree for embedded P2Play")
+set(OPTION_SWITCH_EXCEPTION_HANDLER OFF CACHE BOOL "Install pPlay custom libnx exception stack/backtrace handler")
 
 if (PLATFORM_LINUX AND OPTION_LINUX_STATIC)
     set(ENV{PKG_CONFIG_PATH} "${LINUX_STATIC_PREFIX}/lib/pkgconfig")
@@ -173,6 +174,9 @@ if (PLATFORM_SWITCH)
     # SWITCH PLATORM
     #####################
     list(APPEND PPLAY_CFLAGS -D__SWITCH__)
+    if (OPTION_SWITCH_EXCEPTION_HANDLER)
+        list(APPEND PPLAY_CFLAGS -DPPLAY_SWITCH_EXCEPTION_HANDLER)
+    endif ()
     list(APPEND PPLAY_INC)
     list(APPEND PPLAY_LDFLAGS
             archive zstd turbojpeg placebo dav1d postproc m
@@ -342,11 +346,11 @@ target_link_libraries(${CMAKE_PROJECT_NAME} cross2d ${PPLAY_LDFLAGS} ${PLATFORM_
 target_link_libraries(${CMAKE_PROJECT_NAME} p2play_core)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE 
     APP_VERSION="${APP_VERSION}"
-)
-target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     APP_VERSION_FULL="${APP_VERSION_FULL}"
-    APP_SOURCE_COMMIT="${APP_SOURCE_COMMIT}"
 )
+if (APP_SOURCE_COMMIT)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE APP_SOURCE_COMMIT="${APP_SOURCE_COMMIT}")
+endif ()
 if (PLATFORM_LINUX)
     target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -rdynamic)
     target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -g -fno-omit-frame-pointer)
