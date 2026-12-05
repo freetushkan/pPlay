@@ -1073,7 +1073,7 @@ void DetailsView::layout() {
     float x = margin, detailsWidth = width, detailsY = y, bottom = y;
     float posterWidth = 0.0f, posterHeight = 0.0f;
     const bool hasPoster = posterTexture != nullptr;
-    const bool showPosterPlaceholder = !hasPoster && !catalogRatings.empty();
+    const bool showPosterPlaceholder = !hasPoster && !catalogRequestHash.empty();
     if (hasPoster) {
         Vector2f tex = {(float) posterTexture->getTextureSize().x, (float) posterTexture->getTextureSize().y};
         float scale = std::min(1.0f, width / tex.x);
