@@ -782,8 +782,7 @@ namespace pplay::Platform {
         return true;
 #else
         (void) title;
-        (void) text;
-        return false;
+        return SDL_SetClipboardText(text.c_str()) == 0;
 #endif
     }
 

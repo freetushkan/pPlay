@@ -392,13 +392,11 @@ void MenuMainOptionsSubmenu::refreshValues() {
             const bool builtIn = config->getOption(PPLAYConfig::networkInstanceOption(network))->getString() == "Built-in";
             shown = type == pplay::Io::NetworkType::P2Play && builtIn;
         } else if (network > 0 && Utility::endsWith(name, " share")) {
-#ifdef __ANDROID__
             const bool builtIn = config->getOption(PPLAYConfig::networkInstanceOption(network))->getString() == "Built-in";
-            const bool loopbackOnly = config->getOption(PPLAYConfig::networkLoopbackOption(network))->getInteger() != 0;
-            shown = !builtIn || !loopbackOnly;
-#else
-            shown = false;
-#endif
+            const std::string externalUrl =
+                config->getOption(PPLAYConfig::networkExternalUrlOption(network))->getString();
+            // A built-in server can only be shared through its externally reachable address.
+            shown = !builtIn || !externalUrl.empty();
         } else if (network > 0 && Utility::endsWith(name, " tls")) {
             // https only
             shown = Utility::startWith(config->getOption(PPLAYConfig::networkOption(network))->getString(), "https://");
@@ -779,7 +777,10 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
 #ifdef __SMB2__
             add(link, "smb", config->getOption(PPLAYConfig::networkSmbBufferOption(network))->getString());
 #endif
-            pplay::Platform::shareText(pplay::tr("Share network") + ": " + name, link);
+            const std::string shareTitle = pplay::tr("Share network") + ": " + name;
+            if (!pplay::Platform::shareText(shareTitle, link)) {
+                main->showMessage(shareTitle, link, pplay::tr("OK"));
+            }
             return;
         }
 
