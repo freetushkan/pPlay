@@ -1,5 +1,5 @@
 #include "modal_bounds.h"
-#include "keyboard_avoidance.h"
+#include "../src/ui/keyboard_avoidance.h"
 
 #include <array>
 #include <cassert>
@@ -45,5 +45,5 @@ int main() {
     // A hidden Android keyboard always restores the normal centered position.
     assert(std::fabs(offset(140.0f, 40.0f, HiddenKeyboardTop, 18.0f, 12.0f)) < 0.001f);
 
-    std::cout << "PASS modal bounds and keyboard avoidance: transforms, measured IME, fallback and restore\\n";
+    std::cout << "PASS modal bounds and keyboard avoidance: transforms, measured IME, fallback and restore\n";
 }
