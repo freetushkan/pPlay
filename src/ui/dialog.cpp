@@ -1491,6 +1491,8 @@ void Dialog::jumpToEnd() {
 
 void Dialog::resetKeyboardAvoidance() {
     keyboardOffsetY = 0.0f;
+    measuredKeyboardTop = KeyboardAvoidance::UnknownKeyboardTop;
+    nextKeyboardProbe = {};
     setPosition(0.0f, 0.0f);
     if (backdrop != nullptr) {
         backdrop->setPosition(0.0f, 0.0f);
@@ -1500,7 +1502,7 @@ void Dialog::resetKeyboardAvoidance() {
 
 void Dialog::updateKeyboardAvoidance() {
     if (main == nullptr || !isVisible()) {
-        if (keyboardOffsetY != 0.0f) resetKeyboardAvoidance();
+        resetKeyboardAvoidance();
         return;
     }
 
@@ -1513,17 +1515,16 @@ void Dialog::updateKeyboardAvoidance() {
     }
     if (!topmost || index < 0 || index >= static_cast<int>(rows.size()) ||
         rows[index].input == nullptr || !rows[index].input->isFocused()) {
-        if (keyboardOffsetY != 0.0f) resetKeyboardAvoidance();
+        resetKeyboardAvoidance();
         return;
     }
 
-    // JNI/window-insets queries are throttled; the IME animates independently.
-    static auto nextProbe = std::chrono::steady_clock::time_point{};
-    static float keyboardTop = KeyboardAvoidance::UnknownKeyboardTop;
+    // JNI/window-insets queries are throttled; each modal owns its cached edge
+    // so reopening or stacking dialogs cannot reuse stale IME geometry.
     const auto now = std::chrono::steady_clock::now();
-    if (now >= nextProbe) {
-        keyboardTop = Platform::softwareKeyboardTop(main->getSize().x, main->getSize().y);
-        nextProbe = now + std::chrono::milliseconds(100);
+    if (now >= nextKeyboardProbe) {
+        measuredKeyboardTop = Platform::softwareKeyboardTop(main->getSize().x, main->getSize().y);
+        nextKeyboardProbe = now + std::chrono::milliseconds(100);
     }
 
     const Vector2f scale = main->getScaling();
@@ -1531,7 +1532,7 @@ void Dialog::updateKeyboardAvoidance() {
     const float gap = std::max(12.0f * scale.y, 8.0f);
     const float targetOffset = KeyboardAvoidance::offset(
         rows[index].input->getPosition().y, rows[index].input->getSize().y,
-        keyboardTop, fallbackTop, gap);
+        measuredKeyboardTop, fallbackTop, gap);
     if (std::fabs(targetOffset - keyboardOffsetY) < 0.5f) return;
 
     keyboardOffsetY = targetOffset;
