@@ -150,10 +150,13 @@ private:
     void applySliderValue(RowView &row, float value, bool commit);
     void clearRows();
     void updateBackdrop();
+    void updateKeyboardAvoidance();
+    void resetKeyboardAvoidance();
     void clearContent();
     int hitRow(const c2d::Vector2f &point) const;
     bool pointerInContent(const c2d::Vector2f &point) const;
 
+    c2d::RectangleShape *backdrop = nullptr;
     RoundRect *surface = nullptr;
     pplay::ClipRect *contentClip = nullptr;
     std::vector<ContentView> contentViews;
@@ -181,6 +184,7 @@ private:
     float dialogHeight = 0;
     float dialogLeft = 0;
     float dialogTop = 0;
+    float keyboardOffsetY = 0.0f;
     int index = 0;
     int visibleSlots = 1;
     int bodyRowCount = 0;
