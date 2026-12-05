@@ -25,6 +25,31 @@ list_ui = read("src/net/p2play_list_ui.h")
 ru = read("data/common/romfs/lang/ru.lang")
 en = read("data/common/romfs/lang/en.lang")
 
+embedded_io = read("src/app/io.cpp")
+assert "Io::~Io()" in embedded_io
+assert "P2PlayEmbedded::shutdown();" in embedded_io
+assert "P2PlayEmbedded::shutdown();" not in main
+print("PASS embedded P2Play shutdown remains owned by Io lifetime, not duplicated in main")
+
+switch_crashlog = read("src/switch/crashlog.cpp")
+cmake = read("CMakeLists.txt")
+workflow = read(".github/workflows/main.yml")
+assert 'set(OPTION_SWITCH_EXCEPTION_HANDLER ON CACHE BOOL' in cmake
+assert "if (OPTION_SWITCH_EXCEPTION_HANDLER)" in cmake
+assert "#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER" in switch_crashlog
+assert "Exception handler: pPlay custom" in switch_crashlog
+assert "Exception handler: libnx default (pPlay handler disabled)" in switch_crashlog
+assert "-DOPTION_SWITCH_EXCEPTION_HANDLER=OFF" not in workflow
+assert "PPLAY_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}" in workflow
+assert "APP_SOURCE_COMMIT" in cmake and "0 12 APP_COMMIT" in cmake
+print("PASS Switch build uses pPlay exception handler and exact source SHA")
+platform = read("src/app/platform.cpp")
+for stage in ("Main::quit: syncLastLocation", "Main::quit: keepSession",
+              "Main::quit: config->save", "Platform::exit: usbExit",
+              "Platform::exit: appletUnhook", "Platform::exit: appletUnlockExit",
+              "Platform::exit: socketExit", "Platform::exit: csrngExit"):
+    assert stage in main or stage in platform
+print("PASS Switch shutdown trace marks each blocking save/teardown stage")
 assert "WaitOverlay *waitOverlay = nullptr;" in main_h
 assert "void showWaitOverlay(const std::string &message);" in main_h
 assert "waitOverlay = new WaitOverlay(this);" in main
@@ -104,6 +129,10 @@ dialog_header = read("src/filer/p2play_dialog.h")
 dialog_impl = read("src/filer/p2play_dialog.cpp")
 shared_dialog_header = read("src/ui/dialog.h")
 shared_dialog_impl = read("src/ui/dialog.cpp")
+keyboard_avoidance = read("src/ui/keyboard_avoidance.h")
+platform_header = read("src/app/platform.h")
+platform_impl = read("src/app/platform.cpp")
+android_activity = read("android/app/src/main/java/com/freetushkan/pplay/PPlayActivity.java")
 text_input_header = read("src/ui/text_input.h")
 text_input_impl = read("src/ui/text_input.cpp")
 input_map_header = read("src/app/input_map.h")
@@ -241,6 +270,21 @@ assert "struct DialogContentBlock" in shared_dialog_header
 assert "pplay::ClipRect *contentClip" in shared_dialog_header
 assert "Dialog::layoutContent" in shared_dialog_impl
 assert "void Dialog::updateContentScroll()" in shared_dialog_impl
+assert "void Dialog::updateKeyboardAvoidance()" in shared_dialog_impl
+assert "KeyboardAvoidance::offset(" in shared_dialog_impl
+assert "Platform::softwareKeyboardTop(" in shared_dialog_impl
+assert "Prepare the fallback before SDL starts a platform keyboard" in shared_dialog_impl
+assert "backdrop->setPosition(0.0f, -keyboardOffsetY)" in shared_dialog_impl
+assert "backdrop->setVisibility(Visibility::Hidden, false)" in shared_dialog_impl
+assert "backdrop->setVisibility(Visibility::Visible, false)" in shared_dialog_impl
+assert "void Dialog::clearSpotlightRect()" in shared_dialog_impl
+assert "resetKeyboardAvoidance();" in shared_dialog_impl
+assert "float softwareKeyboardTop(float uiWidth, float uiHeight);" in platform_header
+assert "return -2.0f;" in platform_impl[platform_impl.find("float softwareKeyboardTop"):platform_impl.find("c2d::Vector2f safeSideInsets")]
+assert "UnknownKeyboardTop" in keyboard_avoidance and "HiddenKeyboardTop" in keyboard_avoidance
+assert "WindowInsets.Type.ime()" in android_activity
+assert "getWindowVisibleDisplayFrame(visible)" in android_activity
+assert "getSoftwareKeyboardTop" in android_activity
 assert "void Dialog::jumpToEnd()" in shared_dialog_impl
 assert "contentCanScroll" in shared_dialog_impl
 assert "pointerDown = pointerDragging = pointerContent = false;" in shared_dialog_impl
@@ -364,6 +408,15 @@ assert "P2Play::isLibraryListingPath(currentPath)" in modules
 assert "P2Play::isLibraryDirectoryPath(currentPath)" in modules
 assert 'config->getOption(lastOption)->setString(path);' in modules
 print("PASS P2Play startup restoration and saved location are restricted to the library")
+
+p2play_list_ui = read("src/net/p2play_list_ui.h")
+assert 'pplay::tr("Browse categories")' in p2play_impl
+assert 'virtualPath(context, {".p2play", "tags"})' in p2play_impl
+assert 'inline bool isP2PlayVirtualDirectory' in p2play_list_ui
+assert 'parts[1] != "action" && parts[1] != "file"' in p2play_list_ui
+restore_directory = p2play_impl[p2play_impl.find("std::string directoryForRestore("):
+                                p2play_impl.find("std::string directoryIcon(")]
+assert 'return pplay::P2PlayListUi::isP2PlayVirtualDirectory(parts) ? path : root;' in restore_directory
 
 restore_helper = modules[modules.find("static std::string p2playRestoreLocation("):
                          modules.find("void Main::showLast()")]
@@ -513,17 +566,25 @@ assert "contextMenu->close();" in filer_source
 assert "selectedRowBounds()" in filer_source
 pointer_release = filer_source[filer_source.find("if (keys & pplay::InputMap::PointerUp)"):
                                filer_source.find("if (player->isMiniatureSelected())")]
-assert "const bool touchGesture = pointerTouchGesture;" in pointer_release
-assert "const bool longPress = touchGesture &&" in pointer_release
-assert "pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS" in pointer_release
+assert "const bool longPressTriggered = pointerLongPressTriggered;" in pointer_release
+assert "Long presses are dispatched from onUpdate at the threshold" in pointer_release
+assert "if (longPressTriggered) return true;" in pointer_release
+assert "const bool longPress = touchGesture &&" not in pointer_release
+assert "pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS" not in pointer_release
 assert "const bool doubleClick = !touchGesture && pointerClickActive &&" in pointer_release
 assert "pointerClickIndex == fileIndex" in pointer_release
 assert "FilerPointerActivation::resolve(" in pointer_release
 assert "rowWasFocused = fileIndex == selectionAtDown && !detailsFocusedAtDown" in pointer_release
 assert "opensImmediately(row)" in pointer_release
-assert "FilerPointerActivation::Action::ContextMenu" in pointer_release
 assert "FilerPointerActivation::Action::Open" in pointer_release
 assert "pointerClickActive = true;" in pointer_release
+pointer_update = filer_source[filer_source.find("void Filer::onUpdate()"):]
+assert "pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS" in pointer_update
+assert "pointerLongPressTriggered = true;" in pointer_update
+assert "pplay::InputMap::consumePointerUntilRelease();" in pointer_update
+assert "FilerPointerActivation::contextMenu(" in pointer_update
+assert "opensImmediately(getSelection())" in pointer_update
+assert "DetailsView::Action::ContextMenu" in pointer_update
 activation = read("src/filer/pointer_activation.h")
 assert "if (serviceEntry) return Action::Open;" in activation
 assert "if (source == Source::Touch)" in activation
@@ -645,6 +706,10 @@ assert "applyCatalogDetails(*cachedCatalogDetails, false);" in details
 assert "!catalogMetadataRefreshRequested && !catalogMetadataRefreshPending" in details
 assert "applyCatalogDetails(const pplay::P2Play::CatalogDetails &catalog, bool updatePoster)" in details
 assert "if (updatePoster) {" in details
+assert "catalogRatingsText" in details_h + details
+assert 'pplay::tr("No poster")' in details
+assert "posterPlaceholder->setVisibility(Visibility::Visible)" in details
+assert 'ratings << "IMDb "' in details
 print("PASS same-row metadata refresh does not discard the visible poster")
 
 # File-list waits remain bounded for direct add/preview and library-directory reads.
@@ -683,6 +748,41 @@ assert 'retry.label = pplay::tr("No servers found");' in search_menu
 assert 'items.emplace_back("Search again", "", MenuItem::Position::Top);' in search_menu
 assert 'items.emplace_back("No servers found", "", MenuItem::Position::Top);' not in search_menu
 print("PASS menu highlight rebuild and empty discovery result rows are stable")
+
+
+android_ui = read("src/app/safe_area.h")
+android_platform = read("src/app/platform.cpp")
+android_main = main
+android_activity = read("android/app/src/main/java/com/freetushkan/pplay/PPlayActivity.java")
+assert "OPT_ANDROID_SAFE_AREA" in read("src/app/pplay_config.h")
+menu_main = read("src/menus/menu_main.cpp")
+assert 'addSubmenu("Safe display area"' in menu_main
+assert 'MenuItem("Safe display area"' in menu_main
+assert 'MenuItem("Touch mode"' in menu_main
+assert 'MenuItem("Left screen edge margin"' in menu_main
+assert 'MenuItem("Right screen edge margin"' in menu_main
+assert "SafeArea::horizontal" in android_main and "SafeArea::toLogicalX" in android_main
+assert "manualSideMargins" in android_main and "safeSideInsets(baseSize.x, baseSize.y" in android_main
+assert "if (manualMargins && automaticSafeArea->getInteger() != 0)" in android_main
+assert "androidGlobalMarginsApplied = true;" in android_main
+assert "Main::setSize(layout.width, baseSize.y)" in android_main
+assert "Main::setPosition(layout.offsetX, 0.0f)" in android_main
+assert "getBaseSize()" in android_platform and "insets.x * scale" in android_platform
+assert "safeSideInsets" in filer and "androidGlobalMarginsActive()" in filer
+player = read("src/player/player.cpp")
+assert "Player::Player(Main *_main) : Rectangle(_main->getSize())" in player
+assert "Vector2f pos = main->getSize();" in player
+assert "Player::setPosition(pos);" in player
+assert "texture = new VideoTexture(main, pos);" in player
+assert "Rectangle(_main->getBaseSize())" not in player
+assert "VideoTexture(main, main->getBaseSize())" not in player
+assert "setPosition(main->getHorizontalInsets().x, 0.0f)" not in player
+assert "window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);" in android_activity
+assert "SOFT_INPUT_ADJUST_RESIZE" in android_activity
+assert "Math.max(1, usableHeight - padding * 2)" in android_activity
+assert "edit.setSelection(0);" in android_activity
+assert "horizontal(float fullWidth" in android_ui
+print("PASS Android horizontal safe-area reflow, safe-area video viewport, pointer mapping and editor resize")
 
 filer = read("src/filer/filer.cpp")
 assert "pointerClock.getElapsedTime().asMilliseconds() >= 500" not in filer

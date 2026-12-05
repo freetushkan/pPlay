@@ -29,12 +29,23 @@ namespace pplay::Platform {
 
     // Default visibility for Android key hints: visible on TV/non-touch devices.
     bool showAndroidKeyHintsByDefault();
+    bool isAndroidTouchDevice();
 
     // Android battery percentage; -1 when unavailable.
     int batteryLevel();
 
-    // Left/right usable display insets, including rounded edges and user margins, in pixels.
-    c2d::Vector2f safeSideInsets(float extraLeftDp = 0.0f, float extraRightDp = 0.0f);
+    // Android display insets converted to Main logical coordinates.
+    struct DisplayInsets {
+        float left = 0.0f;
+        float top = 0.0f;
+        float right = 0.0f;
+        float bottom = 0.0f;
+    };
+    DisplayInsets safeDisplayInsets(float uiWidth, float uiHeight);
+    // Software keyboard top in Main logical coordinates; -1 hidden, -2 unavailable.
+    float softwareKeyboardTop(float uiWidth, float uiHeight);
+    c2d::Vector2f safeSideInsets(float uiWidth, float uiHeight, bool includeSystemInsets = true);
+    c2d::Vector2f manualSideMargins(float leftDp, float rightDp, float uiWidth, float uiHeight);
 
     // Open the Android system share sheet with a text payload.
     bool shareText(const std::string &title, const std::string &text);

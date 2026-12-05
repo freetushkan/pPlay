@@ -23,7 +23,8 @@ KeyHints::KeyHints(Main *m, float width) : Rectangle({width, 0}), main(m) {
 #ifdef __ANDROID__
     autoGlyphsVisible = pplay::Platform::showAndroidKeyHintsByDefault();
     const int hintMode = m->getConfig()->getOption(OPT_ANDROID_SHOW_KEY_HINTS)->getInteger();
-    glyphsVisible = hintMode < 0 ? autoGlyphsVisible : hintMode != 0;
+    glyphsVisible = !m->androidTouchModeEnabled() &&
+                    (hintMode < 0 ? autoGlyphsVisible : hintMode != 0);
 #endif
 }
 
@@ -260,7 +261,8 @@ void KeyHints::applyColors() {
 void KeyHints::onUpdate() {
 #ifdef __ANDROID__
     const int hintMode = main->getConfig()->getOption(OPT_ANDROID_SHOW_KEY_HINTS)->getInteger();
-    const bool showGlyphs = hintMode < 0 ? autoGlyphsVisible : hintMode != 0;
+    const bool showGlyphs = !main->androidTouchModeEnabled() &&
+                            (hintMode < 0 ? autoGlyphsVisible : hintMode != 0);
     if (showGlyphs != glyphsVisible) {
         glyphsVisible = showGlyphs;
         layout();

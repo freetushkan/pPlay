@@ -27,6 +27,18 @@
 
 using namespace c2d;
 
+#ifdef __ANDROID__
+namespace {
+    void notifyDisplayMarginsRestart(Main *main, const std::string &option) {
+        if (option == OPT_ANDROID_SAFE_AREA ||
+            option == OPT_ANDROID_SAFE_MARGIN_LEFT ||
+            option == OPT_ANDROID_SAFE_MARGIN_RIGHT) {
+            main->getStatus()->show("Info", "Restart pPlay to apply display margins");
+        }
+    }
+}
+#endif
+
 MenuMainOptionsSubmenu::MenuMainOptionsSubmenu(Main *main, const c2d::FloatRect &rect, const std::string &_title,
                                                const std::vector<MenuItem> &items, const std::string &optionName,
                                                ValueType valueType, MenuType menuType, float minValue, float maxValue,
@@ -215,6 +227,9 @@ void MenuMainOptionsSubmenu::finishSliderChange() {
         syncEmbeddedPort(main->getConfig(), option_name);
         main->getConfig()->save();
         main->applyConfig();
+#ifdef __ANDROID__
+        notifyDisplayMarginsRestart(main, option_name);
+#endif
         restartEmbeddedService(option_name);
         return;
     }
@@ -284,6 +299,9 @@ bool MenuMainOptionsSubmenu::resetSliderToDefault() {
     syncEmbeddedPort(main->getConfig(), option_name);
     main->getConfig()->save();
     main->applyConfig();
+#ifdef __ANDROID__
+    notifyDisplayMarginsRestart(main, option_name);
+#endif
     restartEmbeddedService(option_name);
     refresh();
     return true;
@@ -374,22 +392,31 @@ void MenuMainOptionsSubmenu::refreshValues() {
             const bool builtIn = config->getOption(PPLAYConfig::networkInstanceOption(network))->getString() == "Built-in";
             shown = type == pplay::Io::NetworkType::P2Play && builtIn;
         } else if (network > 0 && Utility::endsWith(name, " share")) {
-#ifdef __ANDROID__
             const bool builtIn = config->getOption(PPLAYConfig::networkInstanceOption(network))->getString() == "Built-in";
-            const bool loopbackOnly = config->getOption(PPLAYConfig::networkLoopbackOption(network))->getInteger() != 0;
-            shown = !builtIn || !loopbackOnly;
-#else
-            shown = false;
-#endif
+            const std::string externalUrl =
+                config->getOption(PPLAYConfig::networkExternalUrlOption(network))->getString();
+            // A built-in server can only be shared through its externally reachable address.
+            shown = !builtIn || !externalUrl.empty();
         } else if (network > 0 && Utility::endsWith(name, " tls")) {
             // https only
             shown = Utility::startWith(config->getOption(PPLAYConfig::networkOption(network))->getString(), "https://");
         } else if (network > 0 && (Utility::endsWith(name, " sync") || Utility::endsWith(name, " smb"))) {
             pplay::Io::NetworkType type =
                     pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
+            const std::string url = config->getOption(PPLAYConfig::networkOption(network))->getString();
+            const bool smb = type == pplay::Io::NetworkType::Smb ||
+                pplay::Io::get()->getDeviceType(url) == pplay::Io::DeviceType::Smb;
             shown = Utility::endsWith(name, " sync") ? type == pplay::Io::NetworkType::TorrServe
                                                              || type == pplay::Io::NetworkType::TorrServeSilo
-                                                     : type == pplay::Io::NetworkType::Smb;
+                                                     : smb;
+        } else if (network > 0 && Utility::endsWith(name, " buffer")) {
+            const auto type = pplay::Io::parseNetworkType(
+                config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
+            const std::string url = config->getOption(PPLAYConfig::networkOption(network))->getString();
+            const bool builtIn = pplay::Io::get()->isEmbeddedNetwork(url) ||
+                type == pplay::Io::NetworkType::P2PlayEmbedded;
+            shown = !builtIn && type != pplay::Io::NetworkType::Smb &&
+                pplay::Io::get()->getDeviceType(url) != pplay::Io::DeviceType::Smb;
         } else if (network > 0 && (Utility::endsWith(name, " users") ||
                                    Utility::endsWith(name, " server cache") ||
                                    Utility::endsWith(name, " server storage") ||
@@ -664,7 +691,6 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                 valueJson = nlohmann::json(next).dump();
                 edited = true;
             }
-            else if (setting == "CacheListsInMemory") edited = boolValue(!settings.cacheListsInMemory);
             else if (setting == "DisableMeshDirectory") edited = boolValue(settings.disableMeshDirectory);
             else if (setting == "TorrentsSavePath" || setting == "P2PDhtBootstrap") {
                 std::string path = setting == "TorrentsSavePath" ? settings.savePath : settings.dhtBootstrap;
@@ -712,12 +738,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                     return;
                 }
             }
-            // The UI exposes the requested negative action ("do not cache in RAM"),
-            // while the server stores the positive CacheListsInMemory flag.
-            const std::string apiValue = setting == "CacheListsInMemory"
-                                         ? (valueJson == "true" ? "false" : "true")
-                                         : valueJson;
-            if (!send(setting, apiValue, &restartRequired)) {
+            if (!send(setting, valueJson, &restartRequired)) {
                 main->getStatus()->show("Error", error);
                 return;
             }
@@ -764,10 +785,14 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             add(link, "timeout", config->getOption(PPLAYConfig::networkTimeoutOption(network))->getString());
             add(link, "tls", config->getOption(PPLAYConfig::networkTlsOption(network))->getString());
             add(link, "sync", config->getOption(PPLAYConfig::networkSyncOption(network))->getString());
+            add(link, "buffer", config->getOption(PPLAYConfig::networkBufferOption(network))->getString());
 #ifdef __SMB2__
             add(link, "smb", config->getOption(PPLAYConfig::networkSmbBufferOption(network))->getString());
 #endif
-            pplay::Platform::shareText(pplay::tr("Share network") + ": " + name, link);
+            const std::string shareTitle = pplay::tr("Share network") + ": " + name;
+            if (!pplay::Platform::shareText(shareTitle, link)) {
+                main->showMessage(shareTitle, link, pplay::tr("OK"));
+            }
             return;
         }
 
@@ -945,6 +970,9 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             pplay::Utility::log(pplay::Utility::LogLevel::Info, "Options: " + option_name + " changed from " + oldValue
                                                                         + " to " + formatValue(getCurrentValue()));
             main->applyConfig();
+#ifdef __ANDROID__
+            notifyDisplayMarginsRestart(main, option_name);
+#endif
             restartEmbeddedService(option_name);
             refresh();
         }
@@ -972,6 +1000,9 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                                 "Options: " + option_name + " changed from " + oldValue + " to " + option->getString());
         }
         main->applyConfig();
+#ifdef __ANDROID__
+        notifyDisplayMarginsRestart(main, option_name);
+#endif
         restartEmbeddedService(option_name);
         refresh();
         return;
@@ -1017,10 +1048,13 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
     // the item value, if any (accent color, track languages), or its name
     std::string newValue = item->data_str.empty() ? item->name : item->data_str;
 #ifdef __ANDROID__
-    if (option_name == OPT_ANDROID_SHOW_KEY_HINTS) {
+    if (option_name == OPT_ANDROID_SHOW_KEY_HINTS ||
+        option_name == OPT_ANDROID_TOUCH_MODE || option_name == OPT_ANDROID_SAFE_AREA) {
         option->setType(c2d::config::Option::Type::Integer);
         option->setInteger(std::atoi(newValue.c_str()));
-        main->getConfig()->getOption(OPT_ANDROID_SHOW_KEY_HINTS_SET)->setInteger(1);
+        if (option_name == OPT_ANDROID_SHOW_KEY_HINTS) {
+            main->getConfig()->getOption(OPT_ANDROID_SHOW_KEY_HINTS_SET)->setInteger(1);
+        }
     } else
 #endif
     {

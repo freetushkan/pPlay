@@ -345,11 +345,11 @@ void Mpv::setSubOutlineColor(const std::string &color) {
     if (isAvailable()) mpv_set_property_string(handle, "sub-border-color", color.c_str());
 }
 
-void Mpv::setCache(int seconds, int megabytes) {
+void Mpv::setCache(int megabytes) {
     if (!isAvailable()) {
         return;
     }
-    // the length: at least (a short file read whole, a long one up to the memory)
-    mpv_set_property_string(handle, "cache-secs", std::to_string(std::max(seconds, CACHE_SECS_ALL)).c_str());
-    mpv_set_property_string(handle, "demuxer-max-bytes", (std::to_string(megabytes) + "MiB").c_str());
+    // The old seconds control never changed this fixed read-ahead horizon.
+    mpv_set_property_string(handle, "cache-secs", std::to_string(CACHE_SECS_ALL).c_str());
+    mpv_set_property_string(handle, "demuxer-max-bytes", (std::to_string(std::max(10, megabytes)) + "MiB").c_str());
 }

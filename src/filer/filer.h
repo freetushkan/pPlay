@@ -59,6 +59,8 @@ public:
     int getSelectionIndex() const { return item_index; }
 
     bool isDetailsFocused() const { return details != nullptr && details->isFocused(); }
+    bool isSelectionPressActive() const { return selectPress.active; }
+    bool isSelectionPressConsumed() const { return selectPress.longPressTriggered; }
 
     virtual void clearHistory();
 
@@ -272,6 +274,7 @@ private:
     bool pointerClickActive = false;
     int pointerSelectionAtDown = 0;
     bool pointerTouchGesture = false;
+    bool pointerLongPressTriggered = false;
     bool pointerDetailsFocusedAtDown = false;
     c2d::C2DClock selectPressClock;
     pplay::FilerKeyActivation::Press selectPress;

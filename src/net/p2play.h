@@ -34,7 +34,6 @@ namespace pplay::P2Play {
         bool useDisk = false;
         bool diskCacheEnabled = false;
         int64_t diskCacheSize = 8ll << 30;
-        bool cacheListsInMemory = true;
         bool disableMeshDirectory = false;
         bool disableTcp = false;
         bool disableUtp = false;

@@ -170,6 +170,22 @@ DetailsView::DetailsView(Main *m, const c2d::FloatRect &rect) : Rectangle(rect),
     poster->add(new TweenAlpha(0, 255, 0.3f));
     content->add(poster);
 
+    posterPlaceholder = new RectangleShape(Vector2f{1, 1});
+    posterPlaceholder->setFillColor(Color(38, 42, 50));
+    posterPlaceholder->setOutlineThickness(2);
+    posterPlaceholder->setVisibility(Visibility::Hidden);
+    content->add(posterPlaceholder);
+
+    posterPlaceholderText = new C2DText("", main->getFontSize(Main::FontSize::Small), main->getFont());
+    posterPlaceholderText->setFillColor(COLOR_FONT);
+    posterPlaceholderText->setVisibility(Visibility::Hidden);
+    content->add(posterPlaceholderText);
+
+    catalogRatingsText = new C2DText("", main->getFontSize(Main::FontSize::Small), main->getFont());
+    catalogRatingsText->setFillColor(COLOR_ACCENT);
+    catalogRatingsText->setVisibility(Visibility::Hidden);
+    content->add(catalogRatingsText);
+
     detailsText = new C2DText("", main->getFontSize(Main::FontSize::Small), main->getFont());
     detailsText->setFillColor(COLOR_FONT);
     content->add(detailsText);
@@ -246,6 +262,8 @@ void DetailsView::setFile(const MediaFile &f) {
         scrollState.setOffset(0.0f);
         scrollShown = 0.0f;
         posterError.clear();
+        catalogRatings.clear();
+        if (catalogRatingsText != nullptr) catalogRatingsText->setString("");
         ++catalogGeneration;
         catalogPending = false;
         catalogRequestPath.clear();
@@ -573,20 +591,16 @@ void DetailsView::applyCatalogDetails(const pplay::P2Play::CatalogDetails &catal
         if (!catalog.provenance.empty()) out << pplay::tr("Catalog sources") << ": "
                                              << encoding::fix(catalog.provenance) << "\n";
     }
+    std::ostringstream ratings;
     if (catalog.imdbRating > 0.0) {
-        std::ostringstream rating;
-        rating << pplay::tr("IMDb rating") << ": " << std::fixed << std::setprecision(1)
-               << catalog.imdbRating;
-        if (catalog.imdbVotes > 0) rating << " (" << catalog.imdbVotes << " " << pplay::tr("votes") << ")";
-        out << rating.str() << "\n";
+        ratings << "IMDb " << std::fixed << std::setprecision(1) << catalog.imdbRating;
     }
     if (catalog.kinopoiskRating > 0.0) {
-        std::ostringstream rating;
-        rating << pplay::tr("Kinopoisk rating") << ": " << std::fixed << std::setprecision(2)
-               << catalog.kinopoiskRating;
-        if (catalog.kinopoiskVotes > 0) rating << " (" << catalog.kinopoiskVotes << " " << pplay::tr("votes") << ")";
-        out << rating.str() << "\n";
+        if (!ratings.str().empty()) ratings << "  ·  ";
+        ratings << pplay::tr("Kinopoisk") << " " << std::fixed << std::setprecision(2)
+                << catalog.kinopoiskRating;
     }
+    catalogRatings = ratings.str();
     for (const auto &identifier : identifiers) {
         std::string label = identifier.provider == "imdb" ? pplay::tr("IMDb") :
                             identifier.provider == "kinopoisk" ? pplay::tr("Kinopoisk") :
@@ -1011,6 +1025,8 @@ void DetailsView::showPoster(c2d::Texture *texture) {
     posterTexture = texture;
     poster->setTexture(posterTexture, true);
     poster->setVisibility(Visibility::Visible, true);
+    posterPlaceholder->setVisibility(Visibility::Hidden);
+    posterPlaceholderText->setVisibility(Visibility::Hidden);
     posterFrame->setVisibility(Visibility::Visible);
     shownPoster = posterUrl;
     posterError.clear();
@@ -1019,7 +1035,6 @@ void DetailsView::showPoster(c2d::Texture *texture) {
 
 void DetailsView::hidePoster() {
     poster->setVisibility(Visibility::Hidden);
-    posterFrame->setVisibility(Visibility::Hidden);
     if (posterTexture != nullptr) {
         // Sprite keeps a non-owning pointer. Detach it before releasing the texture.
         poster->setTexture(placeholder, true);
@@ -1028,6 +1043,7 @@ void DetailsView::hidePoster() {
         delete ownedPoster;
     }
     shownPoster.clear();
+    layout();
 }
 
 void DetailsView::layout() {
@@ -1055,25 +1071,68 @@ void DetailsView::layout() {
         y += title->getLocalBounds().top + title->getLocalBounds().height + gap;
     }
     float x = margin, detailsWidth = width, detailsY = y, bottom = y;
-    if (posterTexture != nullptr) {
+    float posterWidth = 0.0f, posterHeight = 0.0f;
+    const bool hasPoster = posterTexture != nullptr;
+    const bool showPosterPlaceholder = !hasPoster && !catalogRequestHash.empty();
+    if (hasPoster) {
         Vector2f tex = {(float) posterTexture->getTextureSize().x, (float) posterTexture->getTextureSize().y};
-        // focused: the panel width at most; never upscaled
         float scale = std::min(1.0f, width / tex.x);
-        if (!focused) {
-            scale = std::min(scale, width * POSTER_HEIGHT / tex.y);
-        }
+        if (!focused) scale = std::min(scale, width * POSTER_HEIGHT / tex.y);
         Vector2f size = {std::round(tex.x * scale), std::round(tex.y * scale)};
+        posterWidth = size.x;
+        posterHeight = size.y;
         poster->setSize(size);
         posterFrame->setSize(size);
         poster->setPosition(margin, y);
         posterFrame->setPosition(margin, y);
-        if (size.x <= width * POSTER_SIDE) {
-            x = margin + size.x + margin;
-            detailsWidth = width - size.x - margin;
+        posterFrame->setVisibility(Visibility::Visible);
+        posterPlaceholder->setVisibility(Visibility::Hidden);
+        posterPlaceholderText->setVisibility(Visibility::Hidden);
+    } else if (showPosterPlaceholder) {
+        posterWidth = std::round(width * 0.32f);
+        posterHeight = std::round(posterWidth * 1.5f);
+        const Vector2f size{posterWidth, posterHeight};
+        posterPlaceholder->setSize(size);
+        posterPlaceholder->setPosition(margin, y);
+        posterPlaceholder->setVisibility(Visibility::Visible);
+        posterFrame->setSize(size);
+        posterFrame->setPosition(margin, y);
+        posterFrame->setVisibility(Visibility::Visible);
+        posterPlaceholderText->setString(pplay::TextWrap::wrap(
+            main->getFont(), posterPlaceholderText->getCharacterSize(), pplay::tr("No poster"),
+            std::max(1.0f, posterWidth - gap)));
+        FloatRect placeholderBounds = posterPlaceholderText->getLocalBounds();
+        posterPlaceholderText->setPosition(margin + gap * 0.5f,
+            y + std::max(0.0f, (posterHeight - placeholderBounds.height) * 0.5f));
+        posterPlaceholderText->setVisibility(Visibility::Visible);
+    } else {
+        posterFrame->setVisibility(Visibility::Hidden);
+        posterPlaceholder->setVisibility(Visibility::Hidden);
+        posterPlaceholderText->setVisibility(Visibility::Hidden);
+    }
+
+    float ratingBottom = y;
+    if (!catalogRatings.empty() && posterWidth > 0.0f) {
+        catalogRatingsText->setString(pplay::TextWrap::wrap(
+            main->getFont(), catalogRatingsText->getCharacterSize(), catalogRatings, posterWidth));
+        catalogRatingsText->setPosition(margin, y + posterHeight + gap);
+        catalogRatingsText->setVisibility(Visibility::Visible);
+        const FloatRect ratingBounds = catalogRatingsText->getLocalBounds();
+        ratingBottom = y + posterHeight + gap + ratingBounds.top + ratingBounds.height;
+    } else {
+        catalogRatingsText->setString("");
+        catalogRatingsText->setVisibility(Visibility::Hidden);
+    }
+
+    if (posterWidth > 0.0f) {
+        if (posterWidth <= width * POSTER_SIDE) {
+            x = margin + posterWidth + margin;
+            detailsWidth = width - posterWidth - margin;
+            bottom = std::max(y + posterHeight, ratingBottom);
         } else {
-            detailsY = y + size.y + gap;
+            detailsY = std::max(y + posterHeight, ratingBottom) + gap;
+            bottom = detailsY;
         }
-        bottom = y + size.y;
     }
     std::string text = details;
     if (!posterError.empty()) {

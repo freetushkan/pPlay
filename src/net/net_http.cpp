@@ -97,6 +97,7 @@ namespace {
     // the connections (and TLS sessions, names) kept between the requests of all threads: no
     // new handshake (and certificates parsed again) each time, slow on a weak CPU
     CURLSH *g_share = nullptr;
+    bool g_initialized = false;
     std::mutex g_shareLocks[CURL_LOCK_DATA_LAST];
 
     void shareLock(CURL *, curl_lock_data data, curl_lock_access, void *) {
@@ -142,19 +143,46 @@ namespace {
 }
 
 void Http::init() {
-    static bool done = false;
-    if (!done) {
-        curl_global_init(CURL_GLOBAL_ALL);
-        g_share = curl_share_init();
-        if (g_share != nullptr) {
-            curl_share_setopt(g_share, CURLSHOPT_LOCKFUNC, shareLock);
-            curl_share_setopt(g_share, CURLSHOPT_UNLOCKFUNC, shareUnlock);
-            curl_share_setopt(g_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
-            curl_share_setopt(g_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
-            curl_share_setopt(g_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
-        }
-        done = true;
+    if (g_initialized) {
+        return;
     }
+    const CURLcode globalResult = curl_global_init(CURL_GLOBAL_ALL);
+    if (globalResult != CURLE_OK) {
+        Utility::log(Utility::LogLevel::Error,
+                     "Http::init: curl_global_init failed: " + std::to_string((int) globalResult));
+        return;
+    }
+    g_share = curl_share_init();
+    if (g_share != nullptr) {
+        curl_share_setopt(g_share, CURLSHOPT_LOCKFUNC, shareLock);
+        curl_share_setopt(g_share, CURLSHOPT_UNLOCKFUNC, shareUnlock);
+        curl_share_setopt(g_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
+        curl_share_setopt(g_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+        curl_share_setopt(g_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+    }
+    g_initialized = true;
+}
+
+bool Http::cleanup() {
+    // On Switch this uses the same recursive lock as every HTTP request. This waits for
+    // an active transfer and prevents its shared handle from surviving socketExit().
+    Utility::NetworkLock lock;
+    if (!g_initialized) {
+        return true;
+    }
+    if (g_share != nullptr) {
+        const CURLSHcode result = curl_share_cleanup(g_share);
+        if (result != CURLSHE_OK) {
+            Utility::log(Utility::LogLevel::Error,
+                         "Http::cleanup: shared curl handle still in use: " +
+                         std::to_string((int) result));
+            return false;
+        }
+        g_share = nullptr;
+    }
+    curl_global_cleanup();
+    g_initialized = false;
+    return true;
 }
 
 Http::Response Http::perform(const Request &request) {

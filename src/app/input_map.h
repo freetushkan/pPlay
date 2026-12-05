@@ -54,6 +54,8 @@ namespace pplay::InputMap {
     // mouse / finger pointer state; PointerUp is consumed once by the UI
     bool isPointerDown();
     bool takePointerDown();
+    // Discard the active pointer gesture through physical release (long-press consumption).
+    void consumePointerUntilRelease();
     bool isPointerFinger();
     bool isPointerTouch();
     c2d::Vector2f pointerPosition();

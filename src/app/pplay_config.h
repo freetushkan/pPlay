@@ -36,6 +36,8 @@
 #define OPT_ANDROID_SAFE_MARGIN_RIGHT "ANDROID_SAFE_MARGIN_RIGHT"
 #define OPT_ANDROID_SHOW_KEY_HINTS "ANDROID_SHOW_KEY_HINTS"
 #define OPT_ANDROID_SHOW_KEY_HINTS_SET "ANDROID_SHOW_KEY_HINTS_SET" // internal: user chose Auto/Hidden/Shown
+#define OPT_ANDROID_TOUCH_MODE "ANDROID_TOUCH_MODE" // -1: Auto, 0: Off, 1: On
+#define OPT_ANDROID_SAFE_AREA "ANDROID_SAFE_AREA" // keep UI inside rounded/cutout display bounds
 #endif
 #define OPT_SHOW_LOCAL "SHOW_LOCAL"
 #define OPT_SHOW_MENU_BUTTON "SHOW_MENU_BUTTON"
@@ -58,8 +60,7 @@
 #define OPT_AUDIO_CHANNELS "AUDIO_CHANNELS"
 // last volume (-1: mpv.conf)
 #define OPT_VOLUME "VOLUME"
-// network cache: read ahead (seconds), memory (MB)
-#define OPT_CACHE_SECS "CACHE_SECS"
+// Legacy global MPV buffer, read only to initialize new per-network settings.
 #define OPT_CACHE_MB "CACHE_MB"
 // 0 best (mpv.conf), 1 balanced, 2 fast (see Mpv::setQualityPreset), 3 auto (lighter on drops);
 // the start of a file, the player menu changes the current one
@@ -176,6 +177,7 @@ public:
     // TorrServer: the torrents list and the viewed marks asked again after (s)
     static const char *networkSyncOption(int index);
     static const char *networkSmbBufferOption(int index);
+    static const char *networkBufferOption(int index);
     // TS Silo: its api token (got with the user and password, or typed)
     static const char *networkTokenOption(int index);
     static const char *networkInstanceOption(int index);

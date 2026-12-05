@@ -32,14 +32,15 @@ namespace {
 
     const char *networkSuffixes[] = {"",         "_LAST",       "_NAME", "_TYPE",      "_USER",
                                      "_PASSWORD", "_TIMEOUT", "_TLS_VERIFY", "_SYNC", "_SMB_BUFFER", "_TOKEN",
-                                     "_INSTANCE", "_EXTERNAL_URL", "_OWNER_PASSWORD", "_HTTP_PORT", "_LOOPBACK_ONLY"};
-    const int NETWORK_FIELDS = 16;
+                                     "_INSTANCE", "_EXTERNAL_URL", "_OWNER_PASSWORD", "_HTTP_PORT", "_LOOPBACK_ONLY",
+                                     "_BUFFER_MB"};
+    const int NETWORK_FIELDS = 17;
     // integers from this one, up to this one
     const int NETWORK_INTS = 6;
     const int NETWORK_INTS_END = 10;
 
     bool isIntField(int field) {
-        return (field >= NETWORK_INTS && field < NETWORK_INTS_END) || (field >= 14 && field < 16);
+        return (field >= NETWORK_INTS && field < NETWORK_INTS_END) || (field >= 14 && field < 16) || field == 16;
     }
 
     std::string randomOwnerPassword() {
@@ -55,7 +56,7 @@ namespace {
     // the json keys of a network
     const char *networkKeys[] = {"url",      "last",    "name",       "type", "user",
                                  "password", "timeout", "tls_verify", "sync", "smb_buffer", "token",
-                                 "instance", "external_url", "owner_password", "http_port", "loopback_only"};
+                                 "instance", "external_url", "owner_password", "http_port", "loopback_only", "buffer_mb"};
 
     // names kept for the program life: pointers given out (a deque does not move them)
     const char *networkOptionName(int index, int suffix) {
@@ -85,10 +86,10 @@ namespace {
                                OPT_SHOW_MENU_BUTTON
 #ifdef __ANDROID__
                                , OPT_ANDROID_SAFE_MARGIN_LEFT, OPT_ANDROID_SAFE_MARGIN_RIGHT,
-                                 OPT_ANDROID_SHOW_KEY_HINTS
+                                 OPT_ANDROID_SHOW_KEY_HINTS, OPT_ANDROID_TOUCH_MODE, OPT_ANDROID_SAFE_AREA
 #endif
                               }},
-                {"networks", {OPT_NETWORK_TIMEOUT, OPT_TLS_VERIFY, OPT_TS_VIEWED_SYNC, OPT_CACHE_SECS, OPT_CACHE_MB,
+                {"networks", {OPT_NETWORK_TIMEOUT, OPT_TLS_VERIFY, OPT_TS_VIEWED_SYNC, OPT_CACHE_MB,
 #ifdef __SMB2__
                               OPT_SMB_READ_BUFFER_MB
 #endif
@@ -155,7 +156,8 @@ namespace {
         }
     }
 
-    bool networkFieldApplies(int field, pplay::Io::NetworkType type, const std::string &url) {
+    bool networkFieldApplies(int field, pplay::Io::NetworkType type, const std::string &url,
+                             const std::string &instance) {
         using NetworkType = pplay::Io::NetworkType;
         switch (field) {
             case 4: // retained so switching Built-in / External never loses external identity
@@ -166,7 +168,12 @@ namespace {
             case 8: // TorrServer list / viewed-mark refresh interval
                 return type == NetworkType::TorrServe || type == NetworkType::TorrServeSilo;
             case 9: // SMB read-ahead buffer
-                return type == NetworkType::Smb;
+                return type == NetworkType::Smb || Utility::startWith(url, "smb://") ||
+                       Utility::startWith(url, "smb2://");
+            case 16: // MPV demux buffer for ordinary network streams
+                return type != NetworkType::Smb && type != NetworkType::P2PlayEmbedded &&
+                       !(type == NetworkType::P2Play && instance == "Built-in") &&
+                       !Utility::startWith(url, "smb://") && !Utility::startWith(url, "smb2://");
             case 10: // optional cached Silo API token
                 return type == NetworkType::TorrServe || type == NetworkType::TorrServeSilo;
             case 11: // P2Play instance selector
@@ -219,6 +226,10 @@ const char *PPLAYConfig::networkSyncOption(int index) {
 
 const char *PPLAYConfig::networkSmbBufferOption(int index) {
     return networkOptionName(index, 9);
+}
+
+const char *PPLAYConfig::networkBufferOption(int index) {
+    return networkOptionName(index, 16);
 }
 
 const char *PPLAYConfig::networkTokenOption(int index) {
@@ -431,6 +442,8 @@ PPLAYConfig::PPLAYConfig(pplay::Io *_io, int version)
     // Config::load() still overrides this default when the user has an explicit value.
     addOption({OPT_ANDROID_SHOW_KEY_HINTS, (int) -1}); // -1: device-aware Auto, 0: Hidden, 1: Shown
     addOption({OPT_ANDROID_SHOW_KEY_HINTS_SET, (int) 0});
+    addOption({OPT_ANDROID_TOUCH_MODE, (int) -1}); // -1: Auto, 0: Off, 1: On
+    addOption({OPT_ANDROID_SAFE_AREA, (int) 0}); // Off by default
 #endif
     addOption({OPT_SHOW_LOCAL, (int) 1});
     addOption({OPT_SHOW_MENU_BUTTON, (int) 1});
@@ -457,7 +470,6 @@ PPLAYConfig::PPLAYConfig(pplay::Io *_io, int version)
     addOption({OPT_AUDIO_NORMALIZE, (int) 0});
     addOption({OPT_AUDIO_CHANNELS, (int) 0});
     addOption({OPT_VOLUME, (int) -1});
-    addOption({OPT_CACHE_SECS, (int) 60});
     addOption({OPT_CACHE_MB, (int) 150});
     addOption({OPT_VIDEO_QUALITY, (int) 1});
     addOption({OPT_DITHER, (int) 0});
@@ -570,6 +582,7 @@ void PPLAYConfig::allocateNetworks(int count) {
         }
         addOption({networkPortOption(networkSlots), 8660});
         addOption({networkLoopbackOption(networkSlots), 1});
+        addOption({networkBufferOption(networkSlots), (int) 150});
     }
 }
 
@@ -578,10 +591,12 @@ int PPLAYConfig::networkDefault(int field) {
     const char *global = field == 6   ? OPT_NETWORK_TIMEOUT
                          : field == 7 ? OPT_TLS_VERIFY
                          : field == 8 ? OPT_TS_VIEWED_SYNC
-                                      : "SMB_READ_BUFFER_MB";
-    config::Option *option = getOption(global);
+                         : field == 9 ? "SMB_READ_BUFFER_MB"
+                         : field == 16 ? OPT_CACHE_MB : nullptr;
+    config::Option *option = global != nullptr ? getOption(global) : nullptr;
     if (field == 14) return 8660;
     if (field == 15) return 1;
+    if (field == 16) return option != nullptr ? option->getInteger() : 150;
     return option != nullptr ? option->getInteger() : field == 6 ? 15 : field == 7 ? 1 : field == 8 ? 30 : 10;
 }
 
@@ -603,6 +618,7 @@ void PPLAYConfig::clearNetwork(int index) {
     for (int s = 14; s < 16; s++) {
         getOption(networkOptionName(index, s))->setInteger(networkDefault(s));
     }
+    getOption(networkBufferOption(index))->setInteger(networkDefault(16));
 }
 
 void PPLAYConfig::copyNetwork(int from, int to) {
@@ -727,6 +743,11 @@ bool PPLAYConfig::load(const std::string &overridePath) {
                         setValue(getOption(networkOptionName(index, s)), *value);
                     }
                 }
+                // The old global MPV memory value seeds each network once. Newer files
+                // persist buffer_mb directly in the network object.
+                if (entry.find("buffer_mb") == entry.end()) {
+                    getOption(networkBufferOption(index))->setInteger(networkDefault(16));
+                }
                 // typed in the file: theirs over the options
                 setNetworkUrl(index, getOption(networkOption(index))->getString());
             }
@@ -747,6 +768,7 @@ bool PPLAYConfig::save() {
             // (now per network: read from an older file only)
             bool perNetwork = std::strcmp(name, OPT_NETWORK_TIMEOUT) == 0 || std::strcmp(name, OPT_TLS_VERIFY) == 0
                               || std::strcmp(name, OPT_TS_VIEWED_SYNC) == 0
+                              || std::strcmp(name, OPT_CACHE_MB) == 0
                               || std::strcmp(name, "SMB_READ_BUFFER_MB") == 0;
             if (option != nullptr && !perNetwork) {
                 root[group.first][keyOf(name)] = valueOf(*option);
@@ -759,8 +781,9 @@ bool PPLAYConfig::save() {
         nlohmann::ordered_json entry = nlohmann::ordered_json::object();
         const auto type = pplay::Io::parseNetworkType(getOption(networkTypeOption(i))->getString());
         const std::string url = getOption(networkOption(i))->getString();
-        for (int s: {2, 3, 0, 4, 5, 10, 11, 12, 13, 14, 15, 6, 7, 8, 9, 1}) {
-            if (!networkFieldApplies(s, type, url)) {
+        const std::string instance = getOption(networkInstanceOption(i))->getString();
+        for (int s: {2, 3, 0, 4, 5, 10, 11, 12, 13, 14, 15, 6, 7, 8, 9, 16, 1}) {
+            if (!networkFieldApplies(s, type, url, instance)) {
                 continue;
             }
             config::Option *option = getOption(networkOptionName(i, s));
@@ -1008,6 +1031,7 @@ void PPLAYConfig::sanitize() {
         clampNetwork(networkTlsOption(i), 0, 1);
         clampNetwork(networkSyncOption(i), 10, 600);
         clampNetwork(networkSmbBufferOption(i), 1, 100);
+        clampNetwork(networkBufferOption(i), 10, CACHE_MB_MAX);
         int port = getOption(networkPortOption(i))->getInteger();
         if (port < 1 || port > 65535) getOption(networkPortOption(i))->setInteger(8660);
         clampNetwork(networkLoopbackOption(i), 0, 1);
@@ -1030,8 +1054,6 @@ void PPLAYConfig::sanitize() {
             getOption(name)->setInteger(value < min ? min : max);
         }
     };
-    clamp(OPT_CACHE_SECS, 10, 600);
-    clamp(OPT_CACHE_MB, 50, CACHE_MB_MAX);
     clamp(OPT_VIDEO_QUALITY, 0, 3);
     clamp(OPT_AUDIO_CHANNELS, 0, 3);
     clamp(OPT_DITHER, 0, 2);

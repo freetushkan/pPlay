@@ -2052,6 +2052,8 @@ namespace pplay::P2Play {
                 virtualPath(context, {".p2play", "action", "search-torrents"}), c2d::Io::Type::File, 0);
             files.emplace_back(pplay::tr("Sort and filter"),
                 virtualPath(context, {".p2play", "action", "filter-library"}), c2d::Io::Type::File, 0);
+            files.push_back(directory(pplay::tr("Browse categories"),
+                virtualPath(context, {".p2play", "tags"})));
         }
         if (parts.size() == 2 && parts[0] == ".p2play") {
             if (parts[1] == "catalogs") {
@@ -2071,8 +2073,7 @@ namespace pplay::P2Play {
                     files.push_back(directory(name,
                         virtualPath(context, {".p2play", "list", list.pubkey})));
                 }
-                files.push_back(directory(pplay::tr("Browse tags"),
-                    virtualPath(context, {".p2play", "tags"})));
+
                 return files;
             }
             if (parts[1] == "add") {
@@ -3070,7 +3071,6 @@ namespace pplay::P2Play {
         integer("PeersListenPort", settings->listenPort);
         boolean("UseDisk", settings->useDisk);
         boolean("DiskCacheEnabled", settings->diskCacheEnabled);
-        boolean("CacheListsInMemory", settings->cacheListsInMemory);
         boolean("DisableMeshDirectory", settings->disableMeshDirectory);
         boolean("DisableUpload", settings->disableUpload);
         boolean("DisableTCP", settings->disableTcp);

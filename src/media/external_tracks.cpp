@@ -12,6 +12,7 @@
 #include "io.h"
 #include "paths.h"
 #include "torrserve.h"
+#include "p2play.h"
 #include "saved.h"
 #include "utility.h"
 
@@ -194,7 +195,12 @@ namespace pplay::ExternalTracks {
             std::string label; // relative to the video directory
             int depth;
         };
-        std::deque<Dir> dirs = {{Paths::extractDirPath(videoPath), "", 0}};
+        std::string videoDirectory = Paths::extractDirPath(videoPath);
+        if (io != nullptr && io->getDeviceType(videoPath) == Io::DeviceType::P2Play) {
+            videoDirectory = P2Play::directoryForRestore(videoPath);
+        }
+        if (videoDirectory.empty()) return tracks;
+        std::deque<Dir> dirs = {{videoDirectory, "", 0}};
         int listings = 0;
 
         while (!dirs.empty() && listings < FIND_MAX_LISTINGS) {
@@ -310,7 +316,12 @@ namespace pplay::ExternalTracks {
             name = name.substr(0, query);
         }
         std::string dir = Paths::extractDirPath(path);
-        if (dir == Paths::extractDirPath(videoPath)) {
+        std::string videoDir = Paths::extractDirPath(videoPath);
+        auto *io = Io::get();
+        if (io != nullptr && io->getDeviceType(videoPath) == Io::DeviceType::P2Play) {
+            videoDir = P2Play::directoryForRestore(videoPath);
+        }
+        if (dir == videoDir) {
             track.title = baseName(name);
         } else {
             std::string parent = c2d::Utility::removeLastSlash(dir);

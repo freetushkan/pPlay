@@ -133,13 +133,15 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
                                   MenuItem("Main menu button", "options.png", Pos::Top),
 #ifdef __ANDROID__
                                   MenuItem("Button hints", "interface.png", Pos::Top),
+                                  MenuItem("Touch mode", "interface.png", Pos::Top),
+                                  MenuItem("Safe display area", "interface.png", Pos::Top),
+                                  MenuItem("Left screen edge margin", "interface.png", Pos::Top),
+                                  MenuItem("Right screen edge margin", "interface.png", Pos::Top),
 #endif
 #if !defined(__ANDROID__) && !defined(__LINUX__)
                                   MenuItem("Bumpers and triggers", "swap.png", Pos::Top),
 #endif
                           }});
-    networkSettings.emplace_back("Buffer length", "buffer.png", Pos::Top);
-    networkSettings.emplace_back("Buffer memory", "memory.png", Pos::Top);
     categories.push_back({"Networks", networkCategoryItems()});
     categories.push_back({"Saved files",
                           {
@@ -323,10 +325,6 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
     addSubmenu("Hardware attempts", "Hardware decoding attempts per file", OPT_AUTO_HW_RETRIES,
                makeAdjustItems(), Submenu::ValueType::Integer, Submenu::MenuType::Adjust, 1.0f, 10.0f, 1.0f);
 #endif
-    addSubmenu("Buffer length", "Network buffer length", OPT_CACHE_SECS, makeAdjustItems(), Submenu::ValueType::Integer,
-               Submenu::MenuType::Adjust, 10.0f, 600.0f, 10.0f, "s");
-    addSubmenu("Buffer memory", "Network buffer memory", OPT_CACHE_MB, makeAdjustItems(), Submenu::ValueType::Integer,
-               Submenu::MenuType::Adjust, 50.0f, (float) CACHE_MB_MAX, 50.0f, "MB");
 #ifdef __PS5__
     addSubmenu("Resolution", "Preferred resolution", OPT_PS5_UI_4K,
                makeIntItems({{"1080p", 0}, {"4K", 1}}), Submenu::ValueType::Integer);
@@ -382,10 +380,14 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
 #ifdef __ANDROID__
     addSubmenu("Button hints", "Show keyboard and controller glyphs in the details panel",
                OPT_ANDROID_SHOW_KEY_HINTS, makeIntItems({{"Automatic", -1}, {"Hidden", 0}, {"Shown", 1}}), Submenu::ValueType::Integer);
-    addSubmenu("Left screen edge margin", "Additional safe margin from the left rounded edge",
+    addSubmenu("Touch mode", "Automatic device detection or an explicit touch mode",
+               OPT_ANDROID_TOUCH_MODE, makeIntItems({{"Automatic", -1}, {"Off", 0}, {"On", 1}}), Submenu::ValueType::Integer);
+    addSubmenu("Safe display area", "Apply the display's left and right safe insets to the whole interface (restart required)",
+               OPT_ANDROID_SAFE_AREA, makeIntItems({{"Off", 0}, {"On", 1}}), Submenu::ValueType::Integer);
+    addSubmenu("Left screen edge margin", "Global left interface margin; a non-zero value disables automatic safe area (restart required)",
                OPT_ANDROID_SAFE_MARGIN_LEFT, makeAdjustItems(), Submenu::ValueType::Float,
                Submenu::MenuType::Adjust, 0.0f, 64.0f, 2.0f, "dp");
-    addSubmenu("Right screen edge margin", "Additional safe margin from the right rounded edge",
+    addSubmenu("Right screen edge margin", "Global right interface margin; a non-zero value disables automatic safe area (restart required)",
                OPT_ANDROID_SAFE_MARGIN_RIGHT, makeAdjustItems(), Submenu::ValueType::Float,
                Submenu::MenuType::Adjust, 0.0f, 64.0f, 2.0f, "dp");
 #endif
@@ -507,8 +509,10 @@ void MenuMain::addNetworkMenus(int i, bool showEngineSettings, bool showUserMana
                    makeIntItems({{"On", 1}, {"Off", 0}}), Submenu::ValueType::Integer);
         addSubmenu(name + " sync", "Torrents and watched marks refreshed every", PPLAYConfig::networkSyncOption(i),
                    makeAdjustItems(), Submenu::ValueType::Integer, Submenu::MenuType::Adjust, 10.0f, 600.0f, 10.0f, "s");
+        addSubmenu(name + " buffer", "Buffer memory", PPLAYConfig::networkBufferOption(i), makeAdjustItems(),
+                   Submenu::ValueType::Integer, Submenu::MenuType::Adjust, 10.0f, (float) CACHE_MB_MAX, 10.0f, "MB");
 #ifdef __SMB2__
-        addSubmenu(name + " smb", "SMB preload buffer", PPLAYConfig::networkSmbBufferOption(i), makeAdjustItems(),
+        addSubmenu(name + " smb", "Buffer memory", PPLAYConfig::networkSmbBufferOption(i), makeAdjustItems(),
                    Submenu::ValueType::Integer, Submenu::MenuType::Adjust, 1.0f, 100.0f, 1.0f, "MB");
 #endif
     } else {
@@ -645,7 +649,7 @@ void MenuMain::showNetworkEngineSettings(int index, const std::string &section, 
                                      setting == "DisableUTP" || setting == "DisableDHT" ||
                                      setting == "DisableUPNP" || setting == "CoverFiles" ||
                                      setting == "CoverEmbedded" || setting == "CoverProbe" || setting == "CoverMode" ||
-                                     setting == "CacheListsInMemory" || setting == "DisableMeshDirectory";
+                                     setting == "DisableMeshDirectory";
         items.push_back(item);
     };
     constexpr int64_t mib = 1024ll * 1024;
@@ -688,7 +692,6 @@ void MenuMain::showNetworkEngineSettings(int index, const std::string &section, 
         add("CoverEmbedded", "Extract embedded artwork", settings.coverEmbedded ? pplay::tr("On") : pplay::tr("Off"));
         add("CoverProbe", "Extract video frame posters", settings.coverProbe ? pplay::tr("On") : pplay::tr("Off"));
     } else if (section == "MediaMesh") {
-        add("CacheListsInMemory", "Do not store MediaMesh lists in RAM", settings.cacheListsInMemory ? pplay::tr("Off") : pplay::tr("On"));
         add("DisableMeshDirectory", "Do not use MediaMesh (restart)", settings.disableMeshDirectory ? pplay::tr("On") : pplay::tr("Off"));
     } else {
         return;
@@ -785,6 +788,8 @@ bool MenuMain::importNetworkLink(const std::string &url) {
     setInteger(PPLAYConfig::networkSmbBufferOption(index),
                values.count("smb") ? std::max(1, std::min(100, std::atoi(values["smb"].c_str()))) : 10);
 #endif
+    setInteger(PPLAYConfig::networkBufferOption(index),
+               values.count("buffer") ? std::max(10, std::min(CACHE_MB_MAX, std::atoi(values["buffer"].c_str()))) : 150);
     config->setNetworkUrl(index, address);
     config->save();
     main->applyConfig();

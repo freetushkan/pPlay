@@ -21,6 +21,8 @@ env:
   P2PLAY_CORE_MASTER_SHA: 1f30ceebd253cd4a71e3b978fcf0e8b70ac1f3dd
   P2PLAY_BOOST_VERSION: "1.86.0"
   P2PLAY_BOOST_INCLUDE_DIR: .cache/p2play-boost-headers
+  # PR builds label artifacts with the source branch commit, not refs/pull/.../merge.
+  PPLAY_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   resolve-p2play:
@@ -51,6 +53,9 @@ jobs:
           elif [[ "$SOURCE_BRANCH" == "fix/p2play-catalog-library-boundaries" ]]; then
             CORE_SHA="67aa76b0ca7e12b29c48e50796828369e7f4d43f"
             CORE_SOURCE="P2Play libavformat artwork probe matching pPlay MediaProbe"
+          elif [[ "$SOURCE_BRANCH" == "fix/embedded-p2play-and-android-touch" ]]; then
+            CORE_SHA="f28c90f6903d212fdd19be66723291e2245f7a7c"
+            CORE_SOURCE="P2Play joinable HTTP connection workers for Switch libnx"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
             CORE_SOURCE="latest P2Play/master"
