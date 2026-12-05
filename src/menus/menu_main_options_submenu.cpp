@@ -403,9 +403,20 @@ void MenuMainOptionsSubmenu::refreshValues() {
         } else if (network > 0 && (Utility::endsWith(name, " sync") || Utility::endsWith(name, " smb"))) {
             pplay::Io::NetworkType type =
                     pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
+            const std::string url = config->getOption(PPLAYConfig::networkOption(network))->getString();
+            const bool smb = type == pplay::Io::NetworkType::Smb ||
+                pplay::Io::get()->getDeviceType(url) == pplay::Io::DeviceType::Smb;
             shown = Utility::endsWith(name, " sync") ? type == pplay::Io::NetworkType::TorrServe
                                                              || type == pplay::Io::NetworkType::TorrServeSilo
-                                                     : type == pplay::Io::NetworkType::Smb;
+                                                     : smb;
+        } else if (network > 0 && Utility::endsWith(name, " buffer")) {
+            const auto type = pplay::Io::parseNetworkType(
+                config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
+            const std::string url = config->getOption(PPLAYConfig::networkOption(network))->getString();
+            const bool builtIn = pplay::Io::get()->isEmbeddedNetwork(url) ||
+                type == pplay::Io::NetworkType::P2PlayEmbedded;
+            shown = !builtIn && type != pplay::Io::NetworkType::Smb &&
+                pplay::Io::get()->getDeviceType(url) != pplay::Io::DeviceType::Smb;
         } else if (network > 0 && (Utility::endsWith(name, " users") ||
                                    Utility::endsWith(name, " server cache") ||
                                    Utility::endsWith(name, " server storage") ||
@@ -774,6 +785,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             add(link, "timeout", config->getOption(PPLAYConfig::networkTimeoutOption(network))->getString());
             add(link, "tls", config->getOption(PPLAYConfig::networkTlsOption(network))->getString());
             add(link, "sync", config->getOption(PPLAYConfig::networkSyncOption(network))->getString());
+            add(link, "buffer", config->getOption(PPLAYConfig::networkBufferOption(network))->getString());
 #ifdef __SMB2__
             add(link, "smb", config->getOption(PPLAYConfig::networkSmbBufferOption(network))->getString());
 #endif

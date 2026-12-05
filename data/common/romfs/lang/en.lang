@@ -128,7 +128,7 @@ Metadata update incomplete = Metadata update incomplete
 Metadata update failed = Metadata update failed
 Metadata update timed out = Metadata update timed out
 Could not request metadata update = Could not request metadata update
-Category = Category
+Category = Tag
 Infohash = Infohash
 Download speed = Download speed
 Media file = Media file
@@ -541,7 +541,7 @@ Lossless music = Lossless music
 Lossy music = Lossy music
 Other music = Other music
 Published = Published
-Tags = Tags
+Tags = Categories
 Torrent = Torrent
 More files = More files
 Search torrents = Search torrents
@@ -588,7 +588,7 @@ Network imported = Network imported
 Set an external server address before sharing this built-in network. = Set an external server address before sharing this built-in network.
 This network link is invalid or unsupported. = This network link is invalid or unsupported.
 Edit title… = Edit title…
-Edit category… = Edit category…
+Edit category… = Edit tag…
 Remove from library… = Remove from library…
 
 
@@ -598,7 +598,7 @@ Music = Music
 Library = Library
 History = History
 Add torrent = Add torrent
-Browse tags = Browse tags
+Browse tags = Browse categories
 Lists = Lists
 Downloaded lists = Downloaded lists
 Find lists = Find lists
@@ -708,3 +708,7 @@ Apply the display's left and right safe insets to the whole interface (restart r
 Global left interface margin; a non-zero value disables automatic safe area (restart required) = Global left interface margin; a non-zero value disables automatic safe area (restart required)
 Global right interface margin; a non-zero value disables automatic safe area (restart required) = Global right interface margin; a non-zero value disables automatic safe area (restart required)
 Restart pPlay to apply display margins = Restart pPlay to apply display margins
+
+Browse categories = Browse categories
+No poster = No poster
+Set category… = Set tag…

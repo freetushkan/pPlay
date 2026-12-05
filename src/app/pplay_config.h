@@ -60,8 +60,7 @@
 #define OPT_AUDIO_CHANNELS "AUDIO_CHANNELS"
 // last volume (-1: mpv.conf)
 #define OPT_VOLUME "VOLUME"
-// network cache: read ahead (seconds), memory (MB)
-#define OPT_CACHE_SECS "CACHE_SECS"
+// Legacy global MPV buffer, read only to initialize new per-network settings.
 #define OPT_CACHE_MB "CACHE_MB"
 // 0 best (mpv.conf), 1 balanced, 2 fast (see Mpv::setQualityPreset), 3 auto (lighter on drops);
 // the start of a file, the player menu changes the current one
@@ -178,6 +177,7 @@ public:
     // TorrServer: the torrents list and the viewed marks asked again after (s)
     static const char *networkSyncOption(int index);
     static const char *networkSmbBufferOption(int index);
+    static const char *networkBufferOption(int index);
     // TS Silo: its api token (got with the user and password, or typed)
     static const char *networkTokenOption(int index);
     static const char *networkInstanceOption(int index);

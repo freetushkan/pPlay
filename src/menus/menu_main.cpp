@@ -142,8 +142,6 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
                                   MenuItem("Bumpers and triggers", "swap.png", Pos::Top),
 #endif
                           }});
-    networkSettings.emplace_back("Buffer length", "buffer.png", Pos::Top);
-    networkSettings.emplace_back("Buffer memory", "memory.png", Pos::Top);
     categories.push_back({"Networks", networkCategoryItems()});
     categories.push_back({"Saved files",
                           {
@@ -327,10 +325,6 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
     addSubmenu("Hardware attempts", "Hardware decoding attempts per file", OPT_AUTO_HW_RETRIES,
                makeAdjustItems(), Submenu::ValueType::Integer, Submenu::MenuType::Adjust, 1.0f, 10.0f, 1.0f);
 #endif
-    addSubmenu("Buffer length", "Network buffer length", OPT_CACHE_SECS, makeAdjustItems(), Submenu::ValueType::Integer,
-               Submenu::MenuType::Adjust, 10.0f, 600.0f, 10.0f, "s");
-    addSubmenu("Buffer memory", "Network buffer memory", OPT_CACHE_MB, makeAdjustItems(), Submenu::ValueType::Integer,
-               Submenu::MenuType::Adjust, 50.0f, (float) CACHE_MB_MAX, 50.0f, "MB");
 #ifdef __PS5__
     addSubmenu("Resolution", "Preferred resolution", OPT_PS5_UI_4K,
                makeIntItems({{"1080p", 0}, {"4K", 1}}), Submenu::ValueType::Integer);
@@ -515,8 +509,10 @@ void MenuMain::addNetworkMenus(int i, bool showEngineSettings, bool showUserMana
                    makeIntItems({{"On", 1}, {"Off", 0}}), Submenu::ValueType::Integer);
         addSubmenu(name + " sync", "Torrents and watched marks refreshed every", PPLAYConfig::networkSyncOption(i),
                    makeAdjustItems(), Submenu::ValueType::Integer, Submenu::MenuType::Adjust, 10.0f, 600.0f, 10.0f, "s");
+        addSubmenu(name + " buffer", "Buffer memory", PPLAYConfig::networkBufferOption(i), makeAdjustItems(),
+                   Submenu::ValueType::Integer, Submenu::MenuType::Adjust, 10.0f, (float) CACHE_MB_MAX, 10.0f, "MB");
 #ifdef __SMB2__
-        addSubmenu(name + " smb", "SMB preload buffer", PPLAYConfig::networkSmbBufferOption(i), makeAdjustItems(),
+        addSubmenu(name + " smb", "Buffer memory", PPLAYConfig::networkSmbBufferOption(i), makeAdjustItems(),
                    Submenu::ValueType::Integer, Submenu::MenuType::Adjust, 1.0f, 100.0f, 1.0f, "MB");
 #endif
     } else {
@@ -792,6 +788,8 @@ bool MenuMain::importNetworkLink(const std::string &url) {
     setInteger(PPLAYConfig::networkSmbBufferOption(index),
                values.count("smb") ? std::max(1, std::min(100, std::atoi(values["smb"].c_str()))) : 10);
 #endif
+    setInteger(PPLAYConfig::networkBufferOption(index),
+               values.count("buffer") ? std::max(10, std::min(CACHE_MB_MAX, std::atoi(values["buffer"].c_str()))) : 150);
     config->setNetworkUrl(index, address);
     config->save();
     main->applyConfig();

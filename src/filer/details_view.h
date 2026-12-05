@@ -176,6 +176,10 @@ private:
     c2d::Text *title;
     c2d::Sprite *poster;
     c2d::RectangleShape *posterFrame;
+    c2d::RectangleShape *posterPlaceholder;
+    c2d::Text *posterPlaceholderText;
+    c2d::Text *catalogRatingsText;
+    std::string catalogRatings;
     c2d::Text *detailsText;
     c2d::RectangleShape *scrollBar;
     KeyHints *hints;

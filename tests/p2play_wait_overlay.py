@@ -390,6 +390,15 @@ assert "P2Play::isLibraryDirectoryPath(currentPath)" in modules
 assert 'config->getOption(lastOption)->setString(path);' in modules
 print("PASS P2Play startup restoration and saved location are restricted to the library")
 
+p2play_list_ui = read("src/net/p2play_list_ui.h")
+assert 'pplay::tr("Browse categories")' in p2play_impl
+assert 'virtualPath(context, {".p2play", "tags"})' in p2play_impl
+assert 'inline bool isP2PlayVirtualDirectory' in p2play_list_ui
+assert 'parts[1] != "action" && parts[1] != "file"' in p2play_list_ui
+restore_directory = p2play_impl[p2play_impl.find("std::string directoryForRestore("):
+                                p2play_impl.find("std::string directoryIcon(")]
+assert 'return pplay::P2PlayListUi::isP2PlayVirtualDirectory(parts) ? path : root;' in restore_directory
+
 restore_helper = modules[modules.find("static std::string p2playRestoreLocation("):
                          modules.find("void Main::showLast()")]
 assert "pplay::P2Play::directoryForRestore(sourcePath)" in restore_helper
@@ -676,6 +685,10 @@ assert "applyCatalogDetails(*cachedCatalogDetails, false);" in details
 assert "!catalogMetadataRefreshRequested && !catalogMetadataRefreshPending" in details
 assert "applyCatalogDetails(const pplay::P2Play::CatalogDetails &catalog, bool updatePoster)" in details
 assert "if (updatePoster) {" in details
+assert "catalogRatingsText" in details_h + details
+assert 'pplay::tr("No poster")' in details
+assert "posterPlaceholder->setVisibility(Visibility::Visible)" in details
+assert 'ratings << "IMDb "' in details
 print("PASS same-row metadata refresh does not discard the visible poster")
 
 # File-list waits remain bounded for direct add/preview and library-directory reads.

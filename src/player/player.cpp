@@ -294,6 +294,8 @@ bool Player::load(const MediaFile &f, bool firstTry, const std::string &options)
     mpv_set_property_string(mpv->getHandle(), "aid", "auto");
 
     pplay::Utility::log(pplay::Utility::LogLevel::Debug, "Player::load effective_url=" + path + " options=" + opts);
+    // Apply this network's MPV memory cap before opening the stream.
+    mpv->setCache(io != nullptr ? io->mpvBuffer(f.path) : 150);
     int res = mpv->load(path, Mpv::LoadType::Replace, opts);
     if (res != 0) {
         pplay::Utility::log(pplay::Utility::LogLevel::Error, "Player::load error code=" + std::to_string(res) + " msg="
@@ -780,8 +782,6 @@ void Player::applyConfig() {
     int dither = main->getConfig()->getOption(OPT_DITHER)->getInteger();
     mpv_set_property_string(mpv->getHandle(), "dither", dither == 0 ? "no" : dither == 1 ? "ordered" : "fruit");
     mpv_set_property_string(mpv->getHandle(), "dither-depth", dither == 0 ? "no" : "auto");
-    mpv->setCache(main->getConfig()->getOption(OPT_CACHE_SECS)->getInteger(),
-                  main->getConfig()->getOption(OPT_CACHE_MB)->getInteger());
     // takes effect from the next file
     // the accent color, the setting
     updateAudioScreen();

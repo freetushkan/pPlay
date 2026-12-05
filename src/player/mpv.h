@@ -166,7 +166,7 @@ public:
     void setQualityPreset(int preset);
 
     // network cache: read ahead seconds, memory
-    void setCache(int seconds, int megabytes);
+    void setCache(int megabytes);
 
     // the subtitles bottom, % of the screen height (100: the default place)
     void setSubPos(double pos);
