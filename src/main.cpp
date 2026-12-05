@@ -89,6 +89,7 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
                         (manualMargins ? " (manual)" :
                          androidGlobalMarginsApplied ? " (display safe area)" : " (off)"));
     // The unused strips outside the shared UI/video viewport must be black.
+    if (androidGlobalMarginsApplied) setClearColor(Color::Black);
 #endif
 #ifdef __ANDROID__
     if (config->needsDpiScale()) {

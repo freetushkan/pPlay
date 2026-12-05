@@ -31,22 +31,20 @@
 
 using namespace c2d;
 
-Player::Player(Main *_main) : Rectangle(_main->getBaseSize()) {
+Player::Player(Main *_main) : Rectangle(_main->getSize()) {
 
     main = _main;
 
-    // Keep the video surface full width; the logical UI around it may be narrower.
-    Vector2f pos = main->getBaseSize();
-    const Vector2f initialPosition{main->getSize().x, pos.y};
-    Player::setPosition(initialPosition);
+    // Video, OSD and the rest of the interface share the same safe viewport.
+    Vector2f pos = main->getSize();
+    Player::setPosition(pos);
     Player::setOrigin(Origin::BottomRight);
     // Store offsets from the bottom-right corner, not absolute screen coordinates.
     miniaturePosition = {-16 * main->getScaling().x, -16 * main->getScaling().y};
 
     tweenScale = new TweenScale({0.25f, 0.25f}, {1.0f, 1.0f}, 0.5f);
     Player::add(tweenScale);
-    tweenPosition = new TweenPosition(
-            {initialPosition.x - 16, initialPosition.y - 16}, initialPosition, 0.5f);
+    tweenPosition = new TweenPosition({pos.x - 16, pos.y - 16}, {pos}, 0.5f);
     Player::add(tweenPosition);
 
     Player::setVisibility(Visibility::Hidden);
@@ -66,7 +64,7 @@ Player::Player(Main *_main) : Rectangle(_main->getBaseSize()) {
         }
     }
 
-    texture = new VideoTexture(main, main->getBaseSize());
+    texture = new VideoTexture(main, pos);
     pplay::Utility::log(pplay::Utility::LogLevel::Info, "Resolution: video buffer " + std::to_string((int) pos.x) + "x"
                                                                 + std::to_string((int) pos.y));
     Player::add(texture);
@@ -80,11 +78,9 @@ Player::Player(Main *_main) : Rectangle(_main->getBaseSize()) {
     main->add(frame);
 
     audioView = new AudioView(main);
-    audioView->setPosition(main->getHorizontalInsets().x, 0.0f);
     Player::add(audioView);
 
     osd = new PlayerOSD(main);
-    osd->setPosition(main->getHorizontalInsets().x, 0.0f);
     Player::add(osd);
 
     applyConfig();
@@ -94,8 +90,7 @@ Player::Player(Main *_main) : Rectangle(_main->getBaseSize()) {
     info_text->setOutlineColor(COLOR_GRAY_DARK);
     info_text->setOutlineThickness(3.0f);
     info_text->setLineSpacingModifier((int) (4 * main->getScaling().y));
-    info_text->setPosition(main->getHorizontalInsets().x + 20 * main->getScaling().x,
-                           60 * main->getScaling().y);
+    info_text->setPosition(20 * main->getScaling().x, 60 * main->getScaling().y);
     info_text->setVisibility(Visibility::Hidden);
     info_text->setLayer(3);
     add(info_text);
@@ -106,8 +101,7 @@ Player::Player(Main *_main) : Rectangle(_main->getBaseSize()) {
     info_keys->setOutlineThickness(3.0f);
     info_keys->setLineSpacingModifier((int) (4 * main->getScaling().y));
     info_keys->setOrigin(Origin::TopRight);
-    info_keys->setPosition(main->getHorizontalInsets().x + main->getSize().x
-                                    - 20 * main->getScaling().x,
+    info_keys->setPosition(Player::getSize().x - 20 * main->getScaling().x,
                             60 * main->getScaling().y);
     info_keys->setVisibility(Visibility::Hidden);
     info_keys->setLayer(3);
@@ -694,12 +688,8 @@ void Player::setFullscreen(bool fs, bool hide) {
         main->getStatusBar()->setVisibility(Visibility::Visible, true);
         setVisibility(Visibility::Visible, true);
         tweenScale->play(TweenDirection::Forward);
-        // Fullscreen video covers the full drawable, while its OSD remains inside
-        // Main's narrower safe-area layout rectangle.
-        const Vector2f fullBleedRight{
-                main->getBaseSize().x - main->getHorizontalInsets().x,
-                main->getSize().y};
-        tweenPosition->setFromTo(getPosition(), fullBleedRight, 0.5f);
+        // The player frame and video stay inside Main's horizontal safe viewport.
+        tweenPosition->setFromTo(getPosition(), main->getSize(), 0.5f);
         tweenPosition->play(TweenDirection::Forward, true);
         osd->peek();
     }
@@ -755,15 +745,13 @@ void Player::applyUiScale() {
         text->setCharacterSize(main->getFontSize(Main::FontSize::Medium));
         text->setLineSpacingModifier((int) (4 * sc.y));
     }
-    info_text->setPosition(main->getHorizontalInsets().x + 20 * sc.x, 60 * sc.y);
-    info_keys->setPosition(main->getHorizontalInsets().x + main->getSize().x - 20 * sc.x,
-                           60 * sc.y);
+    info_text->setPosition(20 * sc.x, 60 * sc.y);
+    info_keys->setPosition(getSize().x - 20 * sc.x, 60 * sc.y);
 }
 
 void Player::applyOsdScale() {
     PlayerOSD *old = osd;
     auto *replacement = new PlayerOSD(main);
-    replacement->setPosition(main->getHorizontalInsets().x, 0.0f);
     replacement->copyStateFrom(*old);
     delete old;
     osd = replacement;
