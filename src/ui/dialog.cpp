@@ -346,7 +346,11 @@ void Dialog::setSpotlightRect(const FloatRect &rect) {
 
 void Dialog::clearSpotlightRect() {
     spotlightEnabled = false;
-    setFillColor(Color(0, 0, 0, 165));
+    setFillColor(Color::Transparent);
+    if (backdrop != nullptr) {
+        backdrop->setVisibility(Visibility::Visible, false);
+        backdrop->setPosition(0.0f, -keyboardOffsetY);
+    }
     for (auto *piece : backdropPieces) piece->setVisibility(Visibility::Hidden, false);
 }
 
@@ -358,6 +362,7 @@ void Dialog::updateBackdrop() {
     const float right = std::max(left, std::min(screen.x, spotlightRect.left + spotlightRect.width));
     const float bottom = std::max(top, std::min(screen.y, spotlightRect.top + spotlightRect.height));
     setFillColor(Color::Transparent);
+    if (backdrop != nullptr) backdrop->setVisibility(Visibility::Hidden, false);
 
     const std::array<FloatRect, 4> areas = {{
         {0.0f, 0.0f, screen.x, top},
