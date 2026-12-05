@@ -725,6 +725,42 @@ namespace pplay::Platform {
 #endif
     }
 
+    float softwareKeyboardTop(float uiWidth, float uiHeight) {
+#ifdef __ANDROID__
+        const std::string value = callActivity("getSoftwareKeyboardTop", "()Ljava/lang/String;");
+        if (value == "-1") return -1.0f;
+        char *end = nullptr;
+        const float physicalTop = value.empty() ? -2.0f : std::strtof(value.c_str(), &end);
+        if (value.empty() || end == value.c_str() || *end != '\\0' || physicalTop < 0.0f) {
+            return -2.0f;
+        }
+
+        SDL_Window *window = c2d_renderer != nullptr
+                ? ((c2d::SDL2Renderer *) c2d_renderer)->getWindow() : nullptr;
+        int drawableWidth = 0, drawableHeight = 0;
+        if (window != nullptr) SDL_GL_GetDrawableSize(window, &drawableWidth, &drawableHeight);
+        if (drawableWidth <= 0 || drawableHeight <= 0 || uiWidth <= 0.0f || uiHeight <= 0.0f) {
+            return -2.0f;
+        }
+
+        const float scale = std::min((float) drawableWidth / uiWidth,
+                                     (float) drawableHeight / uiHeight);
+        if (scale <= 0.0f) return -2.0f;
+        const float offsetY = std::round(((float) drawableHeight - uiHeight * scale) * 0.5f);
+        return (physicalTop - offsetY) / scale;
+#elif defined(__SWITCH__)
+        (void) uiWidth;
+        (void) uiHeight;
+        // libnx exposes the software keyboard as a blocking system dialog, not
+        // as a screen-space IME rectangle. Let the active editor use the fallback.
+        return -2.0f;
+#else
+        (void) uiWidth;
+        (void) uiHeight;
+        return -1.0f;
+#endif
+    }
+
     c2d::Vector2f safeSideInsets(float uiWidth, float uiHeight, bool includeSystemInsets) {
 #ifdef __ANDROID__
         if (!includeSystemInsets) return {0.0f, 0.0f};
