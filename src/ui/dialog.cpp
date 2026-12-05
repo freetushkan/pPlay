@@ -975,14 +975,14 @@ void Dialog::updateSelectionState() {
             // Prepare the fallback before SDL starts a platform keyboard. The
             // Switch keyboard can suspend the native frame loop while it is open.
             if (focusInput && isVisible() && !row.input->isFocused() &&
-                Platform::softwareKeyboardTop(main->getSize().x, main->getSize().y) ==
-                    KeyboardAvoidance::UnknownKeyboardTop) {
+                pplay::Platform::softwareKeyboardTop(main->getSize().x, main->getSize().y) ==
+                    pplay::KeyboardAvoidance::UnknownKeyboardTop) {
                 const Vector2f scale = main->getScaling();
                 const float fallbackTop = std::max(16.0f * scale.y, 10.0f);
                 const float gap = std::max(12.0f * scale.y, 8.0f);
-                keyboardOffsetY = KeyboardAvoidance::offset(
+                keyboardOffsetY = pplay::KeyboardAvoidance::offset(
                     row.input->getPosition().y, row.input->getSize().y,
-                    KeyboardAvoidance::UnknownKeyboardTop, fallbackTop, gap);
+                    pplay::KeyboardAvoidance::UnknownKeyboardTop, fallbackTop, gap);
                 setPosition(0.0f, keyboardOffsetY);
                 if (backdrop != nullptr) backdrop->setPosition(0.0f, -keyboardOffsetY);
             }
@@ -1496,7 +1496,7 @@ void Dialog::jumpToEnd() {
 
 void Dialog::resetKeyboardAvoidance() {
     keyboardOffsetY = 0.0f;
-    measuredKeyboardTop = KeyboardAvoidance::UnknownKeyboardTop;
+    measuredKeyboardTop = pplay::KeyboardAvoidance::UnknownKeyboardTop;
     nextKeyboardProbe = {};
     setPosition(0.0f, 0.0f);
     if (backdrop != nullptr) {
@@ -1528,14 +1528,14 @@ void Dialog::updateKeyboardAvoidance() {
     // so reopening or stacking dialogs cannot reuse stale IME geometry.
     const auto now = std::chrono::steady_clock::now();
     if (now >= nextKeyboardProbe) {
-        measuredKeyboardTop = Platform::softwareKeyboardTop(main->getSize().x, main->getSize().y);
+        measuredKeyboardTop = pplay::Platform::softwareKeyboardTop(main->getSize().x, main->getSize().y);
         nextKeyboardProbe = now + std::chrono::milliseconds(100);
     }
 
     const Vector2f scale = main->getScaling();
     const float fallbackTop = std::max(16.0f * scale.y, 10.0f);
     const float gap = std::max(12.0f * scale.y, 8.0f);
-    const float targetOffset = KeyboardAvoidance::offset(
+    const float targetOffset = pplay::KeyboardAvoidance::offset(
         rows[index].input->getPosition().y, rows[index].input->getSize().y,
         measuredKeyboardTop, fallbackTop, gap);
     if (std::fabs(targetOffset - keyboardOffsetY) < 0.5f) return;
