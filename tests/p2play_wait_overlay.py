@@ -273,6 +273,7 @@ assert "void Dialog::updateContentScroll()" in shared_dialog_impl
 assert "void Dialog::updateKeyboardAvoidance()" in shared_dialog_impl
 assert "KeyboardAvoidance::offset(" in shared_dialog_impl
 assert "Platform::softwareKeyboardTop(" in shared_dialog_impl
+assert "Prepare the fallback before SDL starts a platform keyboard" in shared_dialog_impl
 assert "backdrop->setPosition(0.0f, -keyboardOffsetY)" in shared_dialog_impl
 assert "resetKeyboardAvoidance();" in shared_dialog_impl
 assert "float softwareKeyboardTop(float uiWidth, float uiHeight);" in platform_header
