@@ -731,7 +731,7 @@ namespace pplay::Platform {
         if (value == "-1") return -1.0f;
         char *end = nullptr;
         const float physicalTop = value.empty() ? -2.0f : std::strtof(value.c_str(), &end);
-        if (value.empty() || end == value.c_str() || *end != '\\0' || physicalTop < 0.0f) {
+        if (value.empty() || end == value.c_str() || *end != '\0' || physicalTop < 0.0f) {
             return -2.0f;
         }
 
