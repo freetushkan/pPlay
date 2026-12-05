@@ -673,7 +673,7 @@ namespace pplay::Platform {
         if (!value.empty()) {
             char *end = nullptr;
             const long level = std::strtol(value.c_str(), &end, 10);
-            if (end != value.c_str() && *end == '\\0' && level >= 0 && level <= 100) {
+            if (end != value.c_str() && *end == '\0' && level >= 0 && level <= 100) {
                 return static_cast<int>(level);
             }
         }
