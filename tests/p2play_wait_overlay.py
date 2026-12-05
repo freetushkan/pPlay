@@ -766,18 +766,23 @@ assert "manualSideMargins" in android_main and "safeSideInsets(baseSize.x, baseS
 assert "if (manualMargins && automaticSafeArea->getInteger() != 0)" in android_main
 assert "androidGlobalMarginsApplied = true;" in android_main
 assert "Main::setSize(layout.width, baseSize.y)" in android_main
+assert "Main::setPosition(layout.offsetX, 0.0f)" in android_main
 assert "getBaseSize()" in android_platform and "insets.x * scale" in android_platform
 assert "safeSideInsets" in filer and "androidGlobalMarginsActive()" in filer
 player = read("src/player/player.cpp")
-assert "Rectangle(_main->getBaseSize())" in player
-assert "VideoTexture(main, main->getBaseSize())" in player
-assert "setPosition(main->getHorizontalInsets().x, 0.0f)" in player
+assert "Player::Player(Main *_main) : Rectangle(_main->getSize())" in player
+assert "Vector2f pos = main->getSize();" in player
+assert "Player::setPosition(pos);" in player
+assert "texture = new VideoTexture(main, pos);" in player
+assert "Rectangle(_main->getBaseSize())" not in player
+assert "VideoTexture(main, main->getBaseSize())" not in player
+assert "setPosition(main->getHorizontalInsets().x, 0.0f)" not in player
 assert "window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);" in android_activity
 assert "SOFT_INPUT_ADJUST_RESIZE" in android_activity
 assert "Math.max(1, usableHeight - padding * 2)" in android_activity
 assert "edit.setSelection(0);" in android_activity
 assert "horizontal(float fullWidth" in android_ui
-print("PASS Android horizontal safe-area reflow, full-bleed video, pointer mapping and editor resize")
+print("PASS Android horizontal safe-area reflow, safe-area video viewport, pointer mapping and editor resize")
 
 filer = read("src/filer/filer.cpp")
 assert "pointerClock.getElapsedTime().asMilliseconds() >= 500" not in filer
