@@ -2,6 +2,7 @@
 #include <map>
 #include <array>
 #include <cmath>
+#include <chrono>
 #include <sstream>
 
 #include "dialog.h"
@@ -9,6 +10,8 @@
 #include "text_input.h"
 #include "clip_rect.h"
 #include "input_map.h"
+#include "keyboard_avoidance.h"
+#include "platform.h"
 #include "icon_sprite.h"
 #include "main.h"
 #include "pointer_transform.h"
@@ -78,11 +81,20 @@ Dialog::Dialog(Main *owner, const FloatRect &rect)
     : RectangleShape(owner != nullptr ? owner->getSize() : Vector2f{}), main(owner),
       maximumWidth(rect.width), maximumHeight(rect.height),
       dialogWidth(rect.width), dialogHeight(rect.height) {
-    setFillColor(Color(0, 0, 0, 165));
+    // Keep the dim layer pinned to the physical screen while the modal content
+    // may temporarily move above the display to clear the software keyboard.
+    setFillColor(Color::Transparent);
     setOutlineThickness(0);
     setPosition(0, 0);
     setLayer(8998);
     dialogRegistry().push_back(this);
+
+    backdrop = new RectangleShape(owner != nullptr ? owner->getSize() : Vector2f{});
+    backdrop->setFillColor(Color(0, 0, 0, 165));
+    backdrop->setOutlineThickness(0);
+    backdrop->setPosition(0, 0);
+    backdrop->setLayer(-3);
+    add(backdrop);
 
     title = new Text("", main->getFontSize(Main::FontSize::XL), main->getFont());
     title->setFillColor(COLOR_FONT);
@@ -105,6 +117,7 @@ Dialog::~Dialog() {
     clearRows();
     clearContent();
     delete contentClip;
+    delete backdrop;
 }
 
 const std::vector<Dialog *> &Dialog::all() {
@@ -136,6 +149,10 @@ void Dialog::layoutShell() {
 
     const Vector2f screen = main->getSize();
     const Vector2f scale = main->getScaling();
+    if (backdrop != nullptr) {
+        backdrop->setSize(screen);
+        backdrop->setPosition(0.0f, -keyboardOffsetY);
+    }
     const float maxWidth = std::max(1.0f, std::min(maximumWidth, screen.x * 0.84f));
     const float marginX = std::max(22.0f * scale.x, 12.0f);
     const float maxContentWidth = std::max(1.0f, maxWidth - marginX * 2.0f);
@@ -238,6 +255,7 @@ void Dialog::open(const std::string &newTitle, const std::vector<DialogItem> &it
                   const std::string &selection, bool preserveSelection) {
     // Reusable dialogs can be constructed before others but opened later.
     // Keep visual stacking and input routing in the same most-recently-opened order.
+    resetKeyboardAvoidance();
     auto &dialogs = dialogRegistry();
     // Only the topmost modal may own the shared keyboard text-input mapping.
     // Flush pending text before suspending an underlying editor so a key typed
@@ -265,6 +283,7 @@ void Dialog::open(const std::string &newTitle, const std::vector<DialogItem> &it
 }
 
 void Dialog::close() {
+    resetKeyboardAvoidance();
     for (auto &row : rows) {
         if (row.input != nullptr) {
             if (row.input->updateTextEvents()) {
@@ -1453,6 +1472,56 @@ void Dialog::jumpToEnd() {
     updateSelectionState();
 }
 
+void Dialog::resetKeyboardAvoidance() {
+    keyboardOffsetY = 0.0f;
+    setPosition(0.0f, 0.0f);
+    if (backdrop != nullptr) {
+        backdrop->setPosition(0.0f, 0.0f);
+        if (main != nullptr) backdrop->setSize(main->getSize());
+    }
+}
+
+void Dialog::updateKeyboardAvoidance() {
+    if (main == nullptr || !isVisible()) {
+        if (keyboardOffsetY != 0.0f) resetKeyboardAvoidance();
+        return;
+    }
+
+    bool topmost = false;
+    const auto &dialogs = dialogRegistry();
+    for (auto it = dialogs.rbegin(); it != dialogs.rend(); ++it) {
+        if (*it == nullptr || !(*it)->isVisible()) continue;
+        topmost = *it == this;
+        break;
+    }
+    if (!topmost || index < 0 || index >= static_cast<int>(rows.size()) ||
+        rows[index].input == nullptr || !rows[index].input->isFocused()) {
+        if (keyboardOffsetY != 0.0f) resetKeyboardAvoidance();
+        return;
+    }
+
+    // JNI/window-insets queries are throttled; the IME animates independently.
+    static auto nextProbe = std::chrono::steady_clock::time_point{};
+    static float keyboardTop = KeyboardAvoidance::UnknownKeyboardTop;
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= nextProbe) {
+        keyboardTop = Platform::softwareKeyboardTop(main->getSize().x, main->getSize().y);
+        nextProbe = now + std::chrono::milliseconds(100);
+    }
+
+    const Vector2f scale = main->getScaling();
+    const float fallbackTop = std::max(16.0f * scale.y, 10.0f);
+    const float gap = std::max(12.0f * scale.y, 8.0f);
+    const float targetOffset = KeyboardAvoidance::offset(
+        rows[index].input->getPosition().y, rows[index].input->getSize().y,
+        keyboardTop, fallbackTop, gap);
+    if (std::fabs(targetOffset - keyboardOffsetY) < 0.5f) return;
+
+    keyboardOffsetY = targetOffset;
+    setPosition(0.0f, keyboardOffsetY);
+    if (backdrop != nullptr) backdrop->setPosition(0.0f, -keyboardOffsetY);
+}
+
 void Dialog::onUpdate() {
     if (!isVisible()) return;
     RectangleShape::onUpdate();
@@ -1469,4 +1538,5 @@ void Dialog::onUpdate() {
         setSize(screen);
         layoutShell();
     }
+    updateKeyboardAvoidance();
 }
