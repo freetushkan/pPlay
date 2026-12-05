@@ -275,6 +275,9 @@ assert "KeyboardAvoidance::offset(" in shared_dialog_impl
 assert "Platform::softwareKeyboardTop(" in shared_dialog_impl
 assert "Prepare the fallback before SDL starts a platform keyboard" in shared_dialog_impl
 assert "backdrop->setPosition(0.0f, -keyboardOffsetY)" in shared_dialog_impl
+assert "backdrop->setVisibility(Visibility::Hidden, false)" in shared_dialog_impl
+assert "backdrop->setVisibility(Visibility::Visible, false)" in shared_dialog_impl
+assert "void Dialog::clearSpotlightRect()" in shared_dialog_impl
 assert "resetKeyboardAvoidance();" in shared_dialog_impl
 assert "float softwareKeyboardTop(float uiWidth, float uiHeight);" in platform_header
 assert "return -2.0f;" in platform_impl[platform_impl.find("float softwareKeyboardTop"):platform_impl.find("c2d::Vector2f safeSideInsets")]
