@@ -14,7 +14,8 @@ WaitOverlay::WaitOverlay(Main *m) : Rectangle({1, 1}), main(m) {
     setPosition(0, 0);
     setLayer(12000);
 
-    backdrop = new RectangleShape(main->getSize());
+    backdrop = new RectangleShape(main->getBaseSize());
+    backdrop->setPosition(-main->getHorizontalInsets().x, 0.0f);
     backdrop->setFillColor(Color(0, 0, 0, 176));
     add(backdrop);
 
@@ -60,7 +61,8 @@ void WaitOverlay::layout() {
     const Vector2f center(screen.x / 2.0f, screen.y / 2.0f);
 
     setSize(screen);
-    backdrop->setSize(screen);
+    backdrop->setSize(main->getBaseSize());
+    backdrop->setPosition(-main->getHorizontalInsets().x, 0.0f);
     panel->setSize({width, height});
     panel->setPosition(center);
 

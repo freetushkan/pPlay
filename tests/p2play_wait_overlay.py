@@ -721,18 +721,23 @@ assert 'MenuItem("Safe display area"' in menu_main
 assert 'MenuItem("Touch mode"' in menu_main
 assert 'MenuItem("Left screen edge margin"' in menu_main
 assert 'MenuItem("Right screen edge margin"' in menu_main
+assert "SafeArea::horizontal" in android_main and "SafeArea::toLogicalX" in android_main
+assert "manualSideMargins" in android_main and "safeSideInsets(baseSize.x, baseSize.y" in android_main
+assert "if (manualMargins && automaticSafeArea->getInteger() != 0)" in android_main
+assert "androidGlobalMarginsApplied = true;" in android_main
+assert "Main::setSize(layout.width, baseSize.y)" in android_main
+assert "getBaseSize()" in android_platform and "insets.x * scale" in android_platform
+assert "safeSideInsets" in filer and "androidGlobalMarginsActive()" in filer
+player = read("src/player/player.cpp")
+assert "Rectangle(_main->getBaseSize())" in player
+assert "VideoTexture(main, main->getBaseSize())" in player
+assert "setPosition(main->getHorizontalInsets().x, 0.0f)" in player
 assert "window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);" in android_activity
 assert "SOFT_INPUT_ADJUST_RESIZE" in android_activity
-assert "SafeArea::fit" in android_main and "SafeArea::toLogical" in android_main
-assert "safeDisplayInsets(getSize().x, getSize().y)" in android_main
-assert "includeSystemInsets" in android_platform
-assert "safeSideInsets" in filer and "!main->androidSafeAreaActive()" in filer
-assert "Math.max(1, usableWidth - padding * 2)" in android_activity
 assert "Math.max(1, usableHeight - padding * 2)" in android_activity
 assert "edit.setSelection(0);" in android_activity
-assert "safeBottom = Math.max(0, Integer.parseInt(safeParts[3]))" in android_activity
-assert "availableWidth / width" in android_ui
-print("PASS Android safe-area transform, pointer inverse mapping and system editor bounds")
+assert "horizontal(float fullWidth" in android_ui
+print("PASS Android horizontal safe-area reflow, full-bleed video, pointer mapping and editor resize")
 
 filer = read("src/filer/filer.cpp")
 assert "pointerClock.getElapsedTime().asMilliseconds() >= 500" not in filer

@@ -144,10 +144,9 @@ Filer::Filer(Main *m, const std::string &path, const c2d::FloatRect &rect) : Rec
     Filer::add(details);
 
 #ifdef __ANDROID__
-    const auto safe = pplay::Platform::safeSideInsets(
-            main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat(),
-            main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat(),
-            !main->androidSafeAreaActive());
+    const auto safe = main->androidGlobalMarginsActive()
+            ? Vector2f{0.0f, 0.0f}
+            : pplay::Platform::safeSideInsets(main->getBaseSize().x, main->getBaseSize().y);
     safeLeft = safe.x;
     safeRight = safe.y;
 #endif
@@ -1604,10 +1603,9 @@ void Filer::queueDurations() {
 
 void Filer::applySafeInsets() {
 #ifdef __ANDROID__
-    const auto safe = pplay::Platform::safeSideInsets(
-            main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat(),
-            main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat(),
-            !main->androidSafeAreaActive());
+    const auto safe = main->androidGlobalMarginsActive()
+            ? Vector2f{0.0f, 0.0f}
+            : pplay::Platform::safeSideInsets(main->getBaseSize().x, main->getBaseSize().y);
     safeLeft = safe.x;
     safeRight = safe.y;
     const float gap = 6 * main->getScaling().x;

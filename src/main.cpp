@@ -54,8 +54,41 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     pplayIo->setConfig(config);
     setClearColor(COLOR_BG);
 
-    // Keep the rendering reference scale separate from the optional touch-size multiplier.
-    baseScaling = {Main::getSize().x / 1280.0f, Main::getSize().y / 720.0f};
+    // Keep the original display dimensions for scale calculation and video. Android
+    // may narrow only the logical UI layout rectangle, without scaling the content.
+    baseSize = Main::getSize();
+    baseScaling = {baseSize.x / 1280.0f, baseSize.y / 720.0f};
+#ifdef __ANDROID__
+    const float manualLeftDp = std::max(0.0f, config->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat());
+    const float manualRightDp = std::max(0.0f, config->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat());
+    const bool manualMargins = manualLeftDp > 0.001f || manualRightDp > 0.001f;
+    auto *automaticSafeArea = config->getOption(OPT_ANDROID_SAFE_AREA);
+    if (manualMargins && automaticSafeArea->getInteger() != 0) {
+        automaticSafeArea->setType(c2d::config::Option::Type::Integer);
+        automaticSafeArea->setInteger(0);
+        config->save();
+    }
+
+    if (manualMargins) {
+        horizontalInsets = Platform::manualSideMargins(manualLeftDp, manualRightDp,
+                                                        baseSize.x, baseSize.y);
+        androidGlobalMarginsApplied = true;
+    } else if (automaticSafeArea->getInteger() != 0) {
+        horizontalInsets = Platform::safeSideInsets(baseSize.x, baseSize.y, true);
+        androidGlobalMarginsApplied = true;
+    }
+
+    const auto layout = pplay::SafeArea::horizontal(baseSize.x,
+                                                     horizontalInsets.x, horizontalInsets.y);
+    horizontalInsets = {layout.offsetX, baseSize.x - layout.offsetX - layout.width};
+    Main::setSize(layout.width, baseSize.y);
+    Main::setPosition(layout.offsetX, 0.0f);
+    pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                        "Android: global horizontal margins left=" + std::to_string(horizontalInsets.x) +
+                        " right=" + std::to_string(horizontalInsets.y) +
+                        (manualMargins ? " (manual)" :
+                         androidGlobalMarginsApplied ? " (display safe area)" : " (off)"));
+#endif
 #ifdef __ANDROID__
     if (config->needsDpiScale()) {
         const float dpiScale = Platform::interfaceScale();
@@ -94,7 +127,8 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     statusBox->setLayer(10);
     Main::add(statusBox);
 
-    blackout = new RectangleShape(getSize());
+    blackout = new RectangleShape(getBaseSize());
+    blackout->setPosition(-getHorizontalInsets().x, 0.0f);
     blackout->setFillColor(Color::Black);
     blackout->setLayer(1000);
     blackout->setVisibility(Visibility::Hidden);
@@ -123,7 +157,8 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     Main::add(player);
 
     // under the menus: the rest darkened while one is open
-    dim = new RectangleShape(Main::getSize());
+    dim = new RectangleShape(getBaseSize());
+    dim->setPosition(-getHorizontalInsets().x, 0.0f);
     dim->setFillColor(Color::Transparent);
     dim->setLayer(3);
     Main::add(dim);
@@ -388,40 +423,23 @@ bool Main::androidTouchModeEnabled() const {
 #endif
 
 #ifdef __ANDROID__
-bool Main::androidSafeAreaEnabled() const {
-    return config->getOption(OPT_ANDROID_SAFE_AREA)->getInteger() != 0;
-}
-
-bool Main::androidSafeAreaActive() const {
-    return androidSafeAreaReady && androidSafeAreaEnabled();
-}
-
-void Main::applyAndroidSafeArea() {
-    // Replace only the safe-area component, preserving fitDrawable's base scale/offset.
-    const c2d::Vector2f currentScale = getScale();
-    const c2d::Vector2f currentPosition = getPosition();
-    const float previousScale = std::max(0.0001f, androidSafeAreaScale);
-    const c2d::Vector2f baseScale{currentScale.x / previousScale,
-                                  currentScale.y / previousScale};
-    const c2d::Vector2f basePosition{
-            currentPosition.x - baseScale.x * androidSafeAreaOffset.x,
-            currentPosition.y - baseScale.y * androidSafeAreaOffset.y};
-
-    const auto insets = pplay::Platform::safeDisplayInsets(getSize().x, getSize().y);
-    const auto transform = pplay::SafeArea::fit(getSize().x, getSize().y,
-            {insets.left, insets.top, insets.right, insets.bottom}, androidSafeAreaEnabled());
-    androidSafeAreaScale = transform.scale;
-    androidSafeAreaOffset = {transform.offsetX, transform.offsetY};
-    androidSafeAreaReady = true;
-
-    setScale(baseScale.x * transform.scale, baseScale.y * transform.scale);
-    setPosition(basePosition.x + baseScale.x * transform.offsetX,
-                basePosition.y + baseScale.y * transform.offsetY);
-    if (filer != nullptr) filer->applySafeInsets();
+bool Main::androidGlobalMarginsActive() const {
+    return androidGlobalMarginsApplied;
 }
 #endif
 
 void Main::applyConfig() {
+#ifdef __ANDROID__
+    const bool manualMargins =
+            config->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat() > 0.001f ||
+            config->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat() > 0.001f;
+    auto *automaticSafeArea = config->getOption(OPT_ANDROID_SAFE_AREA);
+    if (manualMargins && automaticSafeArea->getInteger() != 0) {
+        automaticSafeArea->setType(c2d::config::Option::Type::Integer);
+        automaticSafeArea->setInteger(0);
+        config->save();
+    }
+#endif
     pplay::Utility::setLogLevel((pplay::Utility::LogLevel) config->getOption(OPT_LOG_LEVEL)->getInteger());
     int codePage = config->getOption(OPT_TEXT_ENCODING)->getInteger();
     if (codePage != encoding::g_preferred) {
@@ -470,11 +488,7 @@ void Main::applyConfig() {
     }
     applyScales();
 #ifdef __ANDROID__
-    if (androidSafeAreaReady) {
-        applyAndroidSafeArea();
-    } else if (filer != nullptr) {
-        filer->applySafeInsets();
-    }
+    if (filer != nullptr) filer->applySafeInsets();
     if (statusBox != nullptr) statusBox->applyScale();
     if (statusBar != nullptr) statusBar->applyScale();
 #endif
@@ -519,11 +533,10 @@ bool Main::onInput(c2d::Input::Player *players) {
                               pplay::InputMap::PointerContext)) {
         players[0].touch = pplay::DesktopWindow::mapPointer(players[0].touch);
 #ifdef __ANDROID__
-        if (androidSafeAreaActive()) {
-            const auto local = pplay::SafeArea::toLogical(
-                    players[0].touch.x, players[0].touch.y,
-                    {androidSafeAreaOffset.x, androidSafeAreaOffset.y, androidSafeAreaScale});
-            players[0].touch = {local.x, local.y};
+        if (androidGlobalMarginsApplied) {
+            players[0].touch.x = pplay::SafeArea::toLogicalX(
+                    players[0].touch.x,
+                    {horizontalInsets.x, getSize().x});
         }
 #endif
         if (pplay::InputMap::takePointerDown()) {

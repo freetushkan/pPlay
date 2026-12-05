@@ -145,9 +145,9 @@ StatusBar::StatusBar(Main *m) : Rectangle({0, 0, 64, 64}) {
     main = m;
     const float sc = m->getScaling().y;
 #ifdef __ANDROID__
-    const auto safe = pplay::Platform::safeSideInsets(
-            m->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat(),
-            m->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat());
+    const auto safe = m->androidGlobalMarginsActive()
+            ? Vector2f{0.0f, 0.0f}
+            : pplay::Platform::safeSideInsets(m->getBaseSize().x, m->getBaseSize().y);
     safeLeft = safe.x;
     safeRight = safe.y;
 #endif
@@ -193,9 +193,9 @@ StatusBar::StatusBar(Main *m) : Rectangle({0, 0, 64, 64}) {
 void StatusBar::applyScale() {
     const Vector2f sc = main->getScaling();
 #ifdef __ANDROID__
-    const auto safe = pplay::Platform::safeSideInsets(
-            main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat(),
-            main->getConfig()->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat());
+    const auto safe = main->androidGlobalMarginsActive()
+            ? Vector2f{0.0f, 0.0f}
+            : pplay::Platform::safeSideInsets(main->getBaseSize().x, main->getBaseSize().y);
     safeLeft = safe.x;
     safeRight = safe.y;
 #endif

@@ -146,6 +146,11 @@ public:
 
     c2d::Vector2f getScaling();
 
+    // Full drawable reference size is preserved when the Android UI uses a narrower
+    // horizontal layout rectangle. Insets are logical UI units, not drawable pixels.
+    c2d::Vector2f getBaseSize() const { return baseSize; }
+    c2d::Vector2f getHorizontalInsets() const { return horizontalInsets; }
+
     // Menu density is independent from the main screen and player OSD.
     c2d::Vector2f getMenuScaling() const { return {baseScaling.x * menuScale, baseScaling.y * menuScale}; }
     c2d::Vector2f getOsdScaling() const { return {baseScaling.x * osdScale, baseScaling.y * osdScale}; }
@@ -176,9 +181,7 @@ public:
     void applyConfig();
 #ifdef __ANDROID__
     bool androidTouchModeEnabled() const;
-    bool androidSafeAreaEnabled() const;
-    bool androidSafeAreaActive() const;
-    void applyAndroidSafeArea();
+    bool androidGlobalMarginsActive() const;
 #endif
     void applyScales();
 
@@ -262,6 +265,8 @@ private:
     MenuVideo *menu_video = nullptr;
     LogView *logView = nullptr;
     unsigned int oldKeys = 0;
+    c2d::Vector2f baseSize = {1920, 1080};
+    c2d::Vector2f horizontalInsets = {0, 0}; // left, right in Main logical units
     c2d::Vector2f scaling = {1, 1};
     c2d::Vector2f baseScaling = {1, 1};
     float uiScaleApplied = 1.0f;
@@ -270,9 +275,7 @@ private:
     float menuScale = 1.0f;
 #ifdef __ANDROID__
     bool androidTouchDetected = false;
-    bool androidSafeAreaReady = false;
-    float androidSafeAreaScale = 1.0f;
-    c2d::Vector2f androidSafeAreaOffset = {0.0f, 0.0f};
+    bool androidGlobalMarginsApplied = false;
 #endif
 
     bool exit = false;
