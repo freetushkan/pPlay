@@ -709,7 +709,7 @@ assert "if (updatePoster) {" in details
 assert "catalogRatingsText" in details_h + details
 assert 'pplay::tr("No poster")' in details
 assert "posterPlaceholder->setVisibility(Visibility::Visible)" in details
-assert 'ratings << "IMDb "' in details
+assert 'ratings << "IMDb: "' in details
 print("PASS same-row metadata refresh does not discard the visible poster")
 
 # File-list waits remain bounded for direct add/preview and library-directory reads.

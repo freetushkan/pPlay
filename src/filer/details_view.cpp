@@ -593,11 +593,11 @@ void DetailsView::applyCatalogDetails(const pplay::P2Play::CatalogDetails &catal
     }
     std::ostringstream ratings;
     if (catalog.imdbRating > 0.0) {
-        ratings << "IMDb " << std::fixed << std::setprecision(1) << catalog.imdbRating;
+        ratings << "IMDb: " << std::fixed << std::setprecision(1) << catalog.imdbRating;
     }
     if (catalog.kinopoiskRating > 0.0) {
-        if (!ratings.str().empty()) ratings << "  ·  ";
-        ratings << pplay::tr("Kinopoisk") << " " << std::fixed << std::setprecision(2)
+        if (!ratings.str().empty()) ratings << "\n";
+        ratings << pplay::tr("Kinopoisk") << ": " << std::fixed << std::setprecision(2)
                 << catalog.kinopoiskRating;
     }
     catalogRatings = ratings.str();
@@ -1102,8 +1102,9 @@ void DetailsView::layout() {
             main->getFont(), posterPlaceholderText->getCharacterSize(), pplay::tr("No poster"),
             std::max(1.0f, posterWidth - gap)));
         FloatRect placeholderBounds = posterPlaceholderText->getLocalBounds();
-        posterPlaceholderText->setPosition(margin + gap * 0.5f,
-            y + std::max(0.0f, (posterHeight - placeholderBounds.height) * 0.5f));
+        posterPlaceholderText->setPosition(
+            margin + (posterWidth - placeholderBounds.width) * 0.5f - placeholderBounds.left,
+            y + (posterHeight - placeholderBounds.height) * 0.5f - placeholderBounds.top);
         posterPlaceholderText->setVisibility(Visibility::Visible);
     } else {
         posterFrame->setVisibility(Visibility::Hidden);
