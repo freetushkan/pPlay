@@ -715,7 +715,14 @@ android_platform = read("src/app/platform.cpp")
 android_main = main
 android_activity = read("android/app/src/main/java/com/freetushkan/pplay/PPlayActivity.java")
 assert "OPT_ANDROID_SAFE_AREA" in read("src/app/pplay_config.h")
-assert 'addSubmenu("Safe display area"' in read("src/menus/menu_main.cpp")
+menu_main = read("src/menus/menu_main.cpp")
+assert 'addSubmenu("Safe display area"' in menu_main
+assert 'MenuItem("Safe display area"' in menu_main
+assert 'MenuItem("Touch mode"' in menu_main
+assert 'MenuItem("Left screen edge margin"' in menu_main
+assert 'MenuItem("Right screen edge margin"' in menu_main
+assert "window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);" in android_activity
+assert "SOFT_INPUT_ADJUST_RESIZE" in android_activity
 assert "SafeArea::fit" in android_main and "SafeArea::toLogical" in android_main
 assert "safeDisplayInsets(getSize().x, getSize().y)" in android_main
 assert "includeSystemInsets" in android_platform

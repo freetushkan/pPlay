@@ -133,6 +133,10 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
                                   MenuItem("Main menu button", "options.png", Pos::Top),
 #ifdef __ANDROID__
                                   MenuItem("Button hints", "interface.png", Pos::Top),
+                                  MenuItem("Touch mode", "interface.png", Pos::Top),
+                                  MenuItem("Safe display area", "interface.png", Pos::Top),
+                                  MenuItem("Left screen edge margin", "interface.png", Pos::Top),
+                                  MenuItem("Right screen edge margin", "interface.png", Pos::Top),
 #endif
 #if !defined(__ANDROID__) && !defined(__LINUX__)
                                   MenuItem("Bumpers and triggers", "swap.png", Pos::Top),

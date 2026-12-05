@@ -595,16 +595,17 @@ public class PPlayActivity extends SDLActivity {
                     return false;
                 });
             }
-            if (dialog.getWindow() != null) {
-                dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE |
-                        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            }
             dialog.show();
             if (dialog.getWindow() != null) {
+                android.view.Window window = dialog.getWindow();
+                // The SDL activity is fullscreen. Android ignores ADJUST_RESIZE on a
+                // fullscreen window, so clear the inherited flag on this editor dialog.
+                window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE |
+                        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                 // Clamp content to the actual usable rectangle. A minimum-size floor larger
                 // than the safe area would push the editor beneath rounded corners or cutouts.
                 edit.setMaxHeight(Math.max(1, safeHeight - padding * 6));
-                android.view.Window window = dialog.getWindow();
                 window.setLayout(safeWidth, WindowManager.LayoutParams.WRAP_CONTENT);
                 // Center in the safe display rectangle, not in the physical panel:
                 // this also accounts for asymmetric cutouts and rounded top/bottom corners.
