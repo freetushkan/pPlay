@@ -1,6 +1,7 @@
 #ifndef PPLAY_DIALOG_H
 #define PPLAY_DIALOG_H
 
+#include <chrono>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -185,6 +186,8 @@ private:
     float dialogLeft = 0;
     float dialogTop = 0;
     float keyboardOffsetY = 0.0f;
+    float measuredKeyboardTop = -2.0f;
+    std::chrono::steady_clock::time_point nextKeyboardProbe{};
     int index = 0;
     int visibleSlots = 1;
     int bodyRowCount = 0;
