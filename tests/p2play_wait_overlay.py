@@ -538,17 +538,23 @@ assert "contextMenu->close();" in filer_source
 assert "selectedRowBounds()" in filer_source
 pointer_release = filer_source[filer_source.find("if (keys & pplay::InputMap::PointerUp)"):
                                filer_source.find("if (player->isMiniatureSelected())")]
-assert "const bool touchGesture = pointerTouchGesture;" in pointer_release
-assert "const bool longPress = touchGesture &&" in pointer_release
-assert "pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS" in pointer_release
+assert "const bool longPressTriggered = pointerLongPressTriggered;" in pointer_release
+assert "Long presses are dispatched from onUpdate at the threshold" in pointer_release
+assert "if (longPressTriggered) return true;" in pointer_release
+assert "const bool longPress = touchGesture &&" not in pointer_release
+assert "pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS" not in pointer_release
 assert "const bool doubleClick = !touchGesture && pointerClickActive &&" in pointer_release
 assert "pointerClickIndex == fileIndex" in pointer_release
 assert "FilerPointerActivation::resolve(" in pointer_release
 assert "rowWasFocused = fileIndex == selectionAtDown && !detailsFocusedAtDown" in pointer_release
 assert "opensImmediately(row)" in pointer_release
-assert "FilerPointerActivation::Action::ContextMenu" in pointer_release
 assert "FilerPointerActivation::Action::Open" in pointer_release
 assert "pointerClickActive = true;" in pointer_release
+pointer_update = filer_source[filer_source.find("void Filer::onUpdate()"):]
+assert "pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS" in pointer_update
+assert "pointerLongPressTriggered = true;" in pointer_update
+assert "pplay::InputMap::consumePointerUntilRelease();" in pointer_update
+assert "FilerPointerActivation::Action::ContextMenu" in pointer_update
 activation = read("src/filer/pointer_activation.h")
 assert "if (serviceEntry) return Action::Open;" in activation
 assert "if (source == Source::Touch)" in activation
