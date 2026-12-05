@@ -11,6 +11,7 @@ package com.freetushkan.pplay;
 import android.Manifest;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -42,6 +43,8 @@ import android.text.InputType;
 import android.util.Log;
 import android.util.DisplayMetrics;
 import android.view.WindowManager;
+import android.view.View;
+import android.view.WindowInsets;
 import android.view.KeyEvent;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -718,6 +721,49 @@ public class PPlayActivity extends SDLActivity {
     // setting can force the touch UI on or off independently.
     public static String showKeyHintsByDefault() {
         return "1".equals(isTouchDevice()) ? "0" : "1";
+    }
+
+    // Absolute physical Y of the visible software-keyboard top, -1 when hidden,
+    // or -2 when the platform cannot provide a reliable edge.
+    public static String getSoftwareKeyboardTop() {
+        PPlayActivity activity = instance;
+        if (activity == null) return "-2";
+        View decor = activity.getWindow().getDecorView();
+        if (decor == null) return "-2";
+
+        WindowInsets insets = decor.getRootWindowInsets();
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (insets == null) return "-2";
+            if (!insets.isVisible(WindowInsets.Type.ime())) return "-1";
+        }
+
+        DisplayMetrics metrics = new DisplayMetrics();
+        activity.getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+        final int displayHeight = metrics.heightPixels;
+        if (displayHeight <= 0) return "-2";
+
+        Rect visible = new Rect();
+        decor.getWindowVisibleDisplayFrame(visible);
+        final float density = Math.max(1.0f, activity.getResources().getDisplayMetrics().density);
+        final int occlusionThreshold = Math.max(Math.round(100.0f * density), displayHeight / 6);
+
+        // The visible frame gives the actual edge on both resize and overlay IMEs.
+        if (visible.bottom > 0 && visible.bottom < displayHeight - occlusionThreshold) {
+            return Integer.toString(visible.bottom);
+        }
+
+        // Some Android versions keep the visible frame at the display edge while
+        // reporting the IME via WindowInsets. Use the measured IME inset in that case.
+        if (Build.VERSION.SDK_INT >= 30 && insets != null) {
+            final int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            final int top = displayHeight - imeBottom;
+            if (imeBottom >= occlusionThreshold && top > 0 && top < displayHeight) {
+                return Integer.toString(top);
+            }
+            return "-2";
+        }
+
+        return "-1";
     }
 
     // Safe insets in physical pixels: display cutout and rounded corners on all edges.
