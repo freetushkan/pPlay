@@ -482,6 +482,7 @@ bool Filer::onInput(c2d::Input::Player *players) {
         pointerListScrolling = false;
         pointerClickActive = false;
         pointerTouchGesture = false;
+        pointerLongPressTriggered = false;
         pointerDetailsFocusedAtDown = false;
         return false;
     }
@@ -522,6 +523,10 @@ bool Filer::onInput(c2d::Input::Player *players) {
 
     if (keys & Input::Touch) {
         Vector2f position = players[0].touch;
+        if (pointerLongPressTriggered) {
+            if (!(keys & pplay::InputMap::PointerDown)) return true;
+            pointerLongPressTriggered = false;
+        }
         if (!pointerDown) {
             pointerDown = true;
             pointerClock.restart();
@@ -530,6 +535,7 @@ bool Filer::onInput(c2d::Input::Player *players) {
             pointerStartRow = item_index - top;
             pointerSelectionAtDown = item_index;
             pointerTouchGesture = pplay::InputMap::isPointerTouch();
+            pointerLongPressTriggered = false;
             pointerDetailsFocusedAtDown = details->isFocused();
             if (pointerTouchGesture) pointerClickActive = false;
             pointerListScrolling = false;
@@ -587,6 +593,7 @@ bool Filer::onInput(c2d::Input::Player *players) {
         Vector2f position = players[0].touch;
         bool wasDown = pointerDown;
         bool dragged = pointerDragging;
+        const bool longPressTriggered = pointerLongPressTriggered;
         bool inDetails = pointerInDetails;
         bool inCrumbs = pointerInCrumbs;
         bool inPlayer = pointerInPlayer;
@@ -594,15 +601,17 @@ bool Filer::onInput(c2d::Input::Player *players) {
         const bool touchGesture = pointerTouchGesture;
         const bool detailsFocusedAtDown = pointerDetailsFocusedAtDown;
         const int selectionAtDown = pointerSelectionAtDown;
-        const bool longPress = touchGesture &&
-            pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS;
+        // Long presses are dispatched from onUpdate at the threshold; release only
+        // completes ordinary taps and must not synthesize a late context action.
         float dx = position.x - pointerStart.x;
         float dy = position.y - pointerStart.y;
         pointerDown = pointerDragging = pointerInDetails = pointerInCrumbs = pointerInPlayer = false;
         pointerListScrolling = false;
         pointerTouchGesture = false;
+        pointerLongPressTriggered = false;
         pointerDetailsFocusedAtDown = false;
 
+        if (longPressTriggered) return true;
         if (wasDown) {
             if (inPlayer) {
                 // A tap opens fullscreen; dragging moves the miniature freely.
@@ -690,7 +699,7 @@ bool Filer::onInput(c2d::Input::Player *players) {
                         touchGesture ? pplay::FilerPointerActivation::Source::Touch
                                      : pplay::FilerPointerActivation::Source::Mouse,
                         rowWasFocused, detailsFocusedAtDown, opensImmediately(row),
-                        longPress, doubleClick);
+                        false, doubleClick);
                     switch (activation) {
                         case pplay::FilerPointerActivation::Action::Open:
                             pointerClickActive = false;
@@ -720,12 +729,8 @@ bool Filer::onInput(c2d::Input::Player *players) {
     }
 
     if (player->isMiniatureSelected()) {
-        const float step = 24.0f * main->getScaling().x;
-        if (keys & Input::Left) player->moveMiniature(-step, 0);
-        else if (keys & Input::Right) player->moveMiniature(step, 0);
-        else if (keys & Input::Up) player->moveMiniature(0, -step);
-        else if (keys & Input::Down) player->moveMiniature(0, step);
-        else if (keys & Input::A) player->setFullscreen(true);
+        // Position changes are pointer-only; controllers still select/open the player.
+        if (keys & Input::A) player->setFullscreen(true);
         else if (keys & Input::B) player->deselectMiniature();
         return true;
     }
@@ -1624,6 +1629,41 @@ void Filer::applySafeInsets() {
 }
 
 void Filer::onUpdate() {
+    // A touch long-press opens its context action as soon as the threshold expires,
+    // without waiting for finger/touchpad release.
+    if (pointerDown && pointerTouchGesture && !pointerLongPressTriggered &&
+        !pointerDragging && !pointerListScrolling && !pointerInDetails &&
+        !pointerInCrumbs && !pointerInPlayer &&
+        pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS) {
+        const auto pointer = pplay::PointerTransform::fromParent(pointerLast)
+                                 .child(*this).child(*list);
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (!items[i]->isVisible() ||
+                !pointer.child(*items[i]).contains(items[i]->getLocalBounds())) continue;
+            const int fileIndex = top - 1 + static_cast<int>(i);
+            mutex->lock();
+            const bool valid = fileIndex >= 0 && fileIndex < static_cast<int>(files.size());
+            mutex->unlock();
+            if (!valid) break;
+
+            pointerLongPressTriggered = true;
+            pplay::InputMap::consumePointerUntilRelease();
+            pointerDown = false;
+            pointerDragging = false;
+            pointerListScrolling = false;
+            details->setFocused(false);
+            setSelection(fileIndex);
+            pointerContextPosition = pointerLast;
+            pointerContextPositionValid = true;
+            pointerClickActive = false;
+            const auto contextAction = pplay::FilerPointerActivation::contextMenu(
+                opensImmediately(getSelection()));
+            run(contextAction == pplay::FilerPointerActivation::Action::Open
+                    ? DetailsView::Action::Open : DetailsView::Action::ContextMenu);
+            break;
+        }
+    }
+
     const bool selectionUnavailable = !isVisible() ||
         main->getMenuMain()->isMenuVisible() || main->getPlayer()->isFullscreen();
     if (selectionUnavailable) {

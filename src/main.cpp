@@ -88,6 +88,7 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
                         " right=" + std::to_string(horizontalInsets.y) +
                         (manualMargins ? " (manual)" :
                          androidGlobalMarginsApplied ? " (display safe area)" : " (off)"));
+    // The unused strips outside the shared UI/video viewport must be black.
 #endif
 #ifdef __ANDROID__
     if (config->needsDpiScale()) {
@@ -543,6 +544,11 @@ bool Main::onInput(c2d::Input::Player *players) {
             players[0].buttons |= pplay::InputMap::PointerDown;
         }
     }
+    // A held confirm that already opened a long-press context menu must not
+    // leak into that dialog and activate its initial selection.
+    if (filer != nullptr && filer->isSelectionPressConsumed()) {
+        players[0].buttons &= ~Input::A;
+    }
     // (a press handled: not given again as missed)
     pplay::InputMap::noteSeen(players[0].buttons);
     // the black screen: any key brings the interface back, nothing else
@@ -615,7 +621,10 @@ void Main::onUpdate() {
                                  && !filer->isDetailsFocused();
     pplay::InputMap::setFilerNavigation(filerNavigation);
     // Keep pointer motion live; the usual key repeat would otherwise suppress swipes.
-    getInput()->setRepeatDelay(pplay::InputMap::isPointerDown() ? 0 : pplay::InputMap::repeatDelay(heldMs));
+    const bool selectionPressPending = filer != nullptr && filer->isSelectionPressActive();
+    getInput()->setRepeatDelay(
+        pplay::InputMap::isPointerDown() || selectionPressPending
+            ? 0 : pplay::InputMap::repeatDelay(heldMs));
     // the keys of this frame: a new press fires at once, a held one after the delay
     bool held = oldKeys != 0 && heldMs >= REPEAT_DELAY / 2;
 
