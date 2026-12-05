@@ -563,7 +563,9 @@ pointer_update = filer_source[filer_source.find("void Filer::onUpdate()"):]
 assert "pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS" in pointer_update
 assert "pointerLongPressTriggered = true;" in pointer_update
 assert "pplay::InputMap::consumePointerUntilRelease();" in pointer_update
-assert "FilerPointerActivation::Action::ContextMenu" in pointer_update
+assert "FilerPointerActivation::contextMenu(" in pointer_update
+assert "opensImmediately(getSelection())" in pointer_update
+assert "DetailsView::Action::ContextMenu" in pointer_update
 activation = read("src/filer/pointer_activation.h")
 assert "if (serviceEntry) return Action::Open;" in activation
 assert "if (source == Source::Touch)" in activation
