@@ -129,6 +129,10 @@ dialog_header = read("src/filer/p2play_dialog.h")
 dialog_impl = read("src/filer/p2play_dialog.cpp")
 shared_dialog_header = read("src/ui/dialog.h")
 shared_dialog_impl = read("src/ui/dialog.cpp")
+keyboard_avoidance = read("src/ui/keyboard_avoidance.h")
+platform_header = read("src/app/platform.h")
+platform_impl = read("src/app/platform.cpp")
+android_activity = read("android/app/src/main/java/com/freetushkan/pplay/PPlayActivity.java")
 text_input_header = read("src/ui/text_input.h")
 text_input_impl = read("src/ui/text_input.cpp")
 input_map_header = read("src/app/input_map.h")
@@ -266,6 +270,17 @@ assert "struct DialogContentBlock" in shared_dialog_header
 assert "pplay::ClipRect *contentClip" in shared_dialog_header
 assert "Dialog::layoutContent" in shared_dialog_impl
 assert "void Dialog::updateContentScroll()" in shared_dialog_impl
+assert "void Dialog::updateKeyboardAvoidance()" in shared_dialog_impl
+assert "KeyboardAvoidance::offset(" in shared_dialog_impl
+assert "Platform::softwareKeyboardTop(" in shared_dialog_impl
+assert "backdrop->setPosition(0.0f, -keyboardOffsetY)" in shared_dialog_impl
+assert "resetKeyboardAvoidance();" in shared_dialog_impl
+assert "float softwareKeyboardTop(float uiWidth, float uiHeight);" in platform_header
+assert "return -2.0f;" in platform_impl[platform_impl.find("float softwareKeyboardTop"):platform_impl.find("c2d::Vector2f safeSideInsets")]
+assert "UnknownKeyboardTop" in keyboard_avoidance and "HiddenKeyboardTop" in keyboard_avoidance
+assert "WindowInsets.Type.ime()" in android_activity
+assert "getWindowVisibleDisplayFrame(visible)" in android_activity
+assert "getSoftwareKeyboardTop" in android_activity
 assert "void Dialog::jumpToEnd()" in shared_dialog_impl
 assert "contentCanScroll" in shared_dialog_impl
 assert "pointerDown = pointerDragging = pointerContent = false;" in shared_dialog_impl
