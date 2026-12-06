@@ -118,7 +118,7 @@ done_step
 
 step "FFmpeg"
 fetch ffmpeg https://github.com/FFmpeg/FFmpeg.git n7.1.1
-./configure --prefix="$PREFIX" --libdir="$PREFIX/lib" --pkg-config-flags=--static \
+bash ./configure --prefix="$PREFIX" --libdir="$PREFIX/lib" --pkg-config-flags=--static \
     --enable-static --disable-shared --enable-pic --disable-programs --disable-doc --disable-debug \
     --enable-gpl --enable-version3 --disable-autodetect \
     --enable-openssl --enable-libdav1d --enable-zlib --enable-bzlib --enable-lzma --enable-iconv \

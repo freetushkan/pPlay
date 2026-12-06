@@ -167,7 +167,7 @@ jobs:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.core_sha }}-v1
       - name: Prepare embedded P2Play core
-        run: ci/prepare-p2play-embedded.sh
+        run: bash ci/prepare-p2play-embedded.sh
 
       - name: Configure pPlay
         run: |
@@ -307,7 +307,7 @@ jobs:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.core_sha }}-v1
       - name: Prepare embedded P2Play core
-        run: ci/prepare-p2play-embedded.sh
+        run: bash ci/prepare-p2play-embedded.sh
 
       - name: Configure pPlay
         run: |
@@ -433,7 +433,7 @@ jobs:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.core_sha }}-v1
       - name: Prepare embedded P2Play core
-        run: ci/prepare-p2play-embedded.sh
+        run: bash ci/prepare-p2play-embedded.sh
 
       - name: Configure pPlay
         run: |
@@ -594,7 +594,7 @@ jobs:
         if: steps.linux-cache.outputs.cache-hit != 'true'
         run: |
           exec > >(tee -a job.log) 2>&1
-          WORK_DIR=/tmp/pplay-static-build ci/linux-static-deps.sh "$PPLAY_STATIC"
+          WORK_DIR=/tmp/pplay-static-build bash ci/linux-static-deps.sh "$PPLAY_STATIC"
 
       - name: Cache embedded P2Play Boost headers
         uses: actions/cache@v6
@@ -602,7 +602,7 @@ jobs:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.core_sha }}-v1
       - name: Prepare embedded P2Play core
-        run: ci/prepare-p2play-embedded.sh
+        run: bash ci/prepare-p2play-embedded.sh
 
       - name: Configure pPlay
         run: |
@@ -669,7 +669,7 @@ jobs:
       - name: Build AppImage
         run: |
           exec > >(tee -a job.log) 2>&1
-          ci/linux-appimage.sh cmake-build
+          bash ci/linux-appimage.sh cmake-build
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -755,7 +755,7 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/pplay.keystore"
             export ANDROID_KEYSTORE="$RUNNER_TEMP/pplay.keystore"
           fi
-          ci/android-build.sh "$RUNNER_TEMP/mpv-android" "$RUNNER_TEMP/SDL" "$RUNNER_TEMP/libpng" "$RUNNER_TEMP/glm"
+          bash ci/android-build.sh "$RUNNER_TEMP/mpv-android" "$RUNNER_TEMP/SDL" "$RUNNER_TEMP/libpng" "$RUNNER_TEMP/glm"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

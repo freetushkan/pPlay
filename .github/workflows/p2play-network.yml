@@ -82,7 +82,7 @@ jobs:
       - name: Build static dependencies
         if: steps.linux-cache.outputs.cache-hit != 'true'
         run: |
-          WORK_DIR=/tmp/pplay-static-build ci/linux-static-deps.sh "$PPLAY_STATIC"
+          WORK_DIR=/tmp/pplay-static-build bash ci/linux-static-deps.sh "$PPLAY_STATIC"
 
       - name: Cache embedded P2Play Boost headers
         uses: actions/cache@v4
@@ -91,7 +91,7 @@ jobs:
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.core_sha }}-v1
 
       - name: Prepare embedded P2Play core
-        run: ci/prepare-p2play-embedded.sh
+        run: bash ci/prepare-p2play-embedded.sh
 
       - name: Configure pPlay
         run: |
@@ -119,7 +119,7 @@ jobs:
 
       - name: Build AppImage
         run: |
-          ci/linux-appimage.sh cmake-build
+          bash ci/linux-appimage.sh cmake-build
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

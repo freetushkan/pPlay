@@ -98,20 +98,62 @@ assert "Wait = Пожалуйста, подождите…" in ru
 assert "Wait = Please wait…" in en
 print("PASS tag route classification and English/Russian wait labels are covered")
 
-# The P2Play network root is the library listing. Its service actions are rows,
-# not navigable pseudo-directories; History alone remains a virtual directory.
+# CI entrypoints are called through bash, so Windows worktrees with core.filemode
+# disabled cannot turn a shell-script mode bit into a build failure.
+network_workflow = read(".github/workflows/p2play-network.yml")
+prepare_script = read("ci/prepare-p2play-embedded.sh")
+android_build_script = read("ci/android-build.sh")
+static_deps_script = read("ci/linux-static-deps.sh")
+assert "run: bash ci/prepare-p2play-embedded.sh" in workflow
+assert "run: bash ci/prepare-p2play-embedded.sh" in network_workflow
+assert 'bash ci/linux-static-deps.sh "$PPLAY_STATIC"' in workflow
+assert 'bash ci/linux-static-deps.sh "$PPLAY_STATIC"' in network_workflow
+assert "bash ci/linux-appimage.sh cmake-build" in workflow
+assert "bash ci/linux-appimage.sh cmake-build" in network_workflow
+assert "bash ci/android-build.sh" in workflow
+assert 'bash "$CORE/ci/boost-headers.sh"' in prepare_script
+assert "bash scripts/mbedtls.sh" in android_build_script
+assert "bash ./include/download-sdk.sh" in android_build_script
+assert "bash ./include/download-deps.sh" in android_build_script
+assert "bash ./buildall.sh" in android_build_script
+assert "bash ./gradlew --no-daemon assembleRelease" in android_build_script
+assert "bash ./configure --prefix=" in static_deps_script
+assert "chmod +x" not in android_build_script
+print("PASS pPlay CI shell entrypoints do not depend on executable-bit metadata")
+
+# The P2Play network root exposes Add first, History second and library filtering
+# third. Search and category browsing belong inside the Add dialog.
 catalog_root_start = p2play.find("if (parts.empty()) {", p2play.find("getDirList("))
 catalog_root_end = p2play.find('if (parts.size() == 2 && parts[0] == ".p2play")', catalog_root_start)
 catalog_root = p2play[catalog_root_start:catalog_root_end]
-assert 'pplay::tr("History")' in catalog_root
 assert 'pplay::tr("Add torrent")' in catalog_root
-assert 'pplay::tr("Search torrents")' in catalog_root
+assert 'pplay::tr("History")' in catalog_root
 assert 'pplay::tr("Sort and filter")' in catalog_root
+assert catalog_root.index('pplay::tr("Add torrent")') < catalog_root.index('pplay::tr("History")')
+assert catalog_root.index('pplay::tr("History")') < catalog_root.index('pplay::tr("Sort and filter")')
+assert 'pplay::tr("Search torrents")' not in catalog_root
+assert 'pplay::tr("Browse categories")' not in catalog_root
 assert 'virtualPath(context, {".p2play", "progress"})' in catalog_root
 assert 'virtualPath(context, {".p2play", "action", "add-torrent"})' in catalog_root
-assert 'virtualPath(context, {".p2play", "action", "search-torrents"})' in catalog_root
 assert 'virtualPath(context, {".p2play", "action", "filter-library"})' in catalog_root
 assert 'section("catalogs", "Lists");' not in catalog_root
+
+# Continue Watching mirrors GET /api/v1/progress: completed and zero-position
+# records are valid rows (the web UI displays them too).
+progress_start = p2play.find("bool getProgress(")
+progress_end = p2play.find("bool getCurrentUserRank(", progress_start)
+progress_parser = p2play[progress_start:progress_end]
+assert progress_start >= 0 and progress_end > progress_start
+assert 'entry.viewed = item.value("viewed", false);' in progress_parser
+assert 'entry.position' in progress_parser and 'entry.duration' in progress_parser
+history_start = p2play.find('if (parts.size() == 2 && parts[1] == "progress") {')
+history_end = p2play.find('if ((parts.size() == 3 || parts.size() == 4) && parts[1] == "results")', history_start)
+history_listing = p2play[history_start:history_end]
+assert history_start >= 0 and history_end > history_start
+assert "getProgress(context, timeout, &progress, &failure)" in history_listing
+assert "entry.viewed" not in history_listing
+assert "entry.position <= 0" not in history_listing
+assert "progress.push_back" in progress_parser
 assert "if (parts.empty() || (parts.size() >= 2 && parts[1] == \"library\"))" in p2play
 pagination_start = p2play.find("// The API caps each page at 1000 rows.")
 pagination_end = p2play.find("if (!parts.empty() && pplay::P2PlayActivity::isLibraryListing(parts))", pagination_start)
@@ -425,10 +467,11 @@ assert 'config->getOption(lastOption)->setString(path);' in modules
 print("PASS P2Play startup restoration and saved location are restricted to the library")
 
 p2play_list_ui = read("src/net/p2play_list_ui.h")
-assert 'pplay::tr("Browse tags")' in p2play
-assert 'virtualPath(context, {".p2play", "tags"})' in p2play
-assert "visibleCatalogTags(rawTags).empty()" in p2play
-assert 'pplay::tr("Browse tags")' in p2play
+assert 'parts[1] == "tags"' in p2play
+assert '"/api/v1/catalog/tags"' in p2play
+assert 'catalogTagTranslationKey(tag)' in p2play
+assert 'virtualPath(root, {".p2play", "tags"})' in p2play
+assert "visibleCatalogTags(rawTags)" in p2play
 assert 'inline bool isP2PlayVirtualDirectory' in p2play_list_ui
 assert 'parts[1] != "action" && parts[1] != "file"' in p2play_list_ui
 restore_directory = p2play[p2play.find("std::string directoryForRestore("):

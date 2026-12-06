@@ -2213,8 +2213,7 @@ namespace pplay::P2Play {
                 return files;
             }
             for (const auto &entry : progress) {
-                if (entry.viewed || entry.position <= 0 || entry.hash.empty() || entry.fileIndex < 0 ||
-                    entry.fileName.empty()) continue;
+                if (entry.hash.empty() || entry.fileIndex < 0 || entry.fileName.empty()) continue;
                 const std::string labelBase = entry.title.empty() || entry.title == entry.fileName
                                                   ? entry.fileName : entry.title + " — " + entry.fileName;
                 std::string label = labelBase + "  (" + progressTime(entry.position);
