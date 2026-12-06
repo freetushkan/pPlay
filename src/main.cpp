@@ -119,6 +119,10 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
                                                                 + "x" + std::to_string((int) Main::getSize().y));
 
     Main::getInput()->setRepeatDelay(INPUT_DELAY);
+#ifdef __LINUX__
+    pplay::InputMap::setLinuxMouseTouchEmulation(
+            config->getOption(OPT_LINUX_MOUSE_TOUCH_EMULATION)->getInteger() != 0);
+#endif
     pplay::InputMap::setup(Main::getInput());
     timer = new C2DClock();
 
@@ -431,6 +435,10 @@ bool Main::androidGlobalMarginsActive() const {
 #endif
 
 void Main::applyConfig() {
+#ifdef __LINUX__
+    pplay::InputMap::setLinuxMouseTouchEmulation(
+            config->getOption(OPT_LINUX_MOUSE_TOUCH_EMULATION)->getInteger() != 0);
+#endif
 #ifdef __ANDROID__
     const bool manualMargins =
             config->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat() > 0.001f ||

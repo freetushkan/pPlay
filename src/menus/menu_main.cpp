@@ -131,6 +131,9 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
                                   MenuItem("Media information", "media_info.png", Pos::Top),
                                   MenuItem("Player panel", "time.png", Pos::Top),
                                   MenuItem("Main menu button", "options.png", Pos::Top),
+#ifdef __LINUX__
+                                  MenuItem("Mouse touch emulation", "interface.png", Pos::Top),
+#endif
 #ifdef __ANDROID__
                                   MenuItem("Button hints", "interface.png", Pos::Top),
                                   MenuItem("Touch mode", "interface.png", Pos::Top),
@@ -377,6 +380,11 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
                makeAdjustItems(), Submenu::ValueType::Float, Submenu::MenuType::Adjust, 0.8f, 2.0f, 0.1f, "x");
     addSubmenu("Menu size", "Size of menus and their elements", OPT_MENU_SCALE,
                makeAdjustItems(), Submenu::ValueType::Float, Submenu::MenuType::Adjust, 0.8f, 1.5f, 0.1f, "x");
+#ifdef __LINUX__
+    addSubmenu("Mouse touch emulation",
+               "Left mouse button follows the touch and swipe input route; right mouse button goes Back",
+               OPT_LINUX_MOUSE_TOUCH_EMULATION, makeIntItems({{"Off", 0}, {"On", 1}}), Submenu::ValueType::Integer);
+#endif
 #ifdef __ANDROID__
     addSubmenu("Button hints", "Show keyboard and controller glyphs in the details panel",
                OPT_ANDROID_SHOW_KEY_HINTS, makeIntItems({{"Automatic", -1}, {"Hidden", 0}, {"Shown", 1}}), Submenu::ValueType::Integer);

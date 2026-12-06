@@ -39,6 +39,10 @@ namespace pplay::InputMap {
 
     // after the renderer creation
     void setup(c2d::Input *input);
+#ifdef __LINUX__
+    // Debug option: route mouse gestures through the same path as touch input.
+    void setLinuxMouseTouchEmulation(bool enabled);
+#endif
 
     // keys pressed since the last call (media keys...)
     unsigned int takePending();

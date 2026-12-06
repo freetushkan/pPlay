@@ -31,6 +31,9 @@
 #define OPT_UI_SCALE "UI_SCALE"          // main screen layout (restart to apply)
 #define OPT_OSD_SCALE "OSD_SCALE"        // player OSD (live)
 #define OPT_MENU_SCALE "MENU_SCALE"      // menus (live)
+#ifdef __LINUX__
+#define OPT_LINUX_MOUSE_TOUCH_EMULATION "LINUX_MOUSE_TOUCH_EMULATION"
+#endif
 #ifdef __ANDROID__
 #define OPT_ANDROID_SAFE_MARGIN_LEFT "ANDROID_SAFE_MARGIN_LEFT"
 #define OPT_ANDROID_SAFE_MARGIN_RIGHT "ANDROID_SAFE_MARGIN_RIGHT"

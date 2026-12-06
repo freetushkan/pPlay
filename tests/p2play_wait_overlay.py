@@ -112,7 +112,8 @@ assert "bash ci/linux-appimage.sh cmake-build" in workflow
 assert "bash ci/linux-appimage.sh cmake-build" in network_workflow
 assert "bash ci/android-build.sh" in workflow
 assert 'bash "$CORE/ci/boost-headers.sh"' in prepare_script
-assert "\n\tscripts/mbedtls.sh\nfi" in android_build_script
+normalized_android_build = "\n".join(line.strip() for line in android_build_script.splitlines())
+assert "scripts/mbedtls.sh\nfi" in normalized_android_build
 assert "bash ./include/download-sdk.sh" in android_build_script
 assert "bash ./include/download-deps.sh" in android_build_script
 assert "bash ./buildall.sh" in android_build_script
@@ -866,3 +867,34 @@ filer = read("src/filer/filer.cpp")
 assert "pointerClock.getElapsedTime().asMilliseconds() >= 500" not in filer
 assert "if (pointerDragging && std::fabs(totalDy) > verticalThreshold)" in filer
 print("PASS file-list touch scrolling starts as soon as the drag threshold is crossed")
+
+# Linux mouse-touch emulation is intentionally opt-in and shares the normal
+# touch dispatch path; right-click becomes the app's standard Back action.
+linux_input_header = read("src/app/input_map.h")
+linux_input = read("src/app/input_map.cpp")
+linux_config_header = read("src/app/pplay_config.h")
+linux_config = read("src/app/pplay_config.cpp")
+linux_main = read("src/main.cpp")
+linux_menu = read("src/menus/menu_main.cpp")
+assert "#ifdef __LINUX__\n    void setLinuxMouseTouchEmulation(bool enabled);\n#endif" in linux_input_header
+assert "bool g_linuxMouseTouchEmulation = false;" in linux_input
+assert "void setLinuxMouseTouchEmulation(bool enabled)" in linux_input
+assert "g_linuxMouseTouchEmulation = enabled;" in linux_input
+mouse_down_start = linux_input.find("if (event->type == SDL_MOUSEBUTTONDOWN)")
+mouse_down_end = linux_input.find("} else if (event->type == SDL_MOUSEBUTTONUP", mouse_down_start)
+mouse_down = linux_input[mouse_down_start:mouse_down_end]
+assert "g_pointerGestureTouch = g_linuxMouseTouchEmulation;" in mouse_down
+right_click_start = linux_input.find("event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_RIGHT")
+right_click_end = linux_input.find("} else if (event->type == SDL_MOUSEMOTION", right_click_start)
+right_click = linux_input[right_click_start:right_click_end]
+assert "if (g_linuxMouseTouchEmulation)" in right_click
+assert "addPending(Input::Button::B);" in right_click
+assert "addPending(pplay::InputMap::PointerContext);" in right_click
+assert '#define OPT_LINUX_MOUSE_TOUCH_EMULATION "LINUX_MOUSE_TOUCH_EMULATION"' in linux_config_header
+assert "addOption({OPT_LINUX_MOUSE_TOUCH_EMULATION, (int) 0});" in linux_config
+assert 'MenuItem("Mouse touch emulation", "interface.png", Pos::Top)' in linux_menu
+assert 'addSubmenu("Mouse touch emulation"' in linux_menu
+assert "OPT_LINUX_MOUSE_TOUCH_EMULATION" in linux_menu
+assert "setLinuxMouseTouchEmulation(" in linux_main
+assert "config->getOption(OPT_LINUX_MOUSE_TOUCH_EMULATION)->getInteger() != 0" in linux_main
+print("PASS Linux mouse-touch debug mode: LMB follows touch/swipe routing and RMB maps to Back")

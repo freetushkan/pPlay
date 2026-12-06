@@ -108,6 +108,9 @@ namespace {
     std::atomic<bool> g_quitRequested{false};
     c2d::Input *g_input = nullptr;
 
+#ifdef __LINUX__
+    bool g_linuxMouseTouchEmulation = false;
+#endif
     bool g_pointerDown = false;
     bool g_pointerPressed = false;
     bool g_pointerGestureTouch = false;
@@ -604,17 +607,27 @@ namespace {
         // Pointer coordinates are stored in the same window space as libcross2d's touch.
         if (event->type == SDL_MOUSEBUTTONDOWN) {
             if (event->button.button == SDL_BUTTON_LEFT) {
+#ifdef __LINUX__
+                g_pointerGestureTouch = g_linuxMouseTouchEmulation;
+#else
                 g_pointerGestureTouch = false;
+#endif
                 { c2d::Vector2f p = mousePosition(event->button.x, event->button.y); setPointer(p.x, p.y, true, true); }
             }
         } else if (event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_LEFT) {
             { c2d::Vector2f p = mousePosition(event->button.x, event->button.y); setPointer(p.x, p.y, false); }
-        } else if (event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_RIGHT
-                   && (!g_textInput || g_inlineTextInput)) {
+        } else if (event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_RIGHT) {
             g_pointerGestureTouch = false;
-            g_pointerContextPosition = mousePosition(event->button.x, event->button.y);
-            g_pointerContextReleased = true;
-            addPending(pplay::InputMap::PointerContext);
+#ifdef __LINUX__
+            if (g_linuxMouseTouchEmulation) {
+                addPending(Input::Button::B);
+            } else
+#endif
+            if (!g_textInput || g_inlineTextInput) {
+                g_pointerContextPosition = mousePosition(event->button.x, event->button.y);
+                g_pointerContextReleased = true;
+                addPending(pplay::InputMap::PointerContext);
+            }
         } else if (event->type == SDL_MOUSEMOTION && g_pointerDown) {
             { c2d::Vector2f p = mousePosition(event->motion.x, event->motion.y); setPointer(p.x, p.y, true); }
         } else if (event->type == SDL_MOUSEWHEEL && (!g_textInput || g_inlineTextInput)) {
@@ -795,6 +808,12 @@ namespace pplay::InputMap {
                             "Input: probing native PS4 HDMI-CEC remote on system pad port 16");
 #endif
     }
+
+#ifdef __LINUX__
+    void setLinuxMouseTouchEmulation(bool enabled) {
+        g_linuxMouseTouchEmulation = enabled;
+    }
+#endif
 
     bool isPointerDown() {
         return g_pointerDown && !g_pointerConsumeUntilRelease;

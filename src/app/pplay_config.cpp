@@ -435,6 +435,9 @@ PPLAYConfig::PPLAYConfig(pplay::Io *_io, int version)
     addOption({OPT_UI_SCALE, 1.0f});
     addOption({OPT_OSD_SCALE, 1.0f});
     addOption({OPT_MENU_SCALE, 1.0f});
+#ifdef __LINUX__
+    addOption({OPT_LINUX_MOUSE_TOUCH_EMULATION, (int) 0}); // Off unless explicitly enabled for debugging
+#endif
 #ifdef __ANDROID__
     addOption({OPT_ANDROID_SAFE_MARGIN_LEFT, 0.0f});
     addOption({OPT_ANDROID_SAFE_MARGIN_RIGHT, 0.0f});
