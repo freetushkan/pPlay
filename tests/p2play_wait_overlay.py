@@ -680,7 +680,14 @@ assert "fileIndex < 0 || fileIndex >= static_cast<int>(filesSize)) return false;
 assert context_branch.rstrip().endswith("return false;\n    }")
 assert "SDL_BUTTON_RIGHT" in mouse_events
 assert "addPending(pplay::InputMap::PointerContext)" in mouse_events
-assert "addPending(Input::Button::B)" not in mouse_events
+right_click_start = mouse_events.find("event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_RIGHT")
+assert right_click_start >= 0
+right_click = mouse_events[right_click_start:]
+assert "#ifdef __LINUX__" in right_click
+assert "if (g_linuxMouseTouchEmulation)" in right_click
+assert "addPending(Input::Button::B)" in right_click
+assert "} else\n#endif\n            if (!g_textInput || g_inlineTextInput) {" in right_click
+assert "addPending(pplay::InputMap::PointerContext)" in right_click
 assert "bool isPointerTouch()" in input_map_impl
 assert "bool takePointerContext(" in input_map_impl
 main_source = read("src/main.cpp")
