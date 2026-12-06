@@ -128,7 +128,7 @@ namespace pplay::P2PlayEmbedded {
                 config.platform = platform.c_str();
                 config.log = logLine;
                 const std::string logPath = Utility::getLogPath();
-                config.log_path = logPath.empty() ? nullptr : logPath.c_str();
+                config.log_path = logPath.c_str();
                 config.owner_password = password.c_str();
                 config.http_get = fetchPoster;
                 const auto startedAt = std::chrono::steady_clock::now();

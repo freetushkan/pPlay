@@ -775,7 +775,7 @@ Tag updated = Метка обновлена
 Battery indicator = Индикатор батареи
 Automatically show the battery indicator on handheld Android devices = Автоматически показывать индикатор батареи на портативных устройствах Android
 
-Disable PEX = Disable PEX
+Disable PEX = Отключить PEX
 Enable local peer discovery (LAN) = Включить локальное обнаружение пиров (LAN)
 Force BitTorrent encryption (MSE/PE) = Принудительное шифрование BitTorrent (MSE/PE)
 Public DHT bootstrap peers = Публичные узлы начальной загрузки DHT
