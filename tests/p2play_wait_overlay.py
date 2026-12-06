@@ -394,7 +394,8 @@ assert "p2playStableDialogId" in dialog_workflow
 manage_start = dialog_workflow.find("void Filer::rebuildP2PlayManageListsDialog")
 manage_end = dialog_workflow.find("void Filer::startP2PlayManageListsRefresh", manage_start)
 manage_dialog = dialog_workflow[manage_start:manage_end]
-assert 'name.column = 0;' in manage_dialog and 'statusCell.column = 1;' in manage_dialog
+assert 'name.column = 0;' in manage_dialog and 'descriptionCell.column = 1;' in manage_dialog
+assert 'statusCell' not in manage_dialog
 assert 'subscription.column = 2;' in manage_dialog and 'configure.column = 3;' in manage_dialog
 assert 'pplay::tr(list.subscribed ? "Unsubscribe" : "Subscribe")' in manage_dialog
 assert 'list.subscribed, Position::Body' in manage_dialog
