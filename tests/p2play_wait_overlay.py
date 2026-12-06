@@ -339,10 +339,10 @@ print("PASS Search list counts, split result values, Search/Close footer and ric
 assert "manage-list-description" in dialog_workflow
 assert "descriptionCell.maxLines = 2;" in dialog_workflow
 assert "descriptionCell.maxWidth = 220.0f;" in dialog_workflow
-assert "getLibraryMarks(" in p2play_impl
-assert '/api/v1/library/marks' in p2play_impl
-assert 'route += "&mark="' in p2play_impl
-assert 't.marks = item.value("marks", item.value("category", std::string()));' in p2play_impl
+assert "getLibraryMarks(" in p2play
+assert '/api/v1/library/marks' in p2play
+assert 'route += "&mark="' in p2play
+assert 't.marks = item.value("marks", item.value("category", std::string()));' in p2play
 assert "openP2PlayMarkDialog" in dialog_workflow
 assert "P2PlayDialogMode::SetMark" in dialog_workflow
 assert "p2playFilterMark" in dialog_workflow
@@ -415,7 +415,7 @@ assert "descriptionCell.maxWidth = 220.0f;" in dialog_workflow
 print("PASS Manage lists refreshes in the background and rebuilds rows with stable focus identity")
 
 modules = read("src/main_modules.cpp")
-p2play_impl = read("src/net/p2play.cpp")
+p2play = read("src/net/p2play.cpp")
 assert "P2Play::isLibraryListingPath(path)" in modules
 assert "P2Play::isLibraryDirectoryPath(path)" in modules
 assert "P2Play::isLibraryListingPath(currentPath)" in modules
@@ -424,14 +424,14 @@ assert 'config->getOption(lastOption)->setString(path);' in modules
 print("PASS P2Play startup restoration and saved location are restricted to the library")
 
 p2play_list_ui = read("src/net/p2play_list_ui.h")
-assert 'pplay::tr("Browse tags")' in p2play_impl
-assert 'virtualPath(context, {".p2play", "tags"})' in p2play_impl
-assert "visibleCatalogTags(rawTags).empty()" in p2play_impl
-assert 'pplay::tr("Browse tags")' in p2play_impl
+assert 'pplay::tr("Browse tags")' in p2play
+assert 'virtualPath(context, {".p2play", "tags"})' in p2play
+assert "visibleCatalogTags(rawTags).empty()" in p2play
+assert 'pplay::tr("Browse tags")' in p2play
 assert 'inline bool isP2PlayVirtualDirectory' in p2play_list_ui
 assert 'parts[1] != "action" && parts[1] != "file"' in p2play_list_ui
-restore_directory = p2play_impl[p2play_impl.find("std::string directoryForRestore("):
-                                p2play_impl.find("std::string directoryIcon(")]
+restore_directory = p2play[p2play.find("std::string directoryForRestore("):
+                                p2play.find("std::string directoryIcon(")]
 assert 'return pplay::P2PlayListUi::isP2PlayVirtualDirectory(parts) ? path : root;' in restore_directory
 
 restore_helper = modules[modules.find("static std::string p2playRestoreLocation("):
@@ -440,8 +440,8 @@ assert "pplay::P2Play::directoryForRestore(sourcePath)" in restore_helper
 assert "P2Play::isLibraryListingPath(path)" in restore_helper
 assert "P2Play::isLibraryDirectoryPath(path)" in restore_helper
 
-restore_directory = p2play_impl[p2play_impl.find("std::string directoryForRestore("):
-                                p2play_impl.find("std::string directoryIcon(")]
+restore_directory = p2play[p2play.find("std::string directoryForRestore("):
+                                p2play.find("std::string directoryIcon(")]
 assert 'if (parts[1] == "file")' in restore_directory
 assert "libraryDirectoryForFile(path)" in restore_directory
 assert 'if (parts[1] == "action")' in restore_directory
