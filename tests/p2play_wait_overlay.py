@@ -112,7 +112,7 @@ assert "bash ci/linux-appimage.sh cmake-build" in workflow
 assert "bash ci/linux-appimage.sh cmake-build" in network_workflow
 assert "bash ci/android-build.sh" in workflow
 assert 'bash "$CORE/ci/boost-headers.sh"' in prepare_script
-assert "bash scripts/mbedtls.sh" in android_build_script
+assert "\n\tscripts/mbedtls.sh\nfi" in android_build_script
 assert "bash ./include/download-sdk.sh" in android_build_script
 assert "bash ./include/download-deps.sh" in android_build_script
 assert "bash ./buildall.sh" in android_build_script

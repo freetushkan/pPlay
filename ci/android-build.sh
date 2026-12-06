@@ -39,7 +39,7 @@ cd "$MA/buildscripts"
 # (THREADING set: its programs not linked with -lpthread, bionic has it)
 if ! grep -q MBEDTLS_THREADING_C scripts/mbedtls.sh; then
 	sed -i 's/^make -j\$cores no_test/.\/scripts\/config.py set MBEDTLS_THREADING_C\n.\/scripts\/config.py set MBEDTLS_THREADING_PTHREAD\nexport THREADING=bionic\n&/' \
-		bash scripts/mbedtls.sh
+		scripts/mbedtls.sh
 fi
 grep -n "THREADING\|no_test" scripts/mbedtls.sh
 
