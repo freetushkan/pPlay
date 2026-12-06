@@ -800,6 +800,7 @@ jobs:
       # Seed branch-scoped caches for trusted PRs and pushes; fork PRs stay read-only.
       - name: Set up Gradle dependency cache
         uses: gradle/actions/setup-gradle@v6
+        continue-on-error: true
         with:
           cache-provider: basic
           cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork }}
