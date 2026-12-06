@@ -341,4 +341,32 @@ assert "getDir(target)" in add_actions
 workflow = read(ROOT / ".github/workflows/main.yml")
 assert 'CORE_SHA="e30aedc9b071c1075516f8c391f8d2acabebb2e0"' in workflow
 assert "P2Play marks API and native joinable HTTP workers" in workflow
+
+# Catalog category keys stay distinct in both the canonical English UI and Russian locale.
+def language_entries(path):
+    entries = {}
+    for raw in read(path).splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        entries[key.strip()] = value.strip()
+    return entries
+
+english = language_entries(ROOT / "data/common/romfs/lang/en.lang")
+russian = language_entries(ROOT / "data/common/romfs/lang/ru.lang")
+category_labels = {
+    "Cartoon Movies": "Мультфильмы",
+    "Cartoon Series": "Мультсериалы",
+    "Cartoons": "Мультипликация",
+    "Documentary Movies": "Документальные фильмы",
+    "Documentary Series": "Документальные сериалы",
+    "Documentaries": "Документалистика",
+}
+for key, translation in category_labels.items():
+    assert english.get(key) == key, f"missing English catalog category key: {key}"
+    assert russian.get(key) == translation, f"wrong Russian translation for {key}"
+assert russian["Cartoon Movies"] != russian["Cartoon Series"]
+assert russian["Documentary Movies"] != russian["Documentary Series"]
+print("PASS catalog categories have separate human-readable names and translations")
 print("PASS embedded marks API, catalog category labels and Add-dialog navigation stay aligned")

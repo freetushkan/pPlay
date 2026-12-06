@@ -57,8 +57,9 @@ namespace pplay::P2PlayListUi {
             {"movie", "Movies"}, {"movies", "Movies"},
             {"movieuhd", "Movies UHD"}, {"movies-uhd", "Movies UHD"},
             {"series", "Series"},
-            {"cartoonmovie", "Cartoons"}, {"cartoonseries", "Cartoons"}, {"cartoons", "Cartoons"},
-            {"docmovie", "Documentaries"}, {"docseries", "Documentaries"},
+            {"cartoonmovie", "Cartoon Movies"}, {"cartoonseries", "Cartoon Series"},
+            {"cartoons", "Cartoons"},
+            {"docmovie", "Documentary Movies"}, {"docseries", "Documentary Series"},
             {"documentaries", "Documentaries"},
             {"tvshow", "TV"}, {"tv", "TV"},
             {"music", "Music"}
