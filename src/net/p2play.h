@@ -39,7 +39,9 @@ namespace pplay::P2Play {
         bool disableUtp = false;
         bool disableDht = false;
         bool disablePex = false;
+        bool enableIpv6 = true;
         bool enableLsd = true;
+        bool enableLsdIpv6 = false;
         bool forceEncrypt = false;
         bool allowPrivateDhtNodes = false;
         bool disableUpnp = false;

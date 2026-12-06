@@ -734,7 +734,9 @@ Battery indicator = Battery indicator
 Automatically show the battery indicator on handheld Android devices = Automatically show the battery indicator on handheld Android devices
 
 Disable PEX = Disable PEX
+Enable IPv6 peer connections (restart required) = Enable IPv6 peer connections (restart required)
 Enable local peer discovery (LAN) = Enable local peer discovery (LAN)
+Enable IPv6 local peer discovery (LPD IPv6) = Enable IPv6 local peer discovery (LPD IPv6)
 Force BitTorrent encryption (MSE/PE) = Force BitTorrent encryption (MSE/PE)
 Public DHT bootstrap peers = Public DHT bootstrap peers
 Allow private / loopback DHT nodes = Allow private / loopback DHT nodes

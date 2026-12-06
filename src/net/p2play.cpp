@@ -3078,7 +3078,9 @@ namespace pplay::P2Play {
         boolean("DisableUTP", settings->disableUtp);
         boolean("DisableDHT", settings->disableDht);
         boolean("DisablePEX", settings->disablePex);
+        boolean("EnableIPv6", settings->enableIpv6);
         boolean("EnableLPD", settings->enableLsd);
+        boolean("LPDIPv6", settings->enableLsdIpv6);
         boolean("ForceEncrypt", settings->forceEncrypt);
         boolean("AllowPrivateDhtNodes", settings->allowPrivateDhtNodes);
         boolean("DisableUPNP", settings->disableUpnp);

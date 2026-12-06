@@ -754,7 +754,9 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             else if (setting == "DisableUTP") edited = boolValue(settings.disableUtp);
             else if (setting == "DisableDHT") edited = boolValue(settings.disableDht);
             else if (setting == "DisablePEX") edited = boolValue(settings.disablePex);
+            else if (setting == "EnableIPv6") edited = boolValue(settings.enableIpv6);
             else if (setting == "EnableLPD") edited = boolValue(settings.enableLsd);
+            else if (setting == "LPDIPv6") edited = boolValue(settings.enableLsdIpv6);
             else if (setting == "ForceEncrypt") edited = boolValue(settings.forceEncrypt);
             else if (setting == "AllowPrivateDhtNodes") edited = boolValue(settings.allowPrivateDhtNodes);
             else if (setting == "DisableUPNP") edited = boolValue(settings.disableUpnp);

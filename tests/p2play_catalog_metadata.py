@@ -339,8 +339,8 @@ assert "catalogCategoriesPath(p2playDialogContext)" in add_actions
 assert "getDir(target)" in add_actions
 
 workflow = read(ROOT / ".github/workflows/main.yml")
-assert 'CORE_SHA="5067d9abd02be3b7f33ea59243d4e6f1934d09e0"' in workflow
-assert "P2Play networking controls, SOCKS5 settings and live log viewer" in workflow
+assert 'CORE_SHA="092a6bbfe93171a5e0dd45a8075fb3410a8de3f2"' in workflow
+assert "P2Play networking controls, IPv6/LPD IPv6 and live log viewer" in workflow
 
 network_settings_menu = read(ROOT / "src/menus/menu_main.cpp")
 network_settings_editor = read(ROOT / "src/menus/menu_main_options_submenu.cpp")
@@ -349,12 +349,20 @@ embedded = read(ROOT / "src/net/p2play_embedded.cpp")
 assert 'add("EnableLPD"' in network_settings_menu
 assert 'add("ForceEncrypt"' in network_settings_menu
 assert 'add("DisablePEX"' in network_settings_menu
+assert 'add("EnableIPv6"' in network_settings_menu
+assert 'add("LPDIPv6"' in network_settings_menu
 assert 'add("AllowPrivateDhtNodes"' in network_settings_menu
 assert 'add("PublisherProxyEnabled"' in network_settings_menu
+assert 'boolean("EnableIPv6", settings->enableIpv6)' in settings_client
 assert 'boolean("EnableLPD", settings->enableLsd)' in settings_client
+assert 'boolean("LPDIPv6", settings->enableLsdIpv6)' in settings_client
 assert 'boolean("ForceEncrypt", settings->forceEncrypt)' in settings_client
 assert 'boolean("DisablePEX", settings->disablePex)' in settings_client
 assert 'config.log_path = logPath.c_str()' in embedded
+assert 'setting == "EnableIPv6"' in network_settings_menu
+assert 'setting == "LPDIPv6"' in network_settings_menu
+assert 'setting == "EnableIPv6"' in network_settings_editor
+assert 'setting == "LPDIPv6"' in network_settings_editor
 assert 'updateSetting = "PublisherProxy"' in network_settings_editor
 print("PASS pPlay network options and embedded pplay.log wiring match the selected P2Play core")
 
