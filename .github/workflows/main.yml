@@ -57,6 +57,9 @@ jobs:
           elif [[ "$SOURCE_BRANCH" == "fix/embedded-p2play-and-android-touch" ]]; then
             CORE_SHA="e30aedc9b071c1075516f8c391f8d2acabebb2e0"
             CORE_SOURCE="P2Play marks API and native joinable HTTP workers"
+          elif [[ "$SOURCE_BRANCH" == "debug/mediamesh-peer-hints" ]]; then
+            CORE_SHA="9943ccfb548c6bae236d3559f2d0643ccb18e3fb"
+            CORE_SOURCE="P2Play MediaMesh directory peer-hint diagnostics"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
             CORE_SOURCE="latest P2Play/master"

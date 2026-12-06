@@ -2517,12 +2517,16 @@ namespace pplay::P2Play {
                 const auto net = status.value("net", json::object());
                 const bool pending = net.is_object() && net.value("wanted", json(false)) == true;
                 const auto error = net.is_object() ? net.value("error", json()) : json();
+                const int peerHints = net.is_object() ? net.value("peer_hints", 0) : 0;
+                const std::string peerHintSummary =
+                    pplay::tr("Peer hints") + ": " + std::to_string(peerHints);
                 if (error.is_string() && !error.get<std::string>().empty()) {
-                    action(pplay::tr("Retry subscription") + ": " + error.get<std::string>(), "retry-list");
+                    action(pplay::tr("Retry subscription") + ": " + error.get<std::string>() +
+                           " · " + peerHintSummary, "retry-list");
                 } else if (pending) {
-                    action(pplay::tr("Waiting for list manifest…"), "refresh-list");
+                    action(pplay::tr("Waiting for list manifest…") + " · " + peerHintSummary, "refresh-list");
                 } else {
-                    action(pplay::tr("Subscribe (manifest first)"), "subscribe");
+                    action(pplay::tr("Subscribe (manifest first)") + " · " + peerHintSummary, "subscribe");
                 }
                 return files;
             }

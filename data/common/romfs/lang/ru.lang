@@ -719,6 +719,7 @@ Torrent storage path (empty = default) = Путь хранения торрен�
 DHT bootstrap peers (host:port,...; empty = default) = Узлы начальной загрузки DHT (host:port,...; пусто — по умолчанию)
 Automatic = Автоматически
 holders = узлов с копией
+Peer hints = Подсказки пиров
 Browse torrents = Просмотр торрентов
 
 IMDb = IMDb
