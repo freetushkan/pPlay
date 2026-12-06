@@ -388,8 +388,10 @@ static void fitDrawable(Main *main) {
     SDL_Window *window = ((c2d::SDL2Renderer *) c2d_renderer)->getWindow();
     int dw = 0, dh = 0;
     SDL_GL_GetDrawableSize(window, &dw, &dh);
-    c2d::Vector2f ui = main->getSize();
-    if (dw <= 0 || dh <= 0 || ((float) dw == ui.x && (float) dh == ui.y)) {
+    const c2d::Vector2f ui = main->getBaseSize();
+    if (dw <= 0 || dh <= 0 || ((float) dw == ui.x && (float) dh == ui.y
+                               && main->getHorizontalInsets().x <= 0.0f
+                               && main->getHorizontalInsets().y <= 0.0f)) {
         return;
     }
     float scale = std::min((float) dw / ui.x, (float) dh / ui.y);
@@ -398,7 +400,10 @@ static void fitDrawable(Main *main) {
         scale = whole;
     }
     main->setScale(scale, scale);
-    main->setPosition(std::round(((float) dw - ui.x * scale) / 2), std::round(((float) dh - ui.y * scale) / 2));
+    const c2d::Vector2f insets = main->getHorizontalInsets();
+    const float letterboxX = std::round(((float) dw - ui.x * scale) / 2);
+    const float letterboxY = std::round(((float) dh - ui.y * scale) / 2);
+    main->setPosition(letterboxX + insets.x * scale, letterboxY);
     pplay::Utility::log(pplay::Utility::LogLevel::Info, "Resolution: the interface scaled by "
                                                                 + std::to_string(scale) + " to the drawable");
 }
@@ -525,6 +530,8 @@ namespace pplay::Platform {
 #if defined(__PS5__) || defined(__ANDROID__)
         fitDrawable(main);
 #endif
+#ifdef __ANDROID__
+#endif
         logResolution(main);
         pplay::DesktopWindow::setup(main);
 #ifdef __SWITCH__
@@ -643,11 +650,21 @@ namespace pplay::Platform {
         return 1.0f;
     }
 
+    bool isAndroidTouchDevice() {
+#ifdef __ANDROID__
+        // Device capability is immutable for the lifetime of the process; avoid
+        // repeated JNI calls from UI layout and status-bar updates.
+        static const bool touchDevice =
+            callActivity("isTouchDevice", "()Ljava/lang/String;") == "1";
+        return touchDevice;
+#else
+        return false;
+#endif
+    }
+
     bool showAndroidKeyHintsByDefault() {
 #ifdef __ANDROID__
-        // If Java cannot classify the device, prefer visible hints (safe for TV/remotes).
-        const std::string value = callActivity("showKeyHintsByDefault", "()Ljava/lang/String;");
-        return value != "0";
+        return !isAndroidTouchDevice();
 #else
         return true;
 #endif
@@ -659,7 +676,7 @@ namespace pplay::Platform {
         if (!value.empty()) {
             char *end = nullptr;
             const long level = std::strtol(value.c_str(), &end, 10);
-            if (end != value.c_str() && *end == '\\0' && level >= 0 && level <= 100) {
+            if (end != value.c_str() && *end == '\0' && level >= 0 && level <= 100) {
                 return static_cast<int>(level);
             }
         }
@@ -667,23 +684,121 @@ namespace pplay::Platform {
         return -1;
     }
 
-    c2d::Vector2f safeSideInsets(float extraLeftDp, float extraRightDp) {
+    DisplayInsets safeDisplayInsets(float uiWidth, float uiHeight) {
 #ifdef __ANDROID__
-        float left = 0.0f, right = 0.0f;
-        const std::string value = callActivity("getDisplaySafeInsets", "()Ljava/lang/String;");
-        const size_t comma = value.find(',');
-        if (comma != std::string::npos) {
-            left = std::max(0.0f, (float) std::atof(value.substr(0, comma).c_str()));
-            right = std::max(0.0f, (float) std::atof(value.substr(comma + 1).c_str()));
+        DisplayInsets result;
+        const std::string value = callActivity("getDisplayTextEditorSafeInsets", "()Ljava/lang/String;");
+        float physical[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        size_t start = 0;
+        for (size_t i = 0; i < 4; ++i) {
+            const size_t comma = value.find(',', start);
+            const size_t end = comma == std::string::npos ? value.size() : comma;
+            if (end > start) {
+                physical[i] = std::max(0.0f,
+                    (float) std::atof(value.substr(start, end - start).c_str()));
+            }
+            start = end + 1;
         }
+
+        SDL_Window *window = c2d_renderer != nullptr
+                ? ((c2d::SDL2Renderer *) c2d_renderer)->getWindow() : nullptr;
+        int drawableWidth = 0, drawableHeight = 0;
+        if (window != nullptr) SDL_GL_GetDrawableSize(window, &drawableWidth, &drawableHeight);
+        if (drawableWidth <= 0 || drawableHeight <= 0 || uiWidth <= 0.0f || uiHeight <= 0.0f) {
+            return result;
+        }
+
+        const float scale = std::min((float) drawableWidth / uiWidth,
+                                     (float) drawableHeight / uiHeight);
+        if (scale <= 0.0f) return result;
+        const float offsetX = std::round(((float) drawableWidth - uiWidth * scale) * 0.5f);
+        const float offsetY = std::round(((float) drawableHeight - uiHeight * scale) * 0.5f);
+        const float letterboxRight = (float) drawableWidth - offsetX - uiWidth * scale;
+        const float letterboxBottom = (float) drawableHeight - offsetY - uiHeight * scale;
+
+        result.left = std::max(0.0f, (physical[0] - offsetX) / scale);
+        result.top = std::max(0.0f, (physical[1] - offsetY) / scale);
+        result.right = std::max(0.0f, (physical[2] - letterboxRight) / scale);
+        result.bottom = std::max(0.0f, (physical[3] - letterboxBottom) / scale);
+        return result;
+#else
+        (void) uiWidth;
+        (void) uiHeight;
+        return {};
+#endif
+    }
+
+    float softwareKeyboardTop(float uiWidth, float uiHeight) {
+#ifdef __ANDROID__
+        const std::string value = callActivity("getSoftwareKeyboardTop", "()Ljava/lang/String;");
+        if (value == "-1") return -1.0f;
+        char *end = nullptr;
+        const float physicalTop = value.empty() ? -2.0f : std::strtof(value.c_str(), &end);
+        if (value.empty() || end == value.c_str() || *end != '\0' || physicalTop < 0.0f) {
+            return -2.0f;
+        }
+
+        SDL_Window *window = c2d_renderer != nullptr
+                ? ((c2d::SDL2Renderer *) c2d_renderer)->getWindow() : nullptr;
+        int drawableWidth = 0, drawableHeight = 0;
+        if (window != nullptr) SDL_GL_GetDrawableSize(window, &drawableWidth, &drawableHeight);
+        if (drawableWidth <= 0 || drawableHeight <= 0 || uiWidth <= 0.0f || uiHeight <= 0.0f) {
+            return -2.0f;
+        }
+
+        const float scale = std::min((float) drawableWidth / uiWidth,
+                                     (float) drawableHeight / uiHeight);
+        if (scale <= 0.0f) return -2.0f;
+        const float offsetY = std::round(((float) drawableHeight - uiHeight * scale) * 0.5f);
+        return (physicalTop - offsetY) / scale;
+#elif defined(__SWITCH__)
+        (void) uiWidth;
+        (void) uiHeight;
+        // libnx exposes the software keyboard as a blocking system dialog, not
+        // as a screen-space IME rectangle. Let the active editor use the fallback.
+        return -2.0f;
+#else
+        (void) uiWidth;
+        (void) uiHeight;
+        return -1.0f;
+#endif
+    }
+
+    c2d::Vector2f safeSideInsets(float uiWidth, float uiHeight, bool includeSystemInsets) {
+#ifdef __ANDROID__
+        if (!includeSystemInsets) return {0.0f, 0.0f};
+        const DisplayInsets insets = safeDisplayInsets(uiWidth, uiHeight);
+        return {insets.left, insets.right};
+#else
+        (void) uiWidth;
+        (void) uiHeight;
+        (void) includeSystemInsets;
+        return {0.0f, 0.0f};
+#endif
+    }
+
+    c2d::Vector2f manualSideMargins(float leftDp, float rightDp, float uiWidth, float uiHeight) {
+#ifdef __ANDROID__
+        SDL_Window *window = c2d_renderer != nullptr
+                ? ((c2d::SDL2Renderer *) c2d_renderer)->getWindow() : nullptr;
+        int drawableWidth = 0, drawableHeight = 0;
+        if (window != nullptr) SDL_GL_GetDrawableSize(window, &drawableWidth, &drawableHeight);
+        if (drawableWidth <= 0 || drawableHeight <= 0 || uiWidth <= 0.0f || uiHeight <= 0.0f) {
+            return {0.0f, 0.0f};
+        }
+        const float scale = std::min((float) drawableWidth / uiWidth,
+                                     (float) drawableHeight / uiHeight);
+        if (scale <= 0.0f) return {0.0f, 0.0f};
         const std::string density = callActivity("getDisplayDensity", "()Ljava/lang/String;");
         const float dpi = density.empty() ? 160.0f : std::max(1.0f, (float) std::atof(density.c_str()));
-        const float pxPerDp = dpi / 160.0f;
-        return {left + std::max(0.0f, extraLeftDp) * pxPerDp,
-                right + std::max(0.0f, extraRightDp) * pxPerDp};
+        const float logicalPerDp = (dpi / 160.0f) / scale;
+        return {std::max(0.0f, leftDp) * logicalPerDp,
+                std::max(0.0f, rightDp) * logicalPerDp};
 #else
-        (void) extraLeftDp;
-        (void) extraRightDp;
+        (void) leftDp;
+        (void) rightDp;
+        (void) uiWidth;
+        (void) uiHeight;
         return {0.0f, 0.0f};
 #endif
     }
@@ -706,8 +821,7 @@ namespace pplay::Platform {
         return true;
 #else
         (void) title;
-        (void) text;
-        return false;
+        return SDL_SetClipboardText(text.c_str()) == 0;
 #endif
     }
 
@@ -856,13 +970,19 @@ namespace pplay::Platform {
 
     void exit() {
 #ifdef __SWITCH__
+        pplay::Utility::shutdownStage("Platform::exit: usbExit");
         usbExit();
+        pplay::Utility::shutdownStage("Platform::exit: appletUnhook");
         appletUnhook(&applet_hook_cookie);
+        pplay::Utility::shutdownStage("Platform::exit: appletUnlockExit");
         appletUnlockExit();
 #ifdef NDEBUG
+        pplay::Utility::shutdownStage("Platform::exit: socketExit");
         socketExit();
 #endif
+        pplay::Utility::shutdownStage("Platform::exit: csrngExit");
         csrngExit();
+        pplay::Utility::shutdownStage("Platform::exit: completed");
 #elif __PS5__
         // hand control back to the system; without this the BigApp stays up
         // after the loop ends and the screen goes black

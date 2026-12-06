@@ -2,6 +2,7 @@
 #include <map>
 #include <array>
 #include <cmath>
+#include <chrono>
 #include <sstream>
 
 #include "dialog.h"
@@ -9,6 +10,8 @@
 #include "text_input.h"
 #include "clip_rect.h"
 #include "input_map.h"
+#include "keyboard_avoidance.h"
+#include "platform.h"
 #include "icon_sprite.h"
 #include "main.h"
 #include "pointer_transform.h"
@@ -46,6 +49,23 @@ namespace {
         return lines;
     }
 
+    std::string dialogLimitedText(c2d::Font *font, unsigned int size, const std::string &text,
+                                  float width, int maxLines) {
+        std::string wrapped = pplay::TextWrap::wrap(font, size, text, width, false);
+        if (maxLines <= 0) return wrapped;
+        std::vector<std::string> lines = dialogTextLines(wrapped);
+        if (lines.size() > static_cast<size_t>(maxLines)) {
+            lines.resize(static_cast<size_t>(maxLines));
+            lines.back() = pplay::TextWrap::ellipsize(font, size, lines.back() + "…", width);
+        }
+        std::string result;
+        for (size_t i = 0; i < lines.size(); ++i) {
+            if (i > 0) result += "\n";
+            result += lines[i];
+        }
+        return result;
+    }
+
     unsigned int contentFont(Main *main, DialogContentBlock::Style style) {
         switch (style) {
             case DialogContentBlock::Style::Heading: return main->getFontSize(Main::FontSize::Big);
@@ -78,11 +98,20 @@ Dialog::Dialog(Main *owner, const FloatRect &rect)
     : RectangleShape(owner != nullptr ? owner->getSize() : Vector2f{}), main(owner),
       maximumWidth(rect.width), maximumHeight(rect.height),
       dialogWidth(rect.width), dialogHeight(rect.height) {
-    setFillColor(Color(0, 0, 0, 165));
+    // Keep the dim layer pinned to the physical screen while the modal content
+    // may temporarily move above the display to clear the software keyboard.
+    setFillColor(Color::Transparent);
     setOutlineThickness(0);
     setPosition(0, 0);
     setLayer(8998);
     dialogRegistry().push_back(this);
+
+    backdrop = new RectangleShape(owner != nullptr ? owner->getSize() : Vector2f{});
+    backdrop->setFillColor(Color(0, 0, 0, 165));
+    backdrop->setOutlineThickness(0);
+    backdrop->setPosition(0, 0);
+    backdrop->setLayer(-3);
+    add(backdrop);
 
     title = new Text("", main->getFontSize(Main::FontSize::XL), main->getFont());
     title->setFillColor(COLOR_FONT);
@@ -105,6 +134,7 @@ Dialog::~Dialog() {
     clearRows();
     clearContent();
     delete contentClip;
+    delete backdrop;
 }
 
 const std::vector<Dialog *> &Dialog::all() {
@@ -136,6 +166,10 @@ void Dialog::layoutShell() {
 
     const Vector2f screen = main->getSize();
     const Vector2f scale = main->getScaling();
+    if (backdrop != nullptr) {
+        backdrop->setSize(screen);
+        backdrop->setPosition(0.0f, -keyboardOffsetY);
+    }
     const float maxWidth = std::max(1.0f, std::min(maximumWidth, screen.x * 0.84f));
     const float marginX = std::max(22.0f * scale.x, 12.0f);
     const float maxContentWidth = std::max(1.0f, maxWidth - marginX * 2.0f);
@@ -159,6 +193,9 @@ void Dialog::layoutShell() {
             measured += row.shortcutIcon->getSize().x + 18.0f * scale.x;
         row.contentWidth = (row.item.textInput || row.item.slider >= 0) ? maxContentWidth :
             std::min(maxContentWidth, std::max(52.0f * scale.x, measured + rowPadding * 2.0f));
+        if (row.item.maxWidth > 0.0f) {
+            row.contentWidth = std::min(row.contentWidth, row.item.maxWidth * scale.x);
+        }
     }
 
     // Keep cells aligned vertically across independent horizontal row groups.
@@ -236,8 +273,11 @@ void Dialog::open(const std::string &newTitle, const std::vector<DialogItem> &it
 void Dialog::open(const std::string &newTitle, const std::vector<DialogItem> &items,
                   const std::vector<DialogContentBlock> &content,
                   const std::string &selection, bool preserveSelection) {
+    const bool preserveVisibleSelection = isVisible() && titleKey == newTitle;
+    preserveSelection = preserveSelection || preserveVisibleSelection;
     // Reusable dialogs can be constructed before others but opened later.
     // Keep visual stacking and input routing in the same most-recently-opened order.
+    resetKeyboardAvoidance();
     auto &dialogs = dialogRegistry();
     // Only the topmost modal may own the shared keyboard text-input mapping.
     // Flush pending text before suspending an underlying editor so a key typed
@@ -265,6 +305,7 @@ void Dialog::open(const std::string &newTitle, const std::vector<DialogItem> &it
 }
 
 void Dialog::close() {
+    resetKeyboardAvoidance();
     for (auto &row : rows) {
         if (row.input != nullptr) {
             if (row.input->updateTextEvents()) {
@@ -327,7 +368,11 @@ void Dialog::setSpotlightRect(const FloatRect &rect) {
 
 void Dialog::clearSpotlightRect() {
     spotlightEnabled = false;
-    setFillColor(Color(0, 0, 0, 165));
+    setFillColor(Color::Transparent);
+    if (backdrop != nullptr) {
+        backdrop->setVisibility(Visibility::Visible, false);
+        backdrop->setPosition(0.0f, -keyboardOffsetY);
+    }
     for (auto *piece : backdropPieces) piece->setVisibility(Visibility::Hidden, false);
 }
 
@@ -339,6 +384,7 @@ void Dialog::updateBackdrop() {
     const float right = std::max(left, std::min(screen.x, spotlightRect.left + spotlightRect.width));
     const float bottom = std::max(top, std::min(screen.y, spotlightRect.top + spotlightRect.height));
     setFillColor(Color::Transparent);
+    if (backdrop != nullptr) backdrop->setVisibility(Visibility::Hidden, false);
 
     const std::array<FloatRect, 4> areas = {{
         {0.0f, 0.0f, screen.x, top},
@@ -674,9 +720,11 @@ void Dialog::positionRow(RowView &row, float x, float y, float width) {
             y + (rowHeight - row.shortcutIcon->getSize().y) / 2.0f);
         row.shortcutIcon->setVisibility(Visibility::Visible, false);
     }
-    const std::string wrapped = row.item.column >= 0
-        ? pplay::TextWrap::ellipsize(main->getFont(), fontSize, label, textWidth)
-        : pplay::TextWrap::wrap(main->getFont(), fontSize, label, textWidth, false);
+    const std::string wrapped = row.item.maxLines > 0
+        ? dialogLimitedText(main->getFont(), fontSize, label, textWidth, row.item.maxLines)
+        : row.item.column >= 0
+            ? pplay::TextWrap::ellipsize(main->getFont(), fontSize, label, textWidth)
+            : pplay::TextWrap::wrap(main->getFont(), fontSize, label, textWidth, false);
     row.preparedLines = dialogTextLines(wrapped);
     const float totalHeight = static_cast<float>(row.preparedLines.size()) * lineHeight;
     const bool leftAligned = row.item.heading || !row.item.showBackground;
@@ -763,9 +811,11 @@ void Dialog::layoutRows() {
                 const unsigned int font = row.item.heading
                     ? main->getFontSize(Main::FontSize::Large) : static_cast<unsigned int>(rowFont);
                 const float labelWidth = std::max(1.0f, width - buttonPaddingX * 2.0f);
-                const std::string wrapped = row.item.column >= 0
-                    ? pplay::TextWrap::ellipsize(main->getFont(), font, label, labelWidth)
-                    : pplay::TextWrap::wrap(main->getFont(), font, label, labelWidth, false);
+                const std::string wrapped = row.item.maxLines > 0
+                    ? dialogLimitedText(main->getFont(), font, label, labelWidth, row.item.maxLines)
+                    : row.item.column >= 0
+                        ? pplay::TextWrap::ellipsize(main->getFont(), font, label, labelWidth)
+                        : pplay::TextWrap::wrap(main->getFont(), font, label, labelWidth, false);
                 const auto lines = dialogTextLines(wrapped);
                 const float lineHeight = static_cast<float>(font) * 1.22f;
                 tallestButtonText = std::max(tallestButtonText,
@@ -946,7 +996,24 @@ void Dialog::updateSelectionState() {
             : row.item.heading ? COLOR_FONT
             : selected ? COLOR_FONT : Color(190, 195, 200);
         for (auto *line : row.labelLines) line->setFillColor(labelColor);
-        if (row.input != nullptr) row.input->setFocused(selected && row.item.enabled);
+        if (row.input != nullptr) {
+            const bool focusInput = selected && row.item.enabled;
+            // Prepare the fallback before SDL starts a platform keyboard. The
+            // Switch keyboard can suspend the native frame loop while it is open.
+            if (focusInput && isVisible() && !row.input->isFocused() &&
+                pplay::Platform::softwareKeyboardTop(main->getSize().x, main->getSize().y) ==
+                    pplay::KeyboardAvoidance::UnknownKeyboardTop) {
+                const Vector2f scale = main->getScaling();
+                const float fallbackTop = std::max(16.0f * scale.y, 10.0f);
+                const float gap = std::max(12.0f * scale.y, 8.0f);
+                keyboardOffsetY = pplay::KeyboardAvoidance::offset(
+                    row.input->getPosition().y, row.input->getSize().y,
+                    pplay::KeyboardAvoidance::UnknownKeyboardTop, fallbackTop, gap);
+                setPosition(0.0f, keyboardOffsetY);
+                if (backdrop != nullptr) backdrop->setPosition(0.0f, -keyboardOffsetY);
+            }
+            row.input->setFocused(focusInput);
+        }
         if (row.valueText != nullptr) {
             row.valueText->setFillColor(selected ? COLOR_FONT
                 : row.item.valueAccent ? COLOR_ACCENT : Color(170, 178, 186));
@@ -1158,6 +1225,13 @@ bool Dialog::onInput(Input::Player *players) {
 
         const Vector2f dialogPoint =
             pplay::PointerTransform::fromParent(pointerStart).child(*this).localPosition();
+        auto hideInputSuggestionsExcept = [&](size_t keep) {
+            for (size_t other = 0; other < rows.size(); ++other) {
+                if (other != keep && rows[other].input != nullptr) {
+                    rows[other].input->hideSuggestions();
+                }
+            }
+        };
         for (size_t inputIndex = 0; inputIndex < rows.size(); ++inputIndex) {
             if (rows[inputIndex].input == nullptr || !rows[inputIndex].item.enabled ||
                 !rows[inputIndex].input->isVisible()) {
@@ -1167,6 +1241,7 @@ bool Dialog::onInput(Input::Player *players) {
             TextInput *input = rows[inputIndex].input;
             const int suggestion = input->suggestionAt(dialogPoint);
             if (suggestion >= 0) {
+                hideInputSuggestionsExcept(inputIndex);
                 index = static_cast<int>(inputIndex);
                 updateSelectionState();
                 pointerInputRow = index;
@@ -1176,6 +1251,7 @@ bool Dialog::onInput(Input::Player *players) {
                 return true;
             }
             if (input->containsField(dialogPoint)) {
+                hideInputSuggestionsExcept(inputIndex);
                 index = static_cast<int>(inputIndex);
                 updateSelectionState();
                 pointerInputRow = index;
@@ -1183,10 +1259,14 @@ bool Dialog::onInput(Input::Player *players) {
                 pointerRow = -1;
                 pointerContent = false;
                 input->setCursorAt(dialogPoint);
+                input->requestKeyboard();
                 return true;
             }
         }
 
+        // A press on the title, another row, or the backdrop closes the popup
+        // without stealing focus from the text editor.
+        hideInputSuggestionsExcept(rows.size());
         pointerRow = hitRow(pointerStart);
         pointerContent = pointerRow < 0 && pointerInContent(pointerStart);
         if (pointerRow >= 0) {
@@ -1453,6 +1533,57 @@ void Dialog::jumpToEnd() {
     updateSelectionState();
 }
 
+void Dialog::resetKeyboardAvoidance() {
+    keyboardOffsetY = 0.0f;
+    measuredKeyboardTop = pplay::KeyboardAvoidance::UnknownKeyboardTop;
+    nextKeyboardProbe = {};
+    setPosition(0.0f, 0.0f);
+    if (backdrop != nullptr) {
+        backdrop->setPosition(0.0f, 0.0f);
+        if (main != nullptr) backdrop->setSize(main->getSize());
+    }
+}
+
+void Dialog::updateKeyboardAvoidance() {
+    if (main == nullptr || !isVisible()) {
+        resetKeyboardAvoidance();
+        return;
+    }
+
+    bool topmost = false;
+    const auto &dialogs = dialogRegistry();
+    for (auto it = dialogs.rbegin(); it != dialogs.rend(); ++it) {
+        if (*it == nullptr || !(*it)->isVisible()) continue;
+        topmost = *it == this;
+        break;
+    }
+    if (!topmost || index < 0 || index >= static_cast<int>(rows.size()) ||
+        rows[index].input == nullptr || !rows[index].input->isFocused()) {
+        resetKeyboardAvoidance();
+        return;
+    }
+
+    // JNI/window-insets queries are throttled; each modal owns its cached edge
+    // so reopening or stacking dialogs cannot reuse stale IME geometry.
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= nextKeyboardProbe) {
+        measuredKeyboardTop = pplay::Platform::softwareKeyboardTop(main->getSize().x, main->getSize().y);
+        nextKeyboardProbe = now + std::chrono::milliseconds(100);
+    }
+
+    const Vector2f scale = main->getScaling();
+    const float fallbackTop = std::max(16.0f * scale.y, 10.0f);
+    const float gap = std::max(12.0f * scale.y, 8.0f);
+    const float targetOffset = pplay::KeyboardAvoidance::offset(
+        rows[index].input->getPosition().y, rows[index].input->getSize().y,
+        measuredKeyboardTop, fallbackTop, gap);
+    if (std::fabs(targetOffset - keyboardOffsetY) < 0.5f) return;
+
+    keyboardOffsetY = targetOffset;
+    setPosition(0.0f, keyboardOffsetY);
+    if (backdrop != nullptr) backdrop->setPosition(0.0f, -keyboardOffsetY);
+}
+
 void Dialog::onUpdate() {
     if (!isVisible()) return;
     RectangleShape::onUpdate();
@@ -1469,4 +1600,5 @@ void Dialog::onUpdate() {
         setSize(screen);
         layoutShell();
     }
+    updateKeyboardAvoidance();
 }

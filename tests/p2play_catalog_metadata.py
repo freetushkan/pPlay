@@ -292,3 +292,81 @@ assert "cursorAtVisualLineX(" in text_editor
 assert "visualLines(" in text_editing
 assert "cursorAtVisualLineX(" in text_editing
 print("PASS Linux text editor uses shared soft-wrap map for display and pointer caret")
+
+
+# Catalog/list tags are user-facing Categories; per-torrent marks remain user Tags.
+marks_route = section(core_p2play_api, "// GET /api/v1/library/marks",
+                      "// GET /api/v1/library/torrents")
+assert 'at(3) == "marks"' in marks_route
+assert '"marks", values' in marks_route
+library_marks_client = section(client, "bool getLibraryMarks(",
+                               "bool updateTorrent(")
+assert '"/api/v1/library/marks"' in library_marks_client
+assert 'arrayAt(answer, "marks", &values)' in library_marks_client
+
+detail_categories = section(details, "if (!categories.empty()) {",
+                            "if (libraryTorrent)")
+assert 'pplay::tr("Categories")' in detail_categories
+dialog_workflow = read(ROOT / "src/filer/p2play_dialog_workflow.cpp")
+catalog_categories = section(dialog_workflow, "if (!catalog.tags.empty()) {",
+                             "for (auto &line : metadata)")
+assert 'pplay::tr("Categories")' in catalog_categories
+
+# Keep one Add action at the top level; search and category browsing belong in its dialog.
+get_dir_start = client.find("std::vector<c2d::Io::File> getDirList(")
+assert get_dir_start >= 0
+get_dir = client[get_dir_start:]
+root_start = get_dir.find("if (parts.empty()) {")
+root_end = get_dir.find('if (parts.size() == 2 && parts[0] == ".p2play")', root_start)
+assert root_start >= 0 and root_end > root_start
+root_actions = get_dir[root_start:root_end]
+assert root_actions.index('pplay::tr("Add torrent")') < root_actions.index('pplay::tr("History")')
+assert 'pplay::tr("Sort and filter")' in root_actions
+assert 'pplay::tr("Search torrents")' not in root_actions
+assert 'pplay::tr("Browse categories")' not in root_actions
+
+add_dialog = section(dialog_workflow, "void Filer::openP2PlayAddDialog(",
+                     "void Filer::searchP2PlayCatalog(")
+assert '"add-search"' in add_dialog and '"Search torrents"' in add_dialog
+assert '"add-browse-categories"' in add_dialog and '"Browse categories"' in add_dialog
+assert 'pplayDialogRow("' not in add_dialog
+assert "catalogCategoriesPath(p2playDialogContext)" in add_dialog
+assert "getDirList(categoriesPath" in add_dialog
+add_actions = section(dialog_workflow, 'if (p2playDialogMode == P2PlayDialogMode::Add)',
+                      "void Filer::searchP2Play(")
+assert 'searchP2Play(p2playDialogContext)' in add_actions
+assert "catalogCategoriesPath(p2playDialogContext)" in add_actions
+assert "getDir(target)" in add_actions
+
+workflow = read(ROOT / ".github/workflows/main.yml")
+assert 'CORE_SHA="e30aedc9b071c1075516f8c391f8d2acabebb2e0"' in workflow
+assert "P2Play marks API and native joinable HTTP workers" in workflow
+
+# Catalog category keys stay distinct in both the canonical English UI and Russian locale.
+def language_entries(path):
+    entries = {}
+    for raw in read(path).splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        entries[key.strip()] = value.strip()
+    return entries
+
+english = language_entries(ROOT / "data/common/romfs/lang/en.lang")
+russian = language_entries(ROOT / "data/common/romfs/lang/ru.lang")
+category_labels = {
+    "Cartoon Movies": "Мультфильмы",
+    "Cartoon Series": "Мультсериалы",
+    "Cartoons": "Мультипликация",
+    "Documentary Movies": "Документальные фильмы",
+    "Documentary Series": "Документальные сериалы",
+    "Documentaries": "Документалистика",
+}
+for key, translation in category_labels.items():
+    assert english.get(key) == key, f"missing English catalog category key: {key}"
+    assert russian.get(key) == translation, f"wrong Russian translation for {key}"
+assert russian["Cartoon Movies"] != russian["Cartoon Series"]
+assert russian["Documentary Movies"] != russian["Documentary Series"]
+print("PASS catalog categories have separate human-readable names and translations")
+print("PASS embedded marks API, catalog category labels and Add-dialog navigation stay aligned")

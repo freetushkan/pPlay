@@ -15,7 +15,9 @@ PNG="$(realpath "$3")"
 GLM="$(realpath "$4")"
 
 # One workflow-resolved core SHA / Boost header tree is shared by both Android ABIs.
-source "$ROOT/ci/prepare-p2play-embedded.sh"
+if [[ "${P2PLAY_EMBEDDED_PREPARED:-0}" != "1" ]]; then
+    source "$ROOT/ci/prepare-p2play-embedded.sh"
+fi
 
 # libcross2d's Android device: a Device (sdl2_renderer.cpp asks its display size)
 sed -i 's/class ANDROIDDevice {/class ANDROIDDevice : public Device {/' \
@@ -81,7 +83,7 @@ mkdir -p sdk
 if [[ -n "$ANDROID_HOME" && ! -e sdk/android-sdk-linux ]]; then
 	ln -s "$ANDROID_HOME" sdk/android-sdk-linux
 fi
-IN_CI=1 WGET="wget -q" ./include/download-sdk.sh
+IN_CI=1 WGET="wget -q" bash ./include/download-sdk.sh
 NDK="$MA/buildscripts/sdk/android-ndk-$v_ndk"
 NDK_TC="$NDK/build/cmake/android.toolchain.cmake"
 NDK_BIN="$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)"
@@ -106,13 +108,13 @@ for entry in $ARCHS; do
 				"https://www.tecgraf.puc-rio.br/lua/mirror/ftp/lua-$v_lua.tar.gz"
 			prefetch curl "https://curl.se/download/curl-$v_curl.tar.gz" \
 				"https://github.com/curl/curl/releases/download/curl-${v_curl//./_}/curl-$v_curl.tar.gz"
-			IN_CI=1 WGET="wget -q" ./include/download-deps.sh
+			IN_CI=1 WGET="wget -q" bash ./include/download-deps.sh
 			git -C deps/mpv checkout -q "$(git -C deps/mpv rev-list -1 --before="$MPV_BEFORE" HEAD)"
 			git -C deps/mpv log -1 --oneline
 			mediacodecStuck deps/ffmpeg/libavcodec/mediacodecdec.c
 			fetched=1
 		fi
-		./buildall.sh --arch "$arch" mpv
+		bash ./buildall.sh --arch "$arch" mpv
 	fi
 
 	common=(-DCMAKE_TOOLCHAIN_FILE="$NDK_TC" -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-23
@@ -141,10 +143,10 @@ for entry in $ARCHS; do
 		DESTDIR="$prefix" cmake --install "/tmp/png-$arch"
 	fi
 
-	# glm (libcross2d's renderer), headers only
-	if [ ! -d "$prefix/include/glm" ]; then
-		cp -r "$GLM/glm" "$prefix/include/"
-	fi
+	# glm is a tiny header-only input: refresh it from the selected GLM_TAG even
+	# when the expensive native dependency prefix was restored from cache.
+	rm -rf "$prefix/include/glm"
+	cp -r "$GLM/glm" "$prefix/include/"
 
 	# libcross2d asks for /opt/pacbrew/android/cmake/android-<tc>.cmake: the NDK one there
 	sudo mkdir -p /opt/pacbrew/android/cmake
@@ -207,6 +209,6 @@ VERSION_MAJOR=$(sed -n 's/^set(VERSION_MAJOR "\(.*\)")/\1/p' CMakeLists.txt)
 VERSION_MINOR=$(sed -n 's/^set(VERSION_MINOR "\(.*\)")/\1/p' CMakeLists.txt)
 export PPLAY_VERSION_CODE=$((VERSION_MAJOR * 100 + VERSION_MINOR))
 export PPLAY_VERSION_NAME="$VERSION_MAJOR.$VERSION_MINOR${GITHUB_SHA:+-${GITHUB_SHA:0:8}}"
-(cd android && ./gradlew --no-daemon assembleRelease)
+(cd android && bash ./gradlew --no-daemon assembleRelease)
 cp android/app/build/outputs/apk/release/app-release.apk pPlay-Android.apk
 ls -l pPlay-Android.apk

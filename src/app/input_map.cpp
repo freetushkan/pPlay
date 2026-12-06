@@ -108,20 +108,33 @@ namespace {
     std::atomic<bool> g_quitRequested{false};
     c2d::Input *g_input = nullptr;
 
+#ifdef __LINUX__
+    bool g_linuxMouseTouchEmulation = false;
+#endif
     bool g_pointerDown = false;
     bool g_pointerPressed = false;
     bool g_pointerGestureTouch = false;
+    bool g_pointerConsumeUntilRelease = false;
     bool g_pointerReleased = false;
     bool g_pointerContextReleased = false;
     c2d::Vector2f g_pointerPosition;
     c2d::Vector2f g_pointerContextPosition;
     SDL_FingerID g_pointerFinger = 0;
     SDL_TouchID g_pointerTouch = 0;
+    SDL_JoystickID g_pointerController = -1;
+    Sint32 g_pointerControllerTouchpad = -1;
+    Sint32 g_pointerControllerFinger = -1;
 
     void setPointer(float x, float y, bool down, bool press = false) {
         g_pointerPosition = {x, y};
         if (down) {
             if (press || !g_pointerDown) {
+                // A new physical press after a consumed long-press starts a fresh gesture,
+                // even if its down event arrives before the previous release was polled.
+                if (g_pointerConsumeUntilRelease && !g_pointerDown) {
+                    g_pointerConsumeUntilRelease = false;
+                    g_pointerReleased = false;
+                }
                 g_pointerPressed = true;
             }
             g_pointerDown = true;
@@ -149,6 +162,16 @@ namespace {
         }
         return {event.x * (float) width, event.y * (float) height};
     }
+
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+    c2d::Vector2f controllerTouchpadPosition(float x, float y) {
+        SDL_Window *window = SDL_GetMouseFocus();
+        if (window == nullptr) window = SDL_GetKeyboardFocus();
+        int width = 0, height = 0;
+        if (window != nullptr) SDL_GetWindowSize(window, &width, &height);
+        return {x * static_cast<float>(width), y * static_cast<float>(height)};
+    }
+#endif
 
     bool isKeyboardMapped(SDL_Scancode scancode) {
 #if !defined(NO_KEYBOARD) || defined(__ANDROID__)
@@ -584,17 +607,27 @@ namespace {
         // Pointer coordinates are stored in the same window space as libcross2d's touch.
         if (event->type == SDL_MOUSEBUTTONDOWN) {
             if (event->button.button == SDL_BUTTON_LEFT) {
+#ifdef __LINUX__
+                g_pointerGestureTouch = g_linuxMouseTouchEmulation;
+#else
                 g_pointerGestureTouch = false;
+#endif
                 { c2d::Vector2f p = mousePosition(event->button.x, event->button.y); setPointer(p.x, p.y, true, true); }
             }
         } else if (event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_LEFT) {
             { c2d::Vector2f p = mousePosition(event->button.x, event->button.y); setPointer(p.x, p.y, false); }
-        } else if (event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_RIGHT
-                   && (!g_textInput || g_inlineTextInput)) {
+        } else if (event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_RIGHT) {
             g_pointerGestureTouch = false;
-            g_pointerContextPosition = mousePosition(event->button.x, event->button.y);
-            g_pointerContextReleased = true;
-            addPending(pplay::InputMap::PointerContext);
+#ifdef __LINUX__
+            if (g_linuxMouseTouchEmulation) {
+                addPending(Input::Button::B);
+            } else
+#endif
+            if (!g_textInput || g_inlineTextInput) {
+                g_pointerContextPosition = mousePosition(event->button.x, event->button.y);
+                g_pointerContextReleased = true;
+                addPending(pplay::InputMap::PointerContext);
+            }
         } else if (event->type == SDL_MOUSEMOTION && g_pointerDown) {
             { c2d::Vector2f p = mousePosition(event->motion.x, event->motion.y); setPointer(p.x, p.y, true); }
         } else if (event->type == SDL_MOUSEWHEEL && (!g_textInput || g_inlineTextInput)) {
@@ -629,6 +662,32 @@ namespace {
             g_pointerFinger = 0;
             g_pointerTouch = 0;
         }
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+        else if (event->type == SDL_CONTROLLERTOUCHPADDOWN && !g_pointerDown) {
+            const auto &touch = event->ctouchpad;
+            const c2d::Vector2f pos = controllerTouchpadPosition(touch.x, touch.y);
+            g_pointerController = touch.which;
+            g_pointerControllerTouchpad = touch.touchpad;
+            g_pointerControllerFinger = touch.finger;
+            g_pointerGestureTouch = true;
+            setPointer(pos.x, pos.y, true, true);
+        } else if (event->type == SDL_CONTROLLERTOUCHPADMOTION &&
+                   event->ctouchpad.which == g_pointerController &&
+                   event->ctouchpad.touchpad == g_pointerControllerTouchpad &&
+                   event->ctouchpad.finger == g_pointerControllerFinger) {
+            const c2d::Vector2f pos = controllerTouchpadPosition(event->ctouchpad.x, event->ctouchpad.y);
+            setPointer(pos.x, pos.y, true);
+        } else if (event->type == SDL_CONTROLLERTOUCHPADUP &&
+                   event->ctouchpad.which == g_pointerController &&
+                   event->ctouchpad.touchpad == g_pointerControllerTouchpad &&
+                   event->ctouchpad.finger == g_pointerControllerFinger) {
+            const c2d::Vector2f pos = controllerTouchpadPosition(event->ctouchpad.x, event->ctouchpad.y);
+            setPointer(pos.x, pos.y, false);
+            g_pointerController = -1;
+            g_pointerControllerTouchpad = -1;
+            g_pointerControllerFinger = -1;
+        }
+#endif
 
         // Inline fields receive SDL text separately while ordinary navigation
         // keys still pass through the temporary text-entry mapping.
@@ -750,22 +809,35 @@ namespace pplay::InputMap {
 #endif
     }
 
+#ifdef __LINUX__
+    void setLinuxMouseTouchEmulation(bool enabled) {
+        g_linuxMouseTouchEmulation = enabled;
+    }
+#endif
+
     bool isPointerDown() {
-        return g_pointerDown;
+        return g_pointerDown && !g_pointerConsumeUntilRelease;
     }
 
     bool takePointerDown() {
-        if (!g_pointerPressed) {
+        if (g_pointerConsumeUntilRelease || !g_pointerPressed) {
+            g_pointerPressed = false;
             return false;
         }
         g_pointerPressed = false;
         return true;
     }
 
+    void consumePointerUntilRelease() {
+        if (!g_pointerDown && !g_pointerReleased) return;
+        g_pointerConsumeUntilRelease = true;
+        g_pointerPressed = false;
+    }
+
     bool isPointerFinger() {
         // Pointer coordinates are injected through the common UI path for both mouse
         // and finger input; callers should not transform them a second time.
-        return g_pointerDown;
+        return g_pointerDown && !g_pointerConsumeUntilRelease;
     }
 
     bool isPointerTouch() {
@@ -778,6 +850,12 @@ namespace pplay::InputMap {
 
     bool takePointerUp(c2d::Vector2f *position) {
         if (!g_pointerReleased) {
+            return false;
+        }
+        if (g_pointerConsumeUntilRelease) {
+            g_pointerReleased = false;
+            g_pointerConsumeUntilRelease = false;
+            g_pointerGestureTouch = false;
             return false;
         }
         if (position != nullptr) {
@@ -1064,7 +1142,11 @@ namespace pplay::InputMap {
 
     void setInlineTextInput(bool active) {
         if (!active && !g_inlineTextInput) return;
-        if (active && g_inlineTextInput && g_textInput) return;
+        if (active && g_inlineTextInput && g_textInput) {
+            // The user may have dismissed the software keyboard while keeping focus.
+            SDL_StartTextInput();
+            return;
+        }
         if (active && g_textInput && !g_inlineTextInput) return;
         const bool wasInline = g_inlineTextInput;
         g_inlineTextInput = active;

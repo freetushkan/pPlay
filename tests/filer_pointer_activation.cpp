@@ -36,14 +36,20 @@ int main() {
     Press press;
     assert(begin(press));
     assert(!begin(press)); // OS/controller repeats do not restart the timer.
-    assert(update(press, true, 900) == KeyAction::None);
+    assert(update(press, true, 649) == KeyAction::None);
     assert(press.active);
+    assert(update(press, true, 650) == KeyAction::ContextMenu);
+    assert(press.active); // context menu fires before release
+    assert(update(press, true, 900) == KeyAction::None);
+    assert(update(press, false, 900) == KeyAction::None); // release cannot activate twice
+    assert(!press.active);
+
+    assert(begin(press));
     assert(update(press, false, 649) == KeyAction::Open);
     assert(!press.active);
 
     assert(begin(press));
-    assert(!begin(press));
-    assert(update(press, false, 650) == KeyAction::ContextMenu);
+    assert(update(press, false, 650) == KeyAction::None); // release never substitutes for the hold event
     assert(!press.active);
 
     assert(begin(press));

@@ -55,3 +55,25 @@ assert "void MenuMainOptionsSubmenu::refreshValues()" in submenu
 assert 'addSubmenu(name + " timeout"' in main
 assert "Submenu::MenuType::Adjust, 1.0f, 300.0f, 5.0f" in main
 print("PASS network setting changes preserve the focused row when menu structure is unchanged")
+
+
+# Pointer clicks away from an inline editor hide its popup without dropping focus.
+text_input_header = read("src/ui/text_input.h")
+text_input = read("src/ui/text_input.cpp")
+dialog = read("src/ui/dialog.cpp")
+assert "void hideSuggestions();" in text_input_header
+hide_start = text_input.find("void TextInput::hideSuggestions()")
+focus_start = text_input.find("void TextInput::setFocused(", hide_start)
+assert hide_start >= 0 and focus_start > hide_start
+hide_method = text_input[hide_start:focus_start]
+assert "suggestionsVisible = false;" in hide_method
+assert "historyActive = false;" in hide_method
+assert "setFocused(false)" not in hide_method
+pointer_start = dialog.find("if ((keys & pplay::InputMap::PointerDown)")
+pointer_end = dialog.find("\n    if (keys & Input::Touch)", pointer_start)
+assert pointer_start >= 0 and pointer_end > pointer_start
+pointer_down = dialog[pointer_start:pointer_end]
+assert "hideInputSuggestionsExcept" in pointer_down
+assert "input->hideSuggestions()" in pointer_down
+assert "hideInputSuggestionsExcept(rows.size())" in pointer_down
+print("PASS dialog pointer clicks outside an input dismiss suggestions without resetting editor focus")

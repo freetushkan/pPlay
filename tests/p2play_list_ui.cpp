@@ -52,8 +52,13 @@ int main() {
     assert(catalogTagTranslationKey("movies") == "Movies");
     assert(catalogTagTranslationKey("MovieUHD") == "Movies UHD");
     assert(catalogTagTranslationKey("series") == "Series");
-    assert(catalogTagTranslationKey("CartoonMovie") == "Cartoons");
-    assert(catalogTagTranslationKey("DocSeries") == "Documentaries");
+    assert(catalogTagTranslationKey("CartoonMovie") == "Cartoon Movies");
+    assert(catalogTagTranslationKey("cartoonseries") == "Cartoon Series");
+    assert(catalogTagTranslationKey("  CARTOONMOVIE  ") == "Cartoon Movies");
+    assert(catalogTagTranslationKey("cartoons") == "Cartoons");
+    assert(catalogTagTranslationKey("DocMovie") == "Documentary Movies");
+    assert(catalogTagTranslationKey("DocSeries") == "Documentary Series");
+    assert(catalogTagTranslationKey("documentaries") == "Documentaries");
     assert(catalogTagTranslationKey("tv") == "TV");
     assert(catalogTagTranslationKey("Music") == "Music");
     assert(catalogTagTranslationKey("Other") == "Other");

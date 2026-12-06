@@ -56,9 +56,9 @@ public:
         ResetFolder,
         WatchedFolder,
         EditP2PlayTitle,
-        EditP2PlayCategory,
+        EditP2PlayMark,
         SearchP2PlayPoster,
-        SetP2PlayCategory,
+        SetP2PlayMark,
         RemoveP2PlayTorrent,
         RefreshMetadata,
         SetTorrentPoster,
@@ -176,6 +176,10 @@ private:
     c2d::Text *title;
     c2d::Sprite *poster;
     c2d::RectangleShape *posterFrame;
+    c2d::RectangleShape *posterPlaceholder;
+    c2d::Text *posterPlaceholderText;
+    c2d::Text *catalogRatingsText;
+    std::string catalogRatings;
     c2d::Text *detailsText;
     c2d::RectangleShape *scrollBar;
     KeyHints *hints;

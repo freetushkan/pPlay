@@ -39,6 +39,10 @@ namespace pplay::InputMap {
 
     // after the renderer creation
     void setup(c2d::Input *input);
+#ifdef __LINUX__
+    // Debug option: route mouse gestures through the same path as touch input.
+    void setLinuxMouseTouchEmulation(bool enabled);
+#endif
 
     // keys pressed since the last call (media keys...)
     unsigned int takePending();
@@ -54,6 +58,8 @@ namespace pplay::InputMap {
     // mouse / finger pointer state; PointerUp is consumed once by the UI
     bool isPointerDown();
     bool takePointerDown();
+    // Discard the active pointer gesture through physical release (long-press consumption).
+    void consumePointerUntilRelease();
     bool isPointerFinger();
     bool isPointerTouch();
     c2d::Vector2f pointerPosition();

@@ -59,6 +59,8 @@ public:
     int getSelectionIndex() const { return item_index; }
 
     bool isDetailsFocused() const { return details != nullptr && details->isFocused(); }
+    bool isSelectionPressActive() const { return selectPress.active; }
+    bool isSelectionPressConsumed() const { return selectPress.longPressTriggered; }
 
     virtual void clearHistory();
 
@@ -130,8 +132,8 @@ private:
     void openP2PlayPosterSearchDialog(const std::string &contextPath, const std::string &hash,
                                       const std::string &initialTitle);
     void rebuildP2PlayPosterSearchDialog();
-    void openP2PlayCategoryDialog(const std::string &contextPath, const std::string &hash);
-    void rebuildP2PlayCategoryDialog();
+    void openP2PlayMarkDialog(const std::string &contextPath, const std::string &hash);
+    void rebuildP2PlayMarkDialog();
     void rebuildP2PlaySearchDialog();
     void openP2PlayListSelection();
     void rebuildP2PlayListSelection();
@@ -169,7 +171,7 @@ private:
     struct P2PlayPosterSuggestion { std::string title, id, label; int year = 0; };
     enum class P2PlayDialogMode {
         None, Search, SearchLists, ManageLists, ManageListActions, ManagePolicy, SortFilter, Add,
-        TorrentDetails, PosterSearch, SetCategory
+        TorrentDetails, PosterSearch, SetMark
     };
 
     virtual void enter(int index);
@@ -229,9 +231,9 @@ private:
     P2PlayDialogMode p2playDialogMode = P2PlayDialogMode::None;
     std::string p2playDialogContext, p2playSearchQuery, p2playSearchFocusName,
                 p2playManageKey, p2playManageListsError, p2playDetailsHash,
-                p2playDialogTorrentHash, p2playPosterTitle, p2playCategoryValue;
+                p2playDialogTorrentHash, p2playPosterTitle, p2playMarkValue;
     std::vector<P2PlayPosterSuggestion> p2playPosterSuggestions;
-    std::vector<std::string> p2playDialogCategories;
+    std::vector<std::string> p2playDialogMarks;
     std::string p2playSearchHistoryKey, p2playSearchHistoryFile;
     std::vector<std::string> p2playSearchHistory;
     int p2playSearchFocusId = -1;
@@ -240,9 +242,9 @@ private:
     bool p2playDetailsReturnToSearch = false;
     bool p2playSearchPerformed = false;
     bool p2playManageReturnToListSelection = false;
-    std::string p2playFilterQuery, p2playFilterCategory = "", p2playFilterSort = "date",
+    std::string p2playFilterQuery, p2playFilterMark = "", p2playFilterSort = "date",
                 p2playFilterOrder = "desc";
-    std::vector<std::string> p2playSelectedLists, p2playCategories, p2playPolicyShards,
+    std::vector<std::string> p2playSelectedLists, p2playMarks, p2playPolicyShards,
                               p2playPolicyShardNames;
     std::vector<P2PlayDialogList> p2playDialogLists;
     std::vector<P2PlayDialogResult> p2playDialogResults;
@@ -272,6 +274,7 @@ private:
     bool pointerClickActive = false;
     int pointerSelectionAtDown = 0;
     bool pointerTouchGesture = false;
+    bool pointerLongPressTriggered = false;
     bool pointerDetailsFocusedAtDown = false;
     c2d::C2DClock selectPressClock;
     pplay::FilerKeyActivation::Press selectPress;

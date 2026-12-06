@@ -11,6 +11,7 @@ package com.freetushkan.pplay;
 import android.Manifest;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -42,6 +43,8 @@ import android.text.InputType;
 import android.util.Log;
 import android.util.DisplayMetrics;
 import android.view.WindowManager;
+import android.view.View;
+import android.view.WindowInsets;
 import android.view.KeyEvent;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -545,7 +548,6 @@ public class PPlayActivity extends SDLActivity {
         final CountDownLatch done = new CountDownLatch(1);
         activity.runOnUiThread(() -> {
             final EditText edit = new EditText(activity);
-            final int padding = Math.round(20 * activity.getResources().getDisplayMetrics().density);
             int safeLeft = 0, safeTop = 0, safeRight = 0, safeBottom = 0;
             String safeInsets = getDisplayTextEditorSafeInsets();
             String[] safeParts = safeInsets.split(",");
@@ -555,9 +557,19 @@ public class PPlayActivity extends SDLActivity {
                 try { safeRight = Math.max(0, Integer.parseInt(safeParts[2])); } catch (NumberFormatException ignored) {}
                 try { safeBottom = Math.max(0, Integer.parseInt(safeParts[3])); } catch (NumberFormatException ignored) {}
             }
+            final android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+            activity.getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+            final int usableWidth = Math.max(1, metrics.widthPixels - safeLeft - safeRight);
+            final int usableHeight = Math.max(1, metrics.heightPixels - safeTop - safeBottom);
+            final int padding = Math.max(1, Math.min(
+                    Math.round(20 * activity.getResources().getDisplayMetrics().density),
+                    Math.max(1, Math.min(usableWidth, usableHeight) / 16)));
+            final int safeWidth = Math.max(1, usableWidth - padding * 2);
+            final int safeHeight = Math.max(1, usableHeight - padding * 2);
             edit.setPadding(padding, padding, padding, padding);
             edit.setText(text);
-            edit.setSelection(edit.getText().length());
+            // Keep the first character visible when the system editor opens.
+            edit.setSelection(0);
             edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
             if (multiline) {
                 edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -586,20 +598,17 @@ public class PPlayActivity extends SDLActivity {
                     return false;
                 });
             }
-            if (dialog.getWindow() != null) {
-                dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE |
-                        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            }
             dialog.show();
             if (dialog.getWindow() != null) {
-                android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
-                activity.getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
-                int safeWidth = Math.max(padding * 8,
-                        metrics.widthPixels - safeLeft - safeRight - padding * 2);
-                int safeHeight = Math.max(padding * 8,
-                        metrics.heightPixels - safeTop - safeBottom - padding * 2);
-                edit.setMaxHeight(Math.max(padding * 4, safeHeight - padding * 8));
                 android.view.Window window = dialog.getWindow();
+                // The SDL activity is fullscreen. Android ignores ADJUST_RESIZE on a
+                // fullscreen window, so clear the inherited flag on this editor dialog.
+                window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE |
+                        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                // Clamp content to the actual usable rectangle. A minimum-size floor larger
+                // than the safe area would push the editor beneath rounded corners or cutouts.
+                edit.setMaxHeight(Math.max(1, safeHeight - padding * 6));
                 window.setLayout(safeWidth, WindowManager.LayoutParams.WRAP_CONTENT);
                 // Center in the safe display rectangle, not in the physical panel:
                 // this also accounts for asymmetric cutouts and rounded top/bottom corners.
@@ -679,11 +688,11 @@ public class PPlayActivity extends SDLActivity {
         return insets.length == 4 ? insets[0] + "," + insets[2] : "0,0";
     }
 
-    // Hide keyboard/controller glyphs on touch-first handhelds, but never globally
-    // on Android: TVs and set-top boxes should keep their remote-control hints.
-    public static String showKeyHintsByDefault() {
+    // Device capability detection is separate from the user's Auto/Off/On setting.
+    // Android TV and set-top boxes remain non-touch-first even when they advertise a pointer.
+    public static String isTouchDevice() {
         PPlayActivity activity = instance;
-        if (activity == null) return "1";
+        if (activity == null) return "0";
         android.content.pm.PackageManager pm = activity.getPackageManager();
         boolean television = pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
                 || pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEVISION);
@@ -694,7 +703,7 @@ public class PPlayActivity extends SDLActivity {
         }
         boolean touchscreen = pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
         // Some devices do not advertise touchscreen correctly but do expose safe
-        // insets for their cutout/rounded display. Treat that as a handheld hint too.
+        // insets for a cutout or rounded display. Treat that as a handheld hint too.
         boolean roundedOrCutout = false;
         String[] insets = getDisplayTextEditorSafeInsets().split(",");
         if (insets.length == 4) {
@@ -705,7 +714,56 @@ public class PPlayActivity extends SDLActivity {
                 }
             }
         }
-        return !television && (touchscreen || roundedOrCutout) ? "0" : "1";
+        return !television && (touchscreen || roundedOrCutout) ? "1" : "0";
+    }
+
+    // Default Button hints follows device capability only. The separate Touch mode
+    // setting can force the touch UI on or off independently.
+    public static String showKeyHintsByDefault() {
+        return "1".equals(isTouchDevice()) ? "0" : "1";
+    }
+
+    // Absolute physical Y of the visible software-keyboard top, -1 when hidden,
+    // or -2 when the platform cannot provide a reliable edge.
+    public static String getSoftwareKeyboardTop() {
+        PPlayActivity activity = instance;
+        if (activity == null) return "-2";
+        View decor = activity.getWindow().getDecorView();
+        if (decor == null) return "-2";
+
+        WindowInsets insets = decor.getRootWindowInsets();
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (insets == null) return "-2";
+            if (!insets.isVisible(WindowInsets.Type.ime())) return "-1";
+        }
+
+        DisplayMetrics metrics = new DisplayMetrics();
+        activity.getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+        final int displayHeight = metrics.heightPixels;
+        if (displayHeight <= 0) return "-2";
+
+        Rect visible = new Rect();
+        decor.getWindowVisibleDisplayFrame(visible);
+        final float density = Math.max(1.0f, activity.getResources().getDisplayMetrics().density);
+        final int occlusionThreshold = Math.max(Math.round(100.0f * density), displayHeight / 6);
+
+        // The visible frame gives the actual edge on both resize and overlay IMEs.
+        if (visible.bottom > 0 && visible.bottom < displayHeight - occlusionThreshold) {
+            return Integer.toString(visible.bottom);
+        }
+
+        // Some Android versions keep the visible frame at the display edge while
+        // reporting the IME via WindowInsets. Use the measured IME inset in that case.
+        if (Build.VERSION.SDK_INT >= 30 && insets != null) {
+            final int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            final int top = displayHeight - imeBottom;
+            if (imeBottom >= occlusionThreshold && top > 0 && top < displayHeight) {
+                return Integer.toString(top);
+            }
+            return "-2";
+        }
+
+        return "-1";
     }
 
     // Safe insets in physical pixels: display cutout and rounded corners on all edges.

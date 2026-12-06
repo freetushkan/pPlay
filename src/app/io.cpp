@@ -477,6 +477,22 @@ int Io::smbBuffer(const std::string &url) {
     return index > 0 ? config->getOption(PPLAYConfig::networkSmbBufferOption(index))->getInteger() : 10;
 }
 
+int Io::mpvBuffer(const std::string &url) {
+    const DeviceType device = getDeviceType(url);
+    const NetworkType type = getNetworkType(url);
+    if (device == DeviceType::Smb || type == NetworkType::Smb || type == NetworkType::P2PlayEmbedded ||
+        isEmbeddedNetwork(url) || c2d::Utility::startWith(url, "smb://") ||
+        c2d::Utility::startWith(url, "smb2://")) {
+        return 10;
+    }
+    const int index = findNetwork(url, false);
+    if (index > 0 && config != nullptr) {
+        return std::max(10, std::min(CACHE_MB_MAX,
+            config->getOption(PPLAYConfig::networkBufferOption(index))->getInteger()));
+    }
+    return 150;
+}
+
 std::string Io::withCredentials(const std::string &url) {
     std::string user, password;
     bool http = c2d::Utility::startWith(url, "http://") || c2d::Utility::startWith(url, "https://");
@@ -729,6 +745,12 @@ bool Io::writeText(const std::string &path, const std::string &text) {
 
 Io::~Io() {
     P2PlayEmbedded::shutdown();
+#ifdef __SWITCH__
+    Utility::shutdownStage("Io destructor: Http::cleanup");
+    Utility::shutdownStage(Http::cleanup()
+                                   ? "Io destructor: Http::cleanup complete"
+                                   : "Io destructor: Http::cleanup failed");
+#endif
     if (g_io == this) {
         g_io = nullptr;
     }

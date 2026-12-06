@@ -30,6 +30,8 @@
 #include "desktop_window.h"
 #include "pointer_transform.h"
 #include "modal_bounds.h"
+#include "touch_mode.h"
+#include "safe_area.h"
 #if defined(__LINUX__) || defined(__PS5__) || defined(__SWITCH__) || defined(__ANDROID__)
 #include "crashlog.h"
 #endif
@@ -52,8 +54,43 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     pplayIo->setConfig(config);
     setClearColor(COLOR_BG);
 
-    // Keep the rendering reference scale separate from the optional touch-size multiplier.
-    baseScaling = {Main::getSize().x / 1280.0f, Main::getSize().y / 720.0f};
+    // Keep the original display dimensions for scale calculation and video. Android
+    // may narrow only the logical UI layout rectangle, without scaling the content.
+    baseSize = Main::getSize();
+    baseScaling = {baseSize.x / 1280.0f, baseSize.y / 720.0f};
+#ifdef __ANDROID__
+    const float manualLeftDp = std::max(0.0f, config->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat());
+    const float manualRightDp = std::max(0.0f, config->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat());
+    const bool manualMargins = manualLeftDp > 0.001f || manualRightDp > 0.001f;
+    auto *automaticSafeArea = config->getOption(OPT_ANDROID_SAFE_AREA);
+    if (manualMargins && automaticSafeArea->getInteger() != 0) {
+        automaticSafeArea->setType(c2d::config::Option::Type::Integer);
+        automaticSafeArea->setInteger(0);
+        config->save();
+    }
+
+    if (manualMargins) {
+        horizontalInsets = Platform::manualSideMargins(manualLeftDp, manualRightDp,
+                                                        baseSize.x, baseSize.y);
+        androidGlobalMarginsApplied = true;
+    } else if (automaticSafeArea->getInteger() != 0) {
+        horizontalInsets = Platform::safeSideInsets(baseSize.x, baseSize.y, true);
+        androidGlobalMarginsApplied = true;
+    }
+
+    const auto layout = pplay::SafeArea::horizontal(baseSize.x,
+                                                     horizontalInsets.x, horizontalInsets.y);
+    horizontalInsets = {layout.offsetX, baseSize.x - layout.offsetX - layout.width};
+    Main::setSize(layout.width, baseSize.y);
+    Main::setPosition(layout.offsetX, 0.0f);
+    pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                        "Android: global horizontal margins left=" + std::to_string(horizontalInsets.x) +
+                        " right=" + std::to_string(horizontalInsets.y) +
+                        (manualMargins ? " (manual)" :
+                         androidGlobalMarginsApplied ? " (display safe area)" : " (off)"));
+    // The unused strips outside the shared UI/video viewport must be black.
+    if (androidGlobalMarginsApplied) setClearColor(Color::Black);
+#endif
 #ifdef __ANDROID__
     if (config->needsDpiScale()) {
         const float dpiScale = Platform::interfaceScale();
@@ -69,10 +106,23 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     osdScale = config->getOption(OPT_OSD_SCALE)->getFloat();
     menuScale = config->getOption(OPT_MENU_SCALE)->getFloat();
     scaling = {baseScaling.x * uiScaleApplied, baseScaling.y * uiScaleApplied};
+#ifdef __ANDROID__
+    androidTouchDetected = Platform::isAndroidTouchDevice();
+    const int touchSetting = config->getOption(OPT_ANDROID_TOUCH_MODE)->getInteger();
+    const char *touchName = touchSetting > 0 ? "On" : (touchSetting == 0 ? "Off" : "Auto");
+    pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                        std::string("pPlay ") + APP_VERSION_FULL + ": Android touch mode=" + touchName +
+                        ", detected=" + (androidTouchDetected ? "true" : "false") +
+                        ", effective=" + (androidTouchModeEnabled() ? "true" : "false"));
+#endif
     pplay::Utility::log(pplay::Utility::LogLevel::Info, "Main: resolution " + std::to_string((int) Main::getSize().x)
                                                                 + "x" + std::to_string((int) Main::getSize().y));
 
     Main::getInput()->setRepeatDelay(INPUT_DELAY);
+#ifdef __LINUX__
+    pplay::InputMap::setLinuxMouseTouchEmulation(
+            config->getOption(OPT_LINUX_MOUSE_TOUCH_EMULATION)->getInteger() != 0);
+#endif
     pplay::InputMap::setup(Main::getInput());
     timer = new C2DClock();
 
@@ -83,7 +133,8 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     statusBox->setLayer(10);
     Main::add(statusBox);
 
-    blackout = new RectangleShape(getSize());
+    blackout = new RectangleShape(getBaseSize());
+    blackout->setPosition(-getHorizontalInsets().x, 0.0f);
     blackout->setFillColor(Color::Black);
     blackout->setLayer(1000);
     blackout->setVisibility(Visibility::Hidden);
@@ -112,7 +163,8 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     Main::add(player);
 
     // under the menus: the rest darkened while one is open
-    dim = new RectangleShape(Main::getSize());
+    dim = new RectangleShape(getBaseSize());
+    dim->setPosition(-getHorizontalInsets().x, 0.0f);
     dim->setFillColor(Color::Transparent);
     dim->setLayer(3);
     Main::add(dim);
@@ -369,7 +421,35 @@ void Main::applyScalesNow() {
     }
 }
 
+#ifdef __ANDROID__
+bool Main::androidTouchModeEnabled() const {
+    return pplay::touchModeEnabled(config->getOption(OPT_ANDROID_TOUCH_MODE)->getInteger(),
+                                   androidTouchDetected);
+}
+#endif
+
+#ifdef __ANDROID__
+bool Main::androidGlobalMarginsActive() const {
+    return androidGlobalMarginsApplied;
+}
+#endif
+
 void Main::applyConfig() {
+#ifdef __LINUX__
+    pplay::InputMap::setLinuxMouseTouchEmulation(
+            config->getOption(OPT_LINUX_MOUSE_TOUCH_EMULATION)->getInteger() != 0);
+#endif
+#ifdef __ANDROID__
+    const bool manualMargins =
+            config->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat() > 0.001f ||
+            config->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat() > 0.001f;
+    auto *automaticSafeArea = config->getOption(OPT_ANDROID_SAFE_AREA);
+    if (manualMargins && automaticSafeArea->getInteger() != 0) {
+        automaticSafeArea->setType(c2d::config::Option::Type::Integer);
+        automaticSafeArea->setInteger(0);
+        config->save();
+    }
+#endif
     pplay::Utility::setLogLevel((pplay::Utility::LogLevel) config->getOption(OPT_LOG_LEVEL)->getInteger());
     int codePage = config->getOption(OPT_TEXT_ENCODING)->getInteger();
     if (codePage != encoding::g_preferred) {
@@ -418,10 +498,9 @@ void Main::applyConfig() {
     }
     applyScales();
 #ifdef __ANDROID__
-    // These margins are independent of the global UI scale and should apply live.
+    if (filer != nullptr) filer->applySafeInsets();
     if (statusBox != nullptr) statusBox->applyScale();
     if (statusBar != nullptr) statusBar->applyScale();
-    if (filer != nullptr) filer->applySafeInsets();
 #endif
     if (pplay::I18n::current() != c2d::Utility::toLower(config->getOption(OPT_LANGUAGE)->getString())) {
         setLanguage(config->getOption(OPT_LANGUAGE)->getString());
@@ -463,9 +542,21 @@ bool Main::onInput(c2d::Input::Player *players) {
     if (players[0].buttons & (Input::Touch | pplay::InputMap::PointerUp |
                               pplay::InputMap::PointerContext)) {
         players[0].touch = pplay::DesktopWindow::mapPointer(players[0].touch);
+#ifdef __ANDROID__
+        if (androidGlobalMarginsApplied) {
+            players[0].touch.x = pplay::SafeArea::toLogicalX(
+                    players[0].touch.x,
+                    {horizontalInsets.x, getSize().x});
+        }
+#endif
         if (pplay::InputMap::takePointerDown()) {
             players[0].buttons |= pplay::InputMap::PointerDown;
         }
+    }
+    // A held confirm that already opened a long-press context menu must not
+    // leak into that dialog and activate its initial selection.
+    if (filer != nullptr && filer->isSelectionPressConsumed()) {
+        players[0].buttons &= ~Input::A;
     }
     // (a press handled: not given again as missed)
     pplay::InputMap::noteSeen(players[0].buttons);
@@ -539,7 +630,10 @@ void Main::onUpdate() {
                                  && !filer->isDetailsFocused();
     pplay::InputMap::setFilerNavigation(filerNavigation);
     // Keep pointer motion live; the usual key repeat would otherwise suppress swipes.
-    getInput()->setRepeatDelay(pplay::InputMap::isPointerDown() ? 0 : pplay::InputMap::repeatDelay(heldMs));
+    const bool selectionPressPending = filer != nullptr && filer->isSelectionPressActive();
+    getInput()->setRepeatDelay(
+        pplay::InputMap::isPointerDown() || selectionPressPending
+            ? 0 : pplay::InputMap::repeatDelay(heldMs));
     // the keys of this frame: a new press fires at once, a held one after the delay
     bool held = oldKeys != 0 && heldMs >= REPEAT_DELAY / 2;
 
@@ -785,9 +879,12 @@ void Main::quit() {
     }
     pplay::Utility::shutdownStage("Main::quit: save location/session", true);
     // USB stays mounted until playback and background IO have stopped.
+    pplay::Utility::shutdownStage("Main::quit: syncLastLocation");
     syncLastLocation();
     // the playing file reopened at the next start (paused)
+    pplay::Utility::shutdownStage("Main::quit: keepSession");
     keepSession();
+    pplay::Utility::shutdownStage("Main::quit: config->save");
     config->save();
     exit = true;
     pplay::Utility::shutdownStage("Main::quit: request player stop");
@@ -973,6 +1070,10 @@ int main(int argc, char *argv[]) {
     pplay::Utility::setLogLevel((pplay::Utility::LogLevel) config->getOption(OPT_LOG_LEVEL)->getInteger());
     encoding::setPreferred(config->getOption(OPT_TEXT_ENCODING)->getInteger());
     pplay::Utility::setLogHeader("pPlay " APP_VERSION_FULL " on " + pplay::Platform::name());
+#ifdef APP_SOURCE_COMMIT
+    pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                        "Source commit: https://github.com/freetushkan/pPlay/commit/" APP_SOURCE_COMMIT);
+#endif
 
     // bundled languages, then the user ones
     pplay::I18n::setSearchPaths({io->getRomFsPath() + "lang", io->getDataPath() + "lang"});

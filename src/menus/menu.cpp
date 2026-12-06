@@ -245,11 +245,21 @@ bool Menu::onInput(c2d::Input::Player *players) {
             return true;
         } else if (pointerButton >= 0 && pointerButton < (int) buttons.size()
                    && buttons[pointerButton]->item.slider >= 0) {
-            // A first focus tap on a slider never changes the value or turns into
-            // a menu-scroll gesture if the pointer moves before release.
-            pointerDragging = pointerDragging
-                    || std::fabs(touch.x - pointerStart.x) > 12 * main->getMenuScaling().x
-                    || std::fabs(touch.y - pointerStart.y) > 12 * main->getMenuScaling().y;
+            // A first focus tap does not change the slider. A vertical swipe still
+            // belongs to the menu's scroll container instead of being swallowed.
+            const float dx = touch.x - pointerStart.x;
+            const float dy = touch.y - pointerLast.y;
+            const float distance = touch.y - pointerStart.y;
+            const Vector2f scaling = main->getMenuScaling();
+            pointerDragging = pointerDragging || std::fabs(dx) > 12 * scaling.x
+                    || std::fabs(distance) > 12 * scaling.y;
+            if (pointerDragging) {
+                const float height = itemHeight();
+                const float maxOffset = static_cast<float>(
+                    std::max(0, topButtonCount() - visibleSlots())) * height;
+                scrollOffset = std::max(0.0f, std::min(maxOffset, scrollOffset - dy));
+                updateScroll();
+            }
             pointerLast = touch;
             return true;
         } else {

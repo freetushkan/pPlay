@@ -34,7 +34,6 @@ namespace pplay::P2Play {
         bool useDisk = false;
         bool diskCacheEnabled = false;
         int64_t diskCacheSize = 8ll << 30;
-        bool cacheListsInMemory = true;
         bool disableMeshDirectory = false;
         bool disableTcp = false;
         bool disableUtp = false;
@@ -96,6 +95,7 @@ namespace pplay::P2Play {
         int64_t recordBytes = 0;
     };
     std::string discoverPath(const std::string &contextPath, const std::string &query);
+    std::string catalogCategoriesPath(const std::string &contextPath);
     std::string catalogPath(const std::string &contextPath, const std::string &key);
     bool getListPolicy(const std::string &contextPath, const std::string &key, int timeout,
                        ListPolicy *policy, std::string *error);
@@ -184,7 +184,7 @@ namespace pplay::P2Play {
     bool deleteUser(const std::string &contextPath, const std::string &userId,
                     int timeout, std::string *error);
     struct LibraryTorrent {
-        std::string hash, title, category;
+        std::string hash, title, marks;
         std::vector<std::string> tags;
         double imdbRating = 0.0, kinopoiskRating = 0.0;
         int64_t imdbVotes = 0, kinopoiskVotes = 0, metadataUpdated = 0;
@@ -195,7 +195,7 @@ namespace pplay::P2Play {
     };
     struct LibraryQuery {
         std::string query;
-        std::string category; // empty: all; "none": uncategorized; otherwise exact category
+        std::string marks; // empty: all; "none": unmarked; otherwise exact mark
         std::string sort = "date";
         std::string order = "desc";
         int offset = 0;
@@ -213,11 +213,11 @@ namespace pplay::P2Play {
     // Latest byte/sec sample from the account-scoped library listing cache.
     bool libraryDownloadSpeed(const std::string &path, double *bytesPerSecond);
     bool libraryUploadSpeed(const std::string &path, double *bytesPerSecond);
-    bool getLibraryCategories(const std::string &contextPath, int timeout, std::vector<std::string> *categories,
+    bool getLibraryMarks(const std::string &contextPath, int timeout, std::vector<std::string> *marks,
                               std::string *error);
     bool updateTorrent(const std::string &contextPath, const std::string &hash,
                        const std::string &title, bool updateTitle,
-                       const std::string &category, bool updateCategory,
+                       const std::string &marks, bool updateMarks,
                        int timeout, std::string *error);
     bool getMetadataSuggestions(const std::string &contextPath, const std::string &title,
                                 int timeout, std::vector<MetadataSuggestion> *suggestions,

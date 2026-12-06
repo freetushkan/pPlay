@@ -35,6 +35,7 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
 
     main = _main;
 
+    // Video, OSD and the rest of the interface share the same safe viewport.
     Vector2f pos = main->getSize();
     Player::setPosition(pos);
     Player::setOrigin(Origin::BottomRight);
@@ -89,7 +90,7 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
     info_text->setOutlineColor(COLOR_GRAY_DARK);
     info_text->setOutlineThickness(3.0f);
     info_text->setLineSpacingModifier((int) (4 * main->getScaling().y));
-    info_text->setPosition((20 * main->getScaling().x), (60 * main->getScaling().y));
+    info_text->setPosition(20 * main->getScaling().x, 60 * main->getScaling().y);
     info_text->setVisibility(Visibility::Hidden);
     info_text->setLayer(3);
     add(info_text);
@@ -100,7 +101,8 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
     info_keys->setOutlineThickness(3.0f);
     info_keys->setLineSpacingModifier((int) (4 * main->getScaling().y));
     info_keys->setOrigin(Origin::TopRight);
-    info_keys->setPosition(Player::getSize().x - (20 * main->getScaling().x), (60 * main->getScaling().y));
+    info_keys->setPosition(Player::getSize().x - 20 * main->getScaling().x,
+                            60 * main->getScaling().y);
     info_keys->setVisibility(Visibility::Hidden);
     info_keys->setLayer(3);
     add(info_keys);
@@ -292,6 +294,8 @@ bool Player::load(const MediaFile &f, bool firstTry, const std::string &options)
     mpv_set_property_string(mpv->getHandle(), "aid", "auto");
 
     pplay::Utility::log(pplay::Utility::LogLevel::Debug, "Player::load effective_url=" + path + " options=" + opts);
+    // Apply this network's MPV memory cap before opening the stream.
+    mpv->setCache(io != nullptr ? io->mpvBuffer(f.path) : 150);
     int res = mpv->load(path, Mpv::LoadType::Replace, opts);
     if (res != 0) {
         pplay::Utility::log(pplay::Utility::LogLevel::Error, "Player::load error code=" + std::to_string(res) + " msg="
@@ -686,6 +690,7 @@ void Player::setFullscreen(bool fs, bool hide) {
         main->getStatusBar()->setVisibility(Visibility::Visible, true);
         setVisibility(Visibility::Visible, true);
         tweenScale->play(TweenDirection::Forward);
+        // The player frame and video stay inside Main's horizontal safe viewport.
         tweenPosition->setFromTo(getPosition(), main->getSize(), 0.5f);
         tweenPosition->play(TweenDirection::Forward, true);
         osd->peek();
@@ -777,8 +782,6 @@ void Player::applyConfig() {
     int dither = main->getConfig()->getOption(OPT_DITHER)->getInteger();
     mpv_set_property_string(mpv->getHandle(), "dither", dither == 0 ? "no" : dither == 1 ? "ordered" : "fruit");
     mpv_set_property_string(mpv->getHandle(), "dither-depth", dither == 0 ? "no" : "auto");
-    mpv->setCache(main->getConfig()->getOption(OPT_CACHE_SECS)->getInteger(),
-                  main->getConfig()->getOption(OPT_CACHE_MB)->getInteger());
     // takes effect from the next file
     // the accent color, the setting
     updateAudioScreen();

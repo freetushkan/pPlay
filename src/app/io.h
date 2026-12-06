@@ -133,6 +133,9 @@ namespace pplay {
         // Samba: the read ahead (MB)
         int smbBuffer(const std::string &url);
 
+        // MPV demux memory for this stream (10 MiB when a protocol has its own buffer).
+        int mpvBuffer(const std::string &url);
+
         // http(s) / ftp: the url with them (encoded), TS Silo: with its token, else as is
         std::string withCredentials(const std::string &url);
 

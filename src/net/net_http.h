@@ -42,6 +42,9 @@ namespace pplay::Http {
     // call once (not thread safe)
     void init();
 
+    // release shared connections and global curl resources after all requests stop
+    bool cleanup();
+
     Response perform(const Request &request);
 
     Response get(const std::string &url, int timeout);

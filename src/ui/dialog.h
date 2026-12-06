@@ -1,6 +1,7 @@
 #ifndef PPLAY_DIALOG_H
 #define PPLAY_DIALOG_H
 
+#include <chrono>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -27,6 +28,8 @@ struct DialogItem : public pplay::ControlItem {
     std::string payload;
     int column = -1;
     bool trailingValue = false;
+    int maxLines = 0; // zero keeps the default wrapping behaviour
+    float maxWidth = 0.0f; // optional maximum column width in logical pixels
     bool valueLarge = false;
     bool showBackground = true;
     bool heading = false;
@@ -150,10 +153,13 @@ private:
     void applySliderValue(RowView &row, float value, bool commit);
     void clearRows();
     void updateBackdrop();
+    void updateKeyboardAvoidance();
+    void resetKeyboardAvoidance();
     void clearContent();
     int hitRow(const c2d::Vector2f &point) const;
     bool pointerInContent(const c2d::Vector2f &point) const;
 
+    c2d::RectangleShape *backdrop = nullptr;
     RoundRect *surface = nullptr;
     pplay::ClipRect *contentClip = nullptr;
     std::vector<ContentView> contentViews;
@@ -181,6 +187,9 @@ private:
     float dialogHeight = 0;
     float dialogLeft = 0;
     float dialogTop = 0;
+    float keyboardOffsetY = 0.0f;
+    float measuredKeyboardTop = -2.0f;
+    std::chrono::steady_clock::time_point nextKeyboardProbe{};
     int index = 0;
     int visibleSlots = 1;
     int bodyRowCount = 0;

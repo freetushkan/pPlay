@@ -51,13 +51,26 @@ apply_core_patch() {
         exit 1
     fi
 }
-apply_core_patch "$ROOT/ci/patches/p2play-http-shutdown.patch" "HTTP shutdown"
+# Prefer the current core's native, joinable client-worker lifecycle. The pPlay
+# shutdown patch is only for older cores that still need the compatibility fix.
+if grep -q 'struct ClientWorker' "$CORE/src/core/http.hpp" \
+    && grep -q 'void HttpServer::reapWorkers(bool all)' "$CORE/src/core/http.cpp" \
+    && grep -q 'worker->thread.join()' "$CORE/src/core/http.cpp"; then
+    echo "Embedded P2Play already has native joinable HTTP connection workers"
+elif grep -q 'std::mutex m_clientsMutex' "$CORE/src/core/http.hpp" \
+    && grep -q 'FD_SET(m_fd, &readable)' "$CORE/src/core/http.cpp" \
+    && grep -q 'void HttpServer::closeClient(int fd)' "$CORE/src/core/http.cpp"; then
+    echo "Embedded HTTP shutdown compatibility support is already present"
+else
+    apply_core_patch "$ROOT/ci/patches/p2play-http-shutdown.patch" "HTTP shutdown"
+fi
 python3 "$ROOT/ci/patch-p2play-catalog-tags.py" "$CORE"
-"$CORE/ci/boost-headers.sh" "$BOOST_VERSION" "$BOOST"
+bash "$CORE/ci/boost-headers.sh" "$BOOST_VERSION" "$BOOST"
 
 export P2PLAY_EMBEDDED_SOURCE_DIR="$CORE"
 export P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$BOOST"
 if [ -n "${GITHUB_ENV:-}" ]; then
     printf 'P2PLAY_EMBEDDED_SOURCE_DIR=%s\n' "$CORE" >> "$GITHUB_ENV"
     printf 'P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR=%s\n' "$BOOST" >> "$GITHUB_ENV"
+    printf 'P2PLAY_EMBEDDED_PREPARED=1\n' >> "$GITHUB_ENV"
 fi

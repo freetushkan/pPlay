@@ -107,6 +107,13 @@ void TextInput::setSuggestions(const std::vector<std::string> &entries) {
     updateSuggestionSelection();
 }
 
+void TextInput::hideSuggestions() {
+    if (!suggestionsVisible && !historyActive) return;
+    historyActive = false;
+    suggestionsVisible = false;
+    updateSuggestionSelection();
+}
+
 void TextInput::setFocused(bool active) {
     if (focused == active) return;
     focused = active;
@@ -123,6 +130,10 @@ void TextInput::setFocused(bool active) {
     }
     refreshText();
     updateSuggestionSelection();
+}
+
+void TextInput::requestKeyboard() {
+    if (focused) pplay::InputMap::setInlineTextInput(true);
 }
 
 void TextInput::clearSuggestionViews() {

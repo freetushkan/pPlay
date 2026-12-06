@@ -25,6 +25,31 @@ list_ui = read("src/net/p2play_list_ui.h")
 ru = read("data/common/romfs/lang/ru.lang")
 en = read("data/common/romfs/lang/en.lang")
 
+embedded_io = read("src/app/io.cpp")
+assert "Io::~Io()" in embedded_io
+assert "P2PlayEmbedded::shutdown();" in embedded_io
+assert "P2PlayEmbedded::shutdown();" not in main
+print("PASS embedded P2Play shutdown remains owned by Io lifetime, not duplicated in main")
+
+switch_crashlog = read("src/switch/crashlog.cpp")
+cmake = read("CMakeLists.txt")
+workflow = read(".github/workflows/main.yml")
+assert 'set(OPTION_SWITCH_EXCEPTION_HANDLER ON CACHE BOOL' in cmake
+assert "if (OPTION_SWITCH_EXCEPTION_HANDLER)" in cmake
+assert "#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER" in switch_crashlog
+assert "Exception handler: pPlay custom" in switch_crashlog
+assert "Exception handler: libnx default (pPlay handler disabled)" in switch_crashlog
+assert "-DOPTION_SWITCH_EXCEPTION_HANDLER=OFF" not in workflow
+assert "PPLAY_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}" in workflow
+assert "APP_SOURCE_COMMIT" in cmake and "0 12 APP_COMMIT" in cmake
+print("PASS Switch build uses pPlay exception handler and exact source SHA")
+platform = read("src/app/platform.cpp")
+for stage in ("Main::quit: syncLastLocation", "Main::quit: keepSession",
+              "Main::quit: config->save", "Platform::exit: usbExit",
+              "Platform::exit: appletUnhook", "Platform::exit: appletUnlockExit",
+              "Platform::exit: socketExit", "Platform::exit: csrngExit"):
+    assert stage in main or stage in platform
+print("PASS Switch shutdown trace marks each blocking save/teardown stage")
 assert "WaitOverlay *waitOverlay = nullptr;" in main_h
 assert "void showWaitOverlay(const std::string &message);" in main_h
 assert "waitOverlay = new WaitOverlay(this);" in main
@@ -73,20 +98,68 @@ assert "Wait = Пожалуйста, подождите…" in ru
 assert "Wait = Please wait…" in en
 print("PASS tag route classification and English/Russian wait labels are covered")
 
-# The P2Play network root is the library listing. Its service actions are rows,
-# not navigable pseudo-directories; History alone remains a virtual directory.
+# CI entrypoints are called through bash, so Windows worktrees with core.filemode
+# disabled cannot turn a shell-script mode bit into a build failure.
+network_workflow = read(".github/workflows/p2play-network.yml")
+prepare_script = read("ci/prepare-p2play-embedded.sh")
+android_build_script = read("ci/android-build.sh")
+static_deps_script = read("ci/linux-static-deps.sh")
+assert "run: bash ci/prepare-p2play-embedded.sh" in workflow
+assert "run: bash ci/prepare-p2play-embedded.sh" in network_workflow
+assert 'bash ci/linux-static-deps.sh "$PPLAY_STATIC"' in workflow
+assert 'bash ci/linux-static-deps.sh "$PPLAY_STATIC"' in network_workflow
+assert "bash ci/linux-appimage.sh cmake-build" in workflow
+assert "bash ci/linux-appimage.sh cmake-build" in network_workflow
+assert "bash ci/android-build.sh" in workflow
+assert "android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-v3" in workflow
+assert "hashFiles('ci/android-build.sh')" not in workflow
+assert "save-always: true" in workflow
+assert "cache-provider: basic" in workflow
+
+assert 'bash "$CORE/ci/boost-headers.sh"' in prepare_script
+normalized_android_build = "\n".join(line.strip() for line in android_build_script.splitlines())
+assert "scripts/mbedtls.sh\nfi" in normalized_android_build
+assert "bash ./include/download-sdk.sh" in android_build_script
+assert "bash ./include/download-deps.sh" in android_build_script
+assert "bash ./buildall.sh" in android_build_script
+assert "bash ./gradlew --no-daemon assembleRelease" in android_build_script
+assert "bash ./configure --prefix=" in static_deps_script
+assert "chmod +x" not in android_build_script
+print("PASS pPlay CI shell entrypoints do not depend on executable-bit metadata")
+
+# The P2Play network root exposes Add first, History second and library filtering
+# third. Search and category browsing belong inside the Add dialog.
 catalog_root_start = p2play.find("if (parts.empty()) {", p2play.find("getDirList("))
 catalog_root_end = p2play.find('if (parts.size() == 2 && parts[0] == ".p2play")', catalog_root_start)
 catalog_root = p2play[catalog_root_start:catalog_root_end]
-assert 'pplay::tr("History")' in catalog_root
 assert 'pplay::tr("Add torrent")' in catalog_root
-assert 'pplay::tr("Search torrents")' in catalog_root
+assert 'pplay::tr("History")' in catalog_root
 assert 'pplay::tr("Sort and filter")' in catalog_root
+assert catalog_root.index('pplay::tr("Add torrent")') < catalog_root.index('pplay::tr("History")')
+assert catalog_root.index('pplay::tr("History")') < catalog_root.index('pplay::tr("Sort and filter")')
+assert 'pplay::tr("Search torrents")' not in catalog_root
+assert 'pplay::tr("Browse categories")' not in catalog_root
 assert 'virtualPath(context, {".p2play", "progress"})' in catalog_root
 assert 'virtualPath(context, {".p2play", "action", "add-torrent"})' in catalog_root
-assert 'virtualPath(context, {".p2play", "action", "search-torrents"})' in catalog_root
 assert 'virtualPath(context, {".p2play", "action", "filter-library"})' in catalog_root
 assert 'section("catalogs", "Lists");' not in catalog_root
+
+# Continue Watching mirrors GET /api/v1/progress: completed and zero-position
+# records are valid rows (the web UI displays them too).
+progress_start = p2play.find("bool getProgress(")
+progress_end = p2play.find("bool getCurrentUserRank(", progress_start)
+progress_parser = p2play[progress_start:progress_end]
+assert progress_start >= 0 and progress_end > progress_start
+assert 'entry.viewed = item.value("viewed", false);' in progress_parser
+assert 'entry.position' in progress_parser and 'entry.duration' in progress_parser
+history_start = p2play.find('if (parts.size() == 2 && parts[1] == "progress") {')
+history_end = p2play.find('if ((parts.size() == 3 || parts.size() == 4) && parts[1] == "results")', history_start)
+history_listing = p2play[history_start:history_end]
+assert history_start >= 0 and history_end > history_start
+assert "getProgress(context, timeout, &progress, &failure)" in history_listing
+assert "entry.viewed" not in history_listing
+assert "entry.position <= 0" not in history_listing
+assert "progress->push_back" in progress_parser
 assert "if (parts.empty() || (parts.size() >= 2 && parts[1] == \"library\"))" in p2play
 pagination_start = p2play.find("// The API caps each page at 1000 rows.")
 pagination_end = p2play.find("if (!parts.empty() && pplay::P2PlayActivity::isLibraryListing(parts))", pagination_start)
@@ -104,6 +177,10 @@ dialog_header = read("src/filer/p2play_dialog.h")
 dialog_impl = read("src/filer/p2play_dialog.cpp")
 shared_dialog_header = read("src/ui/dialog.h")
 shared_dialog_impl = read("src/ui/dialog.cpp")
+keyboard_avoidance = read("src/ui/keyboard_avoidance.h")
+platform_header = read("src/app/platform.h")
+platform_impl = read("src/app/platform.cpp")
+android_activity = read("android/app/src/main/java/com/freetushkan/pplay/PPlayActivity.java")
 text_input_header = read("src/ui/text_input.h")
 text_input_impl = read("src/ui/text_input.cpp")
 input_map_header = read("src/app/input_map.h")
@@ -241,6 +318,21 @@ assert "struct DialogContentBlock" in shared_dialog_header
 assert "pplay::ClipRect *contentClip" in shared_dialog_header
 assert "Dialog::layoutContent" in shared_dialog_impl
 assert "void Dialog::updateContentScroll()" in shared_dialog_impl
+assert "void Dialog::updateKeyboardAvoidance()" in shared_dialog_impl
+assert "KeyboardAvoidance::offset(" in shared_dialog_impl
+assert "Platform::softwareKeyboardTop(" in shared_dialog_impl
+assert "Prepare the fallback before SDL starts a platform keyboard" in shared_dialog_impl
+assert "backdrop->setPosition(0.0f, -keyboardOffsetY)" in shared_dialog_impl
+assert "backdrop->setVisibility(Visibility::Hidden, false)" in shared_dialog_impl
+assert "backdrop->setVisibility(Visibility::Visible, false)" in shared_dialog_impl
+assert "void Dialog::clearSpotlightRect()" in shared_dialog_impl
+assert "resetKeyboardAvoidance();" in shared_dialog_impl
+assert "float softwareKeyboardTop(float uiWidth, float uiHeight);" in platform_header
+assert "return -2.0f;" in platform_impl[platform_impl.find("float softwareKeyboardTop"):platform_impl.find("c2d::Vector2f safeSideInsets")]
+assert "UnknownKeyboardTop" in keyboard_avoidance and "HiddenKeyboardTop" in keyboard_avoidance
+assert "WindowInsets.Type.ime()" in android_activity
+assert "getWindowVisibleDisplayFrame(visible)" in android_activity
+assert "getSoftwareKeyboardTop" in android_activity
 assert "void Dialog::jumpToEnd()" in shared_dialog_impl
 assert "contentCanScroll" in shared_dialog_impl
 assert "pointerDown = pointerDragging = pointerContent = false;" in shared_dialog_impl
@@ -292,13 +384,23 @@ assert "pplay::P2Play::addCatalogRecord" in details_actions
 assert "std::string paragraph;" in details_dialog
 assert "flushParagraph();" in details_dialog
 print("PASS Search list counts, split result values, Search/Close footer and rich scrollable torrent details are covered")
+assert "manage-list-description" in dialog_workflow
+assert "descriptionCell.maxLines = 2;" in dialog_workflow
+assert "descriptionCell.maxWidth = 220.0f;" in dialog_workflow
+assert "getLibraryMarks(" in p2play
+assert '/api/v1/library/marks' in p2play
+assert 'route += "&mark="' in p2play
+assert 't.marks = item.value("marks", item.value("category", std::string()));' in p2play
+assert "openP2PlayMarkDialog" in dialog_workflow
+assert "P2PlayDialogMode::SetMark" in dialog_workflow
+assert "p2playFilterMark" in dialog_workflow
 
 sort_start = dialog_workflow.find("void Filer::rebuildP2PlaySortFilterDialog()")
 sort_end = dialog_workflow.find("void Filer::openP2PlayAddDialog(", sort_start)
 sort_dialog = dialog_workflow[sort_start:sort_end]
 assert sort_dialog.count("Position::Footer, {}, 0, 2") == 3
 assert 'p2playDialogRow("filter-query"' in sort_dialog
-assert 'p2playDialogRow("filter-category"' in sort_dialog
+assert 'p2playDialogRow("filter-mark"' in sort_dialog
 assert 'p2playDialogRow("filter-sort"' in sort_dialog
 assert 'p2playDialogRow("filter-order"' in sort_dialog
 filter_actions_start = dialog_workflow.find("if (p2playDialogMode == P2PlayDialogMode::SortFilter)")
@@ -307,7 +409,7 @@ filter_actions = dialog_workflow[filter_actions_start:filter_actions_end]
 assert 'values = {"", "none"}' in filter_actions
 assert 'values = {"date", "title", "size"}' in filter_actions
 assert 'p2playFilterOrder == "asc" ? "desc" : "asc"' in filter_actions
-assert 'query.category = p2playFilterCategory;' in filter_actions
+assert 'query.marks = p2playFilterMark;' in filter_actions
 assert 'query.sort = p2playFilterSort;' in filter_actions
 assert 'query.order = p2playFilterOrder;' in filter_actions
 assert 'setLibraryQuery(p2playDialogContext, query)' in filter_actions
@@ -340,7 +442,8 @@ assert "p2playStableDialogId" in dialog_workflow
 manage_start = dialog_workflow.find("void Filer::rebuildP2PlayManageListsDialog")
 manage_end = dialog_workflow.find("void Filer::startP2PlayManageListsRefresh", manage_start)
 manage_dialog = dialog_workflow[manage_start:manage_end]
-assert 'name.column = 0;' in manage_dialog and 'statusCell.column = 1;' in manage_dialog
+assert 'name.column = 0;' in manage_dialog and 'descriptionCell.column = 1;' in manage_dialog
+assert 'statusCell' not in manage_dialog
 assert 'subscription.column = 2;' in manage_dialog and 'configure.column = 3;' in manage_dialog
 assert 'pplay::tr(list.subscribed ? "Unsubscribe" : "Subscribe")' in manage_dialog
 assert 'list.subscribed, Position::Body' in manage_dialog
@@ -354,10 +457,14 @@ assert "openP2PlayManageLists(true);" in dialog_workflow
 assert "generation == p2playManageListsRefreshGeneration.load()" in dialog_workflow
 assert "std::lock_guard<std::mutex> lock(p2playManageListsRefreshMutex);" in dialog_workflow
 assert "preserveSelection" in dialog_header
+assert "preserveVisibleSelection" in shared_dialog_impl
+assert "dialogLimitedText" in shared_dialog_impl
+assert "descriptionCell.maxLines = 2;" in dialog_workflow
+assert "descriptionCell.maxWidth = 220.0f;" in dialog_workflow
 print("PASS Manage lists refreshes in the background and rebuilds rows with stable focus identity")
 
 modules = read("src/main_modules.cpp")
-p2play_impl = read("src/net/p2play.cpp")
+p2play = read("src/net/p2play.cpp")
 assert "P2Play::isLibraryListingPath(path)" in modules
 assert "P2Play::isLibraryDirectoryPath(path)" in modules
 assert "P2Play::isLibraryListingPath(currentPath)" in modules
@@ -365,14 +472,26 @@ assert "P2Play::isLibraryDirectoryPath(currentPath)" in modules
 assert 'config->getOption(lastOption)->setString(path);' in modules
 print("PASS P2Play startup restoration and saved location are restricted to the library")
 
+p2play_list_ui = read("src/net/p2play_list_ui.h")
+assert 'parts[1] == "tags"' in p2play
+assert '"/api/v1/catalog/tags"' in p2play
+assert 'catalogTagTranslationKey(tag)' in p2play
+assert 'virtualPath(root, {".p2play", "tags"})' in p2play
+assert "visibleCatalogTags(rawTags)" in p2play
+assert 'inline bool isP2PlayVirtualDirectory' in p2play_list_ui
+assert 'parts[1] != "action" && parts[1] != "file"' in p2play_list_ui
+restore_directory = p2play[p2play.find("std::string directoryForRestore("):
+                                p2play.find("std::string directoryIcon(")]
+assert 'return pplay::P2PlayListUi::isP2PlayVirtualDirectory(parts) ? path : root;' in restore_directory
+
 restore_helper = modules[modules.find("static std::string p2playRestoreLocation("):
                          modules.find("void Main::showLast()")]
 assert "pplay::P2Play::directoryForRestore(sourcePath)" in restore_helper
 assert "P2Play::isLibraryListingPath(path)" in restore_helper
 assert "P2Play::isLibraryDirectoryPath(path)" in restore_helper
 
-restore_directory = p2play_impl[p2play_impl.find("std::string directoryForRestore("):
-                                p2play_impl.find("std::string directoryIcon(")]
+restore_directory = p2play[p2play.find("std::string directoryForRestore("):
+                                p2play.find("std::string directoryIcon(")]
 assert 'if (parts[1] == "file")' in restore_directory
 assert "libraryDirectoryForFile(path)" in restore_directory
 assert 'if (parts[1] == "action")' in restore_directory
@@ -513,17 +632,25 @@ assert "contextMenu->close();" in filer_source
 assert "selectedRowBounds()" in filer_source
 pointer_release = filer_source[filer_source.find("if (keys & pplay::InputMap::PointerUp)"):
                                filer_source.find("if (player->isMiniatureSelected())")]
-assert "const bool touchGesture = pointerTouchGesture;" in pointer_release
-assert "const bool longPress = touchGesture &&" in pointer_release
-assert "pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS" in pointer_release
+assert "const bool longPressTriggered = pointerLongPressTriggered;" in pointer_release
+assert "Long presses are dispatched from onUpdate at the threshold" in pointer_release
+assert "if (longPressTriggered) return true;" in pointer_release
+assert "const bool longPress = touchGesture &&" not in pointer_release
+assert "pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS" not in pointer_release
 assert "const bool doubleClick = !touchGesture && pointerClickActive &&" in pointer_release
 assert "pointerClickIndex == fileIndex" in pointer_release
 assert "FilerPointerActivation::resolve(" in pointer_release
 assert "rowWasFocused = fileIndex == selectionAtDown && !detailsFocusedAtDown" in pointer_release
 assert "opensImmediately(row)" in pointer_release
-assert "FilerPointerActivation::Action::ContextMenu" in pointer_release
 assert "FilerPointerActivation::Action::Open" in pointer_release
 assert "pointerClickActive = true;" in pointer_release
+pointer_update = filer_source[filer_source.find("void Filer::onUpdate()"):]
+assert "pointerClock.getElapsedTime().asMilliseconds() >= CONTEXT_MENU_HOLD_MS" in pointer_update
+assert "pointerLongPressTriggered = true;" in pointer_update
+assert "pplay::InputMap::consumePointerUntilRelease();" in pointer_update
+assert "FilerPointerActivation::contextMenu(" in pointer_update
+assert "opensImmediately(getSelection())" in pointer_update
+assert "DetailsView::Action::ContextMenu" in pointer_update
 activation = read("src/filer/pointer_activation.h")
 assert "if (serviceEntry) return Action::Open;" in activation
 assert "if (source == Source::Touch)" in activation
@@ -553,7 +680,14 @@ assert "fileIndex < 0 || fileIndex >= static_cast<int>(filesSize)) return false;
 assert context_branch.rstrip().endswith("return false;\n    }")
 assert "SDL_BUTTON_RIGHT" in mouse_events
 assert "addPending(pplay::InputMap::PointerContext)" in mouse_events
-assert "addPending(Input::Button::B)" not in mouse_events
+right_click_start = mouse_events.find("event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_RIGHT")
+assert right_click_start >= 0
+right_click = mouse_events[right_click_start:]
+assert "#ifdef __LINUX__" in right_click
+assert "if (g_linuxMouseTouchEmulation)" in right_click
+assert "addPending(Input::Button::B)" in right_click
+assert "} else\n#endif\n            if (!g_textInput || g_inlineTextInput) {" in right_click
+assert "addPending(pplay::InputMap::PointerContext)" in right_click
 assert "bool isPointerTouch()" in input_map_impl
 assert "bool takePointerContext(" in input_map_impl
 main_source = read("src/main.cpp")
@@ -645,6 +779,10 @@ assert "applyCatalogDetails(*cachedCatalogDetails, false);" in details
 assert "!catalogMetadataRefreshRequested && !catalogMetadataRefreshPending" in details
 assert "applyCatalogDetails(const pplay::P2Play::CatalogDetails &catalog, bool updatePoster)" in details
 assert "if (updatePoster) {" in details
+assert "catalogRatingsText" in details_h + details
+assert 'pplay::tr("No poster")' in details
+assert "posterPlaceholder->setVisibility(Visibility::Visible)" in details
+assert 'ratings << "IMDb: "' in details
 print("PASS same-row metadata refresh does not discard the visible poster")
 
 # File-list waits remain bounded for direct add/preview and library-directory reads.
@@ -684,7 +822,103 @@ assert 'items.emplace_back("Search again", "", MenuItem::Position::Top);' in sea
 assert 'items.emplace_back("No servers found", "", MenuItem::Position::Top);' not in search_menu
 print("PASS menu highlight rebuild and empty discovery result rows are stable")
 
+
+android_ui = read("src/app/safe_area.h")
+android_platform = read("src/app/platform.cpp")
+android_main = main
+android_activity = read("android/app/src/main/java/com/freetushkan/pplay/PPlayActivity.java")
+assert "OPT_ANDROID_SAFE_AREA" in read("src/app/pplay_config.h")
+menu_main = read("src/menus/menu_main.cpp")
+assert 'addSubmenu("Safe display area"' in menu_main
+assert 'MenuItem("Safe display area"' in menu_main
+assert 'MenuItem("Touch mode"' in menu_main
+assert 'MenuItem("Left screen edge margin"' in menu_main
+assert 'MenuItem("Right screen edge margin"' in menu_main
+assert "SafeArea::horizontal" in android_main and "SafeArea::toLogicalX" in android_main
+assert "manualSideMargins" in android_main and "safeSideInsets(baseSize.x, baseSize.y" in android_main
+assert "if (manualMargins && automaticSafeArea->getInteger() != 0)" in android_main
+assert "androidGlobalMarginsApplied = true;" in android_main
+assert "Main::setSize(layout.width, baseSize.y)" in android_main
+assert "Main::setPosition(layout.offsetX, 0.0f)" in android_main
+assert "getBaseSize()" in android_platform and "insets.x * scale" in android_platform
+assert "safeSideInsets" in filer and "androidGlobalMarginsActive()" in filer
+player = read("src/player/player.cpp")
+assert "Player::Player(Main *_main) : Rectangle(_main->getSize())" in player
+assert "Vector2f pos = main->getSize();" in player
+assert "Player::setPosition(pos);" in player
+assert "texture = new VideoTexture(main, pos);" in player
+assert "Rectangle(_main->getBaseSize())" not in player
+assert "VideoTexture(main, main->getBaseSize())" not in player
+assert "setPosition(main->getHorizontalInsets().x, 0.0f)" not in player
+assert "window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);" in android_activity
+assert "SOFT_INPUT_ADJUST_RESIZE" in android_activity
+assert "Math.max(1, usableHeight - padding * 2)" in android_activity
+assert "edit.setSelection(0);" in android_activity
+assert "horizontal(float fullWidth" in android_ui
+print("PASS Android horizontal safe-area reflow, safe-area video viewport, pointer mapping and editor resize")
+menu_impl = read("src/menus/menu.cpp")
+assert "belongs to the menu's scroll container" in menu_impl
+assert "scrollOffset - dy" in menu_impl
+
+input_map = read("src/app/input_map.cpp")
+text_input = read("src/ui/text_input.cpp")
+assert "void TextInput::requestKeyboard()" in text_input
+assert "input->requestKeyboard();" in shared_dialog_impl
+assert "SDL_StartTextInput();" in input_map
+
+status_bar = read("src/ui/status_bar.cpp")
+platform = read("src/app/platform.cpp")
+activity = read("android/app/src/main/java/com/freetushkan/pplay/PPlayActivity.java")
+assert "OPT_ANDROID_SHOW_BATTERY" in status_bar
+assert "Platform::isAndroidTouchDevice()" in status_bar
+assert "FEATURE_LEANBACK" in activity and "UI_MODE_TYPE_TELEVISION" in activity
+assert "static const bool touchDevice" in platform
+print("PASS slider swipe routing, keyboard reactivation and Android battery device policy")
+
 filer = read("src/filer/filer.cpp")
 assert "pointerClock.getElapsedTime().asMilliseconds() >= 500" not in filer
 assert "if (pointerDragging && std::fabs(totalDy) > verticalThreshold)" in filer
 print("PASS file-list touch scrolling starts as soon as the drag threshold is crossed")
+
+# Linux mouse-touch emulation is intentionally opt-in and shares the normal
+# touch dispatch path; right-click becomes the app's standard Back action.
+linux_input_header = read("src/app/input_map.h")
+linux_input = read("src/app/input_map.cpp")
+linux_config_header = read("src/app/pplay_config.h")
+linux_config = read("src/app/pplay_config.cpp")
+linux_main = read("src/main.cpp")
+linux_menu = read("src/menus/menu_main.cpp")
+linux_emulation_guard_start = linux_input_header.find("#ifdef __LINUX__")
+linux_emulation_guard_end = linux_input_header.find("#endif", linux_emulation_guard_start)
+assert linux_emulation_guard_start >= 0 and linux_emulation_guard_end > linux_emulation_guard_start
+assert "void setLinuxMouseTouchEmulation(bool enabled);" in linux_input_header[linux_emulation_guard_start:linux_emulation_guard_end]
+assert "bool g_linuxMouseTouchEmulation = false;" in linux_input
+assert "void setLinuxMouseTouchEmulation(bool enabled)" in linux_input
+assert "g_linuxMouseTouchEmulation = enabled;" in linux_input
+mouse_down_start = linux_input.find("if (event->type == SDL_MOUSEBUTTONDOWN)")
+mouse_down_end = linux_input.find("} else if (event->type == SDL_MOUSEBUTTONUP", mouse_down_start)
+mouse_down = linux_input[mouse_down_start:mouse_down_end]
+assert "g_pointerGestureTouch = g_linuxMouseTouchEmulation;" in mouse_down
+right_click_start = linux_input.find("event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_RIGHT")
+right_click_end = linux_input.find("} else if (event->type == SDL_MOUSEMOTION", right_click_start)
+right_click = linux_input[right_click_start:right_click_end]
+assert "if (g_linuxMouseTouchEmulation)" in right_click
+assert "addPending(Input::Button::B);" in right_click
+assert "addPending(pplay::InputMap::PointerContext);" in right_click
+assert '#define OPT_LINUX_MOUSE_TOUCH_EMULATION "LINUX_MOUSE_TOUCH_EMULATION"' in linux_config_header
+assert "addOption({OPT_LINUX_MOUSE_TOUCH_EMULATION, (int) 0});" in linux_config
+linux_interface_group_start = linux_config.find('{"interface", {')
+linux_interface_group_end = linux_config.find('{"networks",', linux_interface_group_start)
+assert linux_interface_group_start >= 0 and linux_interface_group_end > linux_interface_group_start
+assert "OPT_LINUX_MOUSE_TOUCH_EMULATION" in linux_config[linux_interface_group_start:linux_interface_group_end]
+assert 'MenuItem("Mouse touch emulation", "interface.png", Pos::Top)' in linux_menu
+assert 'addSubmenu("Mouse touch emulation"' in linux_menu
+assert "OPT_LINUX_MOUSE_TOUCH_EMULATION" in linux_menu
+assert "setLinuxMouseTouchEmulation(" in linux_main
+assert "config->getOption(OPT_LINUX_MOUSE_TOUCH_EMULATION)->getInteger() != 0" in linux_main
+print("PASS Linux mouse-touch debug mode: LMB follows touch/swipe routing and RMB maps to Back")
+
+assert 'Mouse touch emulation = Mouse touch emulation' in read("data/common/romfs/lang/en.lang")
+assert 'Mouse touch emulation = Эмуляция касаний мышью' in read("data/common/romfs/lang/ru.lang")
+assert 'Left mouse button follows the touch and swipe input route; right mouse button goes Back = Left mouse button follows the touch and swipe input route; right mouse button goes Back' in read("data/common/romfs/lang/en.lang")
+assert 'Left mouse button follows the touch and swipe input route; right mouse button goes Back = ЛКМ использует маршрут сенсорного ввода и свайпов, ПКМ выполняет команду «Назад»' in read("data/common/romfs/lang/ru.lang")

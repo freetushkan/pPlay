@@ -11,6 +11,7 @@
 #include "filer.h"
 #include "input_map.h"
 #include "paths.h"
+#include "p2play.h"
 #include "i18n.h"
 
 using namespace c2d;
@@ -310,9 +311,14 @@ void Player::pickExternalTrack(bool audio) {
     if (mpv->isStopped()) {
         return;
     }
+    std::string directory = pplay::Paths::extractDirPath(file.path);
+    auto *io = pplay::Io::get();
+    if (io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play) {
+        directory = pplay::P2Play::directoryForRestore(file.path);
+    }
     main->openFile(
             audio ? pplay::ExternalTracks::audioExtensions() : pplay::ExternalTracks::subtitleExtensions(),
-            pplay::Paths::extractDirPath(file.path), [this, audio](const std::string &pickedPath) {
+            directory, [this, audio](const std::string &pickedPath) {
                 if (mpv->isStopped()) {
                     return;
                 }

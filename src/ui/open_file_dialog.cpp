@@ -23,6 +23,26 @@ namespace {
         return normalized;
     }
 
+    bool pickerMatchesExtension(const std::string &name,
+                                 const std::vector<std::string> &extensions) {
+        if (extensions.empty()) return true;
+        for (const auto &extension : extensions) {
+            if (extension.empty() || name.size() < extension.size()) continue;
+            const size_t start = name.size() - extension.size();
+            bool matches = true;
+            for (size_t i = 0; i < extension.size(); ++i) {
+                const auto a = static_cast<unsigned char>(name[start + i]);
+                const auto b = static_cast<unsigned char>(extension[i]);
+                if (std::tolower(a) != std::tolower(b)) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches) return true;
+        }
+        return false;
+    }
+
     const auto pickerLess = [](const auto &left, const auto &right) {
         if (left.type == Io::Type::Directory && right.type != Io::Type::Directory) return true;
         if (left.type != Io::Type::Directory && right.type == Io::Type::Directory) return false;
@@ -99,8 +119,13 @@ void OpenFileDialog::navigate(const std::string &directory) {
             }
         }
 
+        size_t visibleFiles = 0;
         for (const auto &file : files) {
             if (file.type != Io::Type::Directory && file.type != Io::Type::File) continue;
+            // Keep virtual directories navigable, but never expose service/action
+            // entries as selectable files in an extension-restricted picker.
+            if (file.type == Io::Type::File && !pickerMatchesExtension(file.name, extensions)) continue;
+            ++visibleFiles;
             DialogItem item;
             item.name = file.type == Io::Type::Directory ? "open-directory" : "open-file";
             item.label = file.name;
@@ -109,7 +134,7 @@ void OpenFileDialog::navigate(const std::string &directory) {
             items.push_back(std::move(item));
         }
 
-        if (files.empty() && items.empty()) {
+        if (visibleFiles == 0 && items.empty()) {
             DialogItem empty;
             empty.name = "picker-empty";
             empty.label = pplay::tr("No files found");
