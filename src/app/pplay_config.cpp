@@ -84,6 +84,9 @@ namespace {
                                OPT_SHOW_ALL_FILES, OPT_SHOW_LOCAL, OPT_SHOW_SAVED, OPT_SHOW_PLAYLISTS, OPT_MEDIA_PROBE,
                                OPT_OSD_HIDE_TIME, OPT_SWAP_CONTROLS, OPT_UI_SCALE, OPT_OSD_SCALE, OPT_MENU_SCALE,
                                OPT_SHOW_MENU_BUTTON
+#ifdef __LINUX__
+                               , OPT_LINUX_MOUSE_TOUCH_EMULATION
+#endif
 #ifdef __ANDROID__
                                , OPT_ANDROID_SAFE_MARGIN_LEFT, OPT_ANDROID_SAFE_MARGIN_RIGHT,
                                  OPT_ANDROID_SHOW_KEY_HINTS, OPT_ANDROID_TOUCH_MODE, OPT_ANDROID_SAFE_AREA, OPT_ANDROID_SHOW_BATTERY

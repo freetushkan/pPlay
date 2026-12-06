@@ -154,7 +154,7 @@ assert history_start >= 0 and history_end > history_start
 assert "getProgress(context, timeout, &progress, &failure)" in history_listing
 assert "entry.viewed" not in history_listing
 assert "entry.position <= 0" not in history_listing
-assert "progress.push_back" in progress_parser
+assert "progress->push_back" in progress_parser
 assert "if (parts.empty() || (parts.size() >= 2 && parts[1] == \"library\"))" in p2play
 pagination_start = p2play.find("// The API caps each page at 1000 rows.")
 pagination_end = p2play.find("if (!parts.empty() && pplay::P2PlayActivity::isLibraryListing(parts))", pagination_start)
@@ -892,6 +892,10 @@ assert "addPending(Input::Button::B);" in right_click
 assert "addPending(pplay::InputMap::PointerContext);" in right_click
 assert '#define OPT_LINUX_MOUSE_TOUCH_EMULATION "LINUX_MOUSE_TOUCH_EMULATION"' in linux_config_header
 assert "addOption({OPT_LINUX_MOUSE_TOUCH_EMULATION, (int) 0});" in linux_config
+linux_interface_group_start = linux_config.find('{"interface", {')
+linux_interface_group_end = linux_config.find('{"networks",', linux_interface_group_start)
+assert linux_interface_group_start >= 0 and linux_interface_group_end > linux_interface_group_start
+assert "OPT_LINUX_MOUSE_TOUCH_EMULATION" in linux_config[linux_interface_group_start:linux_interface_group_end]
 assert 'MenuItem("Mouse touch emulation", "interface.png", Pos::Top)' in linux_menu
 assert 'addSubmenu("Mouse touch emulation"' in linux_menu
 assert "OPT_LINUX_MOUSE_TOUCH_EMULATION" in linux_menu
