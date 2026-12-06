@@ -732,3 +732,21 @@ Edit tag… = Edit tag…
 Tag updated = Tag updated
 Battery indicator = Battery indicator
 Automatically show the battery indicator on handheld Android devices = Automatically show the battery indicator on handheld Android devices
+
+Disable PEX = Disable PEX
+Enable local peer discovery (LAN) = Enable local peer discovery (LAN)
+Force BitTorrent encryption (MSE/PE) = Force BitTorrent encryption (MSE/PE)
+Public DHT bootstrap peers = Public DHT bootstrap peers
+Allow private / loopback DHT nodes = Allow private / loopback DHT nodes
+SOCKS5 proxy = SOCKS5 proxy
+SOCKS5 endpoint = SOCKS5 endpoint
+SOCKS5 credentials = SOCKS5 credentials
+Clear SOCKS5 credentials = Clear SOCKS5 credentials
+Configured = Configured
+Not set = Not set
+Clear = Clear
+SOCKS5 proxy IPv4:port = SOCKS5 proxy IPv4:port
+Enter a numeric IPv4 address and port = Enter a numeric IPv4 address and port
+SOCKS5 username = SOCKS5 username
+SOCKS5 password = SOCKS5 password
+Public DHT bootstrap nodes (host:port,...; empty = built-in list) = Public DHT bootstrap nodes (host:port,...; empty = built-in list)

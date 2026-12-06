@@ -709,8 +709,8 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                 int port = settings.proxyPort;
                 if (!settings.proxyEnabled && host.empty()) {
                     std::string endpoint;
-                    if (!main->editText(pplay::tr("SOCKS5 proxy IPv4:port"), endpoint) ||
-                        !parseProxyEndpoint(endpoint, host, port)) {
+                    if (!main->editText(pplay::tr("SOCKS5 proxy IPv4:port"), endpoint)) return;
+                    if (!parseProxyEndpoint(endpoint, host, port)) {
                         main->getStatus()->show("Error", pplay::tr("Enter a numeric IPv4 address and port"));
                         return;
                     }
@@ -723,8 +723,8 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                     settings.proxyHost + ":" + std::to_string(settings.proxyPort);
                 std::string host;
                 int port = 0;
-                if (!main->editText(pplay::tr("SOCKS5 proxy IPv4:port"), endpoint) ||
-                    !parseProxyEndpoint(endpoint, host, port)) {
+                if (!main->editText(pplay::tr("SOCKS5 proxy IPv4:port"), endpoint)) return;
+                if (!parseProxyEndpoint(endpoint, host, port)) {
                     main->getStatus()->show("Error", pplay::tr("Enter a numeric IPv4 address and port"));
                     return;
                 }
