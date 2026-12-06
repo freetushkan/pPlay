@@ -979,17 +979,17 @@ void Filer::run(DetailsView::Action action) {
             }
             break;
         }
-        case Action::SetP2PlayCategory: {
+        case Action::SetP2PlayMark: {
             const std::string hash = pplay::P2Play::catalogRecordHashForDetails(selection.path);
-            if (!hash.empty()) openP2PlayCategoryDialog(selection.path, hash);
+            if (!hash.empty()) openP2PlayMarkDialog(selection.path, hash);
             break;
         }
         case Action::EditP2PlayTitle:
-        case Action::EditP2PlayCategory: {
+        case Action::EditP2PlayMark: {
             std::string target = pplay::P2Play::removeTorrentAction(selection.path);
             const size_t marker = target.rfind("/remove/");
             if (marker != std::string::npos) {
-                const std::string replacement = action == Action::EditP2PlayTitle ? "/edit-title/" : "/edit-category/";
+                const std::string replacement = action == Action::EditP2PlayTitle ? "/edit-title/" : "/edit-mark/";
                 target.replace(marker, 8, replacement);
                 selection.path = target;
                 runP2PlayLibraryAction(selection);
@@ -1266,14 +1266,14 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
         getDir(pplay::P2Play::libraryPath(file.path));
         return;
     }
-    if (action == "edit-category") {
-        std::string category;
-        if (!main->editText(pplay::tr("New shared torrent category (empty clears it)"), category)) return;
-        if (!pplay::P2Play::updateTorrent(file.path, hash, "", false, category, true, timeout, &error)) {
+    if (action == "edit-mark") {
+        std::string mark;
+        if (!main->editText(pplay::tr("New user mark for this torrent (empty clears it)"), mark)) return;
+        if (!pplay::P2Play::updateTorrent(file.path, hash, "", false, mark, true, timeout, &error)) {
             main->showMessage("P2Play", error, pplay::tr("OK"));
             return;
         }
-        main->getStatus()->show("Info", pplay::tr("Torrent category updated"));
+        main->getStatus()->show("Info", pplay::tr("Tag updated"));
         getDir(pplay::P2Play::libraryPath(file.path));
         return;
     }

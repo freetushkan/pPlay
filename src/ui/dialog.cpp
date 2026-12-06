@@ -49,6 +49,23 @@ namespace {
         return lines;
     }
 
+    std::string dialogLimitedText(c2d::Font *font, unsigned int size, const std::string &text,
+                                  float width, int maxLines) {
+        std::string wrapped = pplay::TextWrap::wrap(font, size, text, width, false);
+        if (maxLines <= 0) return wrapped;
+        std::vector<std::string> lines = dialogTextLines(wrapped);
+        if (lines.size() > static_cast<size_t>(maxLines)) {
+            lines.resize(static_cast<size_t>(maxLines));
+            lines.back() = pplay::TextWrap::ellipsize(font, size, lines.back() + "…", width);
+        }
+        std::string result;
+        for (size_t i = 0; i < lines.size(); ++i) {
+            if (i > 0) result += "\n";
+            result += lines[i];
+        }
+        return result;
+    }
+
     unsigned int contentFont(Main *main, DialogContentBlock::Style style) {
         switch (style) {
             case DialogContentBlock::Style::Heading: return main->getFontSize(Main::FontSize::Big);
@@ -176,6 +193,9 @@ void Dialog::layoutShell() {
             measured += row.shortcutIcon->getSize().x + 18.0f * scale.x;
         row.contentWidth = (row.item.textInput || row.item.slider >= 0) ? maxContentWidth :
             std::min(maxContentWidth, std::max(52.0f * scale.x, measured + rowPadding * 2.0f));
+        if (row.item.maxWidth > 0.0f) {
+            row.contentWidth = std::min(row.contentWidth, row.item.maxWidth * scale.x);
+        }
     }
 
     // Keep cells aligned vertically across independent horizontal row groups.
@@ -253,6 +273,8 @@ void Dialog::open(const std::string &newTitle, const std::vector<DialogItem> &it
 void Dialog::open(const std::string &newTitle, const std::vector<DialogItem> &items,
                   const std::vector<DialogContentBlock> &content,
                   const std::string &selection, bool preserveSelection) {
+    const bool preserveVisibleSelection = isVisible() && titleKey == newTitle;
+    preserveSelection = preserveSelection || preserveVisibleSelection;
     // Reusable dialogs can be constructed before others but opened later.
     // Keep visual stacking and input routing in the same most-recently-opened order.
     resetKeyboardAvoidance();
@@ -698,9 +720,11 @@ void Dialog::positionRow(RowView &row, float x, float y, float width) {
             y + (rowHeight - row.shortcutIcon->getSize().y) / 2.0f);
         row.shortcutIcon->setVisibility(Visibility::Visible, false);
     }
-    const std::string wrapped = row.item.column >= 0
-        ? pplay::TextWrap::ellipsize(main->getFont(), fontSize, label, textWidth)
-        : pplay::TextWrap::wrap(main->getFont(), fontSize, label, textWidth, false);
+    const std::string wrapped = row.item.maxLines > 0
+        ? dialogLimitedText(main->getFont(), fontSize, label, textWidth, row.item.maxLines)
+        : row.item.column >= 0
+            ? pplay::TextWrap::ellipsize(main->getFont(), fontSize, label, textWidth)
+            : pplay::TextWrap::wrap(main->getFont(), fontSize, label, textWidth, false);
     row.preparedLines = dialogTextLines(wrapped);
     const float totalHeight = static_cast<float>(row.preparedLines.size()) * lineHeight;
     const bool leftAligned = row.item.heading || !row.item.showBackground;
@@ -787,9 +811,11 @@ void Dialog::layoutRows() {
                 const unsigned int font = row.item.heading
                     ? main->getFontSize(Main::FontSize::Large) : static_cast<unsigned int>(rowFont);
                 const float labelWidth = std::max(1.0f, width - buttonPaddingX * 2.0f);
-                const std::string wrapped = row.item.column >= 0
-                    ? pplay::TextWrap::ellipsize(main->getFont(), font, label, labelWidth)
-                    : pplay::TextWrap::wrap(main->getFont(), font, label, labelWidth, false);
+                const std::string wrapped = row.item.maxLines > 0
+                    ? dialogLimitedText(main->getFont(), font, label, labelWidth, row.item.maxLines)
+                    : row.item.column >= 0
+                        ? pplay::TextWrap::ellipsize(main->getFont(), font, label, labelWidth)
+                        : pplay::TextWrap::wrap(main->getFont(), font, label, labelWidth, false);
                 const auto lines = dialogTextLines(wrapped);
                 const float lineHeight = static_cast<float>(font) * 1.22f;
                 tallestButtonText = std::max(tallestButtonText,
@@ -1224,6 +1250,7 @@ bool Dialog::onInput(Input::Player *players) {
                 pointerRow = -1;
                 pointerContent = false;
                 input->setCursorAt(dialogPoint);
+                input->requestKeyboard();
                 return true;
             }
         }

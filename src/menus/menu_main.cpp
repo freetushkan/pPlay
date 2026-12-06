@@ -384,6 +384,11 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
                OPT_ANDROID_TOUCH_MODE, makeIntItems({{"Automatic", -1}, {"Off", 0}, {"On", 1}}), Submenu::ValueType::Integer);
     addSubmenu("Safe display area", "Apply the display's left and right safe insets to the whole interface (restart required)",
                OPT_ANDROID_SAFE_AREA, makeIntItems({{"Off", 0}, {"On", 1}}), Submenu::ValueType::Integer);
+#ifdef __ANDROID__
+    addSubmenu("Battery indicator", "Automatically show the battery indicator on handheld Android devices",
+               OPT_ANDROID_SHOW_BATTERY,
+               makeIntItems({{"Automatic", -1}, {"Off", 0}, {"On", 1}}), Submenu::ValueType::Integer);
+#endif
     addSubmenu("Left screen edge margin", "Global left interface margin; a non-zero value disables automatic safe area (restart required)",
                OPT_ANDROID_SAFE_MARGIN_LEFT, makeAdjustItems(), Submenu::ValueType::Float,
                Submenu::MenuType::Adjust, 0.0f, 64.0f, 2.0f, "dp");

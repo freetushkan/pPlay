@@ -28,6 +28,8 @@ struct DialogItem : public pplay::ControlItem {
     std::string payload;
     int column = -1;
     bool trailingValue = false;
+    int maxLines = 0; // zero keeps the default wrapping behaviour
+    float maxWidth = 0.0f; // optional maximum column width in logical pixels
     bool valueLarge = false;
     bool showBackground = true;
     bool heading = false;

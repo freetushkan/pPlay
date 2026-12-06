@@ -41,7 +41,7 @@ namespace pplay::P2PlayListUi {
         return hash.empty() ? ih : hash;
     }
 
-    // Known MediaMesh categories are translated regardless of how a publisher
+    // Known MediaMesh catalog tags are translated regardless of how a publisher
     // capitalized them. Unknown custom tags remain free-form and are displayed as-is.
     inline std::string catalogTagTranslationKey(const std::string &tag) {
         size_t first = tag.find_first_not_of(" \t\r\n");
@@ -50,7 +50,7 @@ namespace pplay::P2PlayListUi {
         std::string folded = tag.substr(first, last - first + 1);
         std::transform(folded.begin(), folded.end(), folded.begin(),
                        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-        // These are the catalog category names produced by our grabber/publisher
+        // These are the catalog tag names produced by our grabber/publisher
         // profiles. Do not translate arbitrary film genres that are not catalog tags.
         static const std::map<std::string, std::string> known = {
             {"anime", "Anime"}, {"other", "Other"},

@@ -68,10 +68,10 @@ namespace {
         return true;
     }
 
-    std::string libraryCategoryLabel(const std::string &category) {
-        if (category.empty()) return pplay::tr("All categories");
-        if (category == "none") return pplay::tr("Uncategorized");
-        return pplay::tr(pplay::P2PlayListUi::catalogTagTranslationKey(category));
+    std::string libraryMarkLabel(const std::string &mark) {
+        if (mark.empty()) return pplay::tr("All tags");
+        if (mark == "none") return pplay::tr("Untagged");
+        return mark;
     }
 }
 
@@ -412,14 +412,19 @@ void Filer::rebuildP2PlayManageListsDialog(bool preserveFocus) {
         name.rowGroup = rowGroup;
         items.push_back(std::move(name));
 
-        std::string status = list.subscribed ? pplay::tr("Subscribed") : pplay::tr("Available");
-        if (list.holders > 0) status += " · " + std::to_string(list.holders) + " " + pplay::tr("holders");
-        DialogItem statusCell = p2playDialogRow("manage-list-status", status, {}, false,
-                                                Position::Body, list.pubkey);
-        statusCell.showBackground = false;
-        statusCell.column = 1;
-        statusCell.rowGroup = rowGroup;
-        items.push_back(std::move(statusCell));
+        std::string description = list.description;
+        if (list.holders > 0) {
+            if (!description.empty()) description += " · ";
+            description += std::to_string(list.holders) + " " + pplay::tr("holders");
+        }
+        DialogItem descriptionCell = p2playDialogRow("manage-list-description", description, {}, false,
+                                                      Position::Body, list.pubkey);
+        descriptionCell.showBackground = false;
+        descriptionCell.column = 1;
+        descriptionCell.rowGroup = rowGroup;
+        descriptionCell.maxWidth = 220.0f;
+        descriptionCell.maxLines = 2;
+        items.push_back(std::move(descriptionCell));
 
         DialogItem subscription = p2playDialogRow("manage-list-toggle",
             pplay::tr(list.subscribed ? "Unsubscribe" : "Subscribe"), {}, true,
@@ -608,7 +613,7 @@ void Filer::openP2PlaySortFilter(const std::string &contextPath) {
     p2playDialogContext = root.empty() ? contextPath : root;
     const auto current = pplay::P2Play::getLibraryQuery(p2playDialogContext);
     p2playFilterQuery = current.query;
-    p2playFilterCategory = current.category;
+    p2playFilterMark = current.marks;
     p2playFilterSort = current.sort.empty() ? "date" : current.sort;
     p2playFilterOrder = current.order.empty() ? "desc" : current.order;
 
@@ -618,8 +623,8 @@ void Filer::openP2PlaySortFilter(const std::string &contextPath) {
     bool ok = false;
     {
         P2PlayWaitScope wait(main);
-        ok = pplay::P2Play::getLibraryCategories(p2playDialogContext, timeout,
-                                                  &p2playCategories, &error);
+        ok = pplay::P2Play::getLibraryMarks(p2playDialogContext, timeout,
+                                                  &p2playMarks, &error);
     }
     if (!ok) {
         main->showMessage("P2Play", error, pplay::tr("OK"));
@@ -633,8 +638,8 @@ void Filer::rebuildP2PlaySortFilterDialog() {
     std::vector<DialogItem> items;
     items.push_back(p2playDialogRow("filter-query", pplay::tr("Search"),
         p2playFilterQuery.empty() ? pplay::tr("Any title") : p2playFilterQuery));
-    items.push_back(p2playDialogRow("filter-category", pplay::tr("Category"),
-        libraryCategoryLabel(p2playFilterCategory)));
+    items.push_back(p2playDialogRow("filter-mark", pplay::tr("Tag"),
+        libraryMarkLabel(p2playFilterMark)));
     const std::string sort = p2playFilterSort == "title" ? pplay::tr("Title")
         : p2playFilterSort == "size" ? pplay::tr("Size") : pplay::tr("Date added");
     items.push_back(p2playDialogRow("filter-sort", pplay::tr("Sort by"), sort));
@@ -934,46 +939,46 @@ void Filer::rebuildP2PlayPosterSearchDialog() {
     showP2PlayDialog(pplay::tr("Search poster"), items, "poster-title");
 }
 
-void Filer::openP2PlayCategoryDialog(const std::string &contextPath, const std::string &hash) {
+void Filer::openP2PlayMarkDialog(const std::string &contextPath, const std::string &hash) {
     const std::string root = pplay::P2Play::directoryForRestore(contextPath);
     p2playDialogContext = root.empty() ? contextPath : root;
     p2playDialogTorrentHash = hash;
-    p2playCategoryValue.clear();
-    p2playDialogCategories.clear();
+    p2playMarkValue.clear();
+    p2playDialogMarks.clear();
     const int timeout = pplay::Io::get() != nullptr
         ? pplay::Io::get()->networkTimeout(p2playDialogContext) : 15;
     std::string error;
     {
         P2PlayWaitScope wait(main);
-        pplay::P2Play::getLibraryCategories(p2playDialogContext, timeout, &p2playDialogCategories, &error);
+        pplay::P2Play::getLibraryMarks(p2playDialogContext, timeout, &p2playDialogMarks, &error);
         pplay::P2Play::LibraryQuery query;
         query.query = hash; query.limit = 20;
         std::vector<pplay::P2Play::LibraryTorrent> torrents;
         if (pplay::P2Play::getLibrary(p2playDialogContext, timeout, &torrents, &error, query)) {
             const auto found = std::find_if(torrents.begin(), torrents.end(),
                 [&](const pplay::P2Play::LibraryTorrent &torrent) { return torrent.hash == hash; });
-            if (found != torrents.end()) p2playCategoryValue = found->category;
+            if (found != torrents.end()) p2playMarkValue = found->marks;
         }
     }
-    p2playDialogMode = P2PlayDialogMode::SetCategory;
-    rebuildP2PlayCategoryDialog();
+    p2playDialogMode = P2PlayDialogMode::SetMark;
+    rebuildP2PlayMarkDialog();
 }
 
-void Filer::rebuildP2PlayCategoryDialog() {
+void Filer::rebuildP2PlayMarkDialog() {
     std::vector<DialogItem> items;
-    DialogItem input = p2playDialogRow("category-value", pplay::tr("Category"),
-        p2playCategoryValue, true, Position::Body);
+    DialogItem input = p2playDialogRow("mark-value", pplay::tr("Tag"),
+        p2playMarkValue, true, Position::Body);
     input.textInput = true;
     input.nextFocused = TextInputNextFocused::Right;
-    input.inputSuggestions = p2playDialogCategories;
+    input.inputSuggestions = p2playDialogMarks;
     items.push_back(std::move(input));
-    items.push_back(p2playDialogRow("category-save", pplay::tr("Save category"), {},
+    items.push_back(p2playDialogRow("mark-save", pplay::tr("Save tag"), {},
                                     true, Position::Body, {}, 0, 2));
-    items.push_back(p2playDialogRow("category-clear", pplay::tr("Clear category"), {},
+    items.push_back(p2playDialogRow("mark-clear", pplay::tr("Clear tag"), {},
                                     true, Position::Body, {}, 0, 2));
-    items.push_back(p2playDialogRow("category-cancel", pplay::tr("Cancel"), {},
+    items.push_back(p2playDialogRow("mark-cancel", pplay::tr("Cancel"), {},
                                     true, Position::Footer, {}, 0, 2));
-    showP2PlayDialog(pplay::tr("Set category"), items, "category-value");
+    showP2PlayDialog(pplay::tr("Set tag"), items, "mark-value");
 }
 
 void Filer::handleP2PlayDialogAction(const std::string &action, const std::string &data,
@@ -1026,23 +1031,23 @@ void Filer::handleP2PlayDialogAction(const std::string &action, const std::strin
         }
         return;
     }
-    if (p2playDialogMode == P2PlayDialogMode::SetCategory) {
-        if (action == "dialog-back" || action == "category-cancel") { closeP2PlayDialog(); return; }
-        if (action == "category-value" && direction == -1) { p2playCategoryValue = data; return; }
-        if (action == "category-save" || action == "category-clear") {
-            if (action == "category-clear") p2playCategoryValue.clear();
-            else if (p2playDialog != nullptr) p2playCategoryValue = p2playDialog->inputValue("category-value");
+    if (p2playDialogMode == P2PlayDialogMode::SetMark) {
+        if (action == "dialog-back" || action == "mark-cancel") { closeP2PlayDialog(); return; }
+        if (action == "mark-value" && direction == -1) { p2playMarkValue = data; return; }
+        if (action == "mark-save" || action == "mark-clear") {
+            if (action == "mark-clear") p2playMarkValue.clear();
+            else if (p2playDialog != nullptr) p2playMarkValue = p2playDialog->inputValue("mark-value");
             bool ok = false;
             {
                 P2PlayWaitScope wait(main);
                 ok = pplay::P2Play::updateTorrent(p2playDialogContext, p2playDialogTorrentHash,
-                    "", false, p2playCategoryValue, true, timeout, &error);
+                    "", false, p2playMarkValue, true, timeout, &error);
             }
             if (!ok) { main->showMessage("P2Play", error, pplay::tr("OK")); return; }
             const std::string hash = p2playDialogTorrentHash;
             const std::string context = p2playDialogContext;
             refreshP2PlayLibrarySelect(context, hash);
-            main->getStatus()->show("Info", pplay::tr("Category updated"));
+            main->getStatus()->show("Info", pplay::tr("Tag updated"));
             return;
         }
         return;
@@ -1261,15 +1266,15 @@ void Filer::handleP2PlayDialogAction(const std::string &action, const std::strin
                 p2playFilterQuery = trimP2PlayInput(std::move(query));
                 rebuildP2PlaySortFilterDialog();
             }
-        } else if (action == "filter-category" || action == "filter-sort" || action == "filter-order") {
+        } else if (action == "filter-mark" || action == "filter-sort" || action == "filter-order") {
             const int step = direction == 0 ? 1 : direction;
-            if (action == "filter-category") {
+            if (action == "filter-mark") {
                 std::vector<std::string> values = {"", "none"};
-                values.insert(values.end(), p2playCategories.begin(), p2playCategories.end());
-                auto it = std::find(values.begin(), values.end(), p2playFilterCategory);
+                values.insert(values.end(), p2playMarks.begin(), p2playMarks.end());
+                auto it = std::find(values.begin(), values.end(), p2playFilterMark);
                 int index = it == values.end() ? 0 : static_cast<int>(it - values.begin());
                 index = (index + step + static_cast<int>(values.size())) % static_cast<int>(values.size());
-                p2playFilterCategory = values[index];
+                p2playFilterMark = values[index];
             } else if (action == "filter-sort") {
                 const std::vector<std::string> values = {"date", "title", "size"};
                 auto it = std::find(values.begin(), values.end(), p2playFilterSort);
@@ -1284,7 +1289,7 @@ void Filer::handleP2PlayDialogAction(const std::string &action, const std::strin
             pplay::P2Play::LibraryQuery query;
             if (action == "filter-apply") {
                 query.query = p2playFilterQuery;
-                query.category = p2playFilterCategory;
+                query.marks = p2playFilterMark;
                 query.sort = p2playFilterSort;
                 query.order = p2playFilterOrder;
             } else {

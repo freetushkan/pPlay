@@ -652,8 +652,11 @@ namespace pplay::Platform {
 
     bool isAndroidTouchDevice() {
 #ifdef __ANDROID__
-        const std::string value = callActivity("isTouchDevice", "()Ljava/lang/String;");
-        return value == "1";
+        // Device capability is immutable for the lifetime of the process; avoid
+        // repeated JNI calls from UI layout and status-bar updates.
+        static const bool touchDevice =
+            callActivity("isTouchDevice", "()Ljava/lang/String;") == "1";
+        return touchDevice;
 #else
         return false;
 #endif

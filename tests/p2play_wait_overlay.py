@@ -336,13 +336,23 @@ assert "pplay::P2Play::addCatalogRecord" in details_actions
 assert "std::string paragraph;" in details_dialog
 assert "flushParagraph();" in details_dialog
 print("PASS Search list counts, split result values, Search/Close footer and rich scrollable torrent details are covered")
+assert "manage-list-description" in dialog_workflow
+assert "descriptionCell.maxLines = 2;" in dialog_workflow
+assert "descriptionCell.maxWidth = 220.0f;" in dialog_workflow
+assert "getLibraryMarks(" in p2play_impl
+assert '/api/v1/library/marks' in p2play_impl
+assert 'route += "&mark="' in p2play_impl
+assert 't.marks = item.value("marks", item.value("category", std::string()));' in p2play_impl
+assert "openP2PlayMarkDialog" in dialog_workflow
+assert "P2PlayDialogMode::SetMark" in dialog_workflow
+assert "p2playFilterMark" in dialog_workflow
 
 sort_start = dialog_workflow.find("void Filer::rebuildP2PlaySortFilterDialog()")
 sort_end = dialog_workflow.find("void Filer::openP2PlayAddDialog(", sort_start)
 sort_dialog = dialog_workflow[sort_start:sort_end]
 assert sort_dialog.count("Position::Footer, {}, 0, 2") == 3
 assert 'p2playDialogRow("filter-query"' in sort_dialog
-assert 'p2playDialogRow("filter-category"' in sort_dialog
+assert 'p2playDialogRow("filter-mark"' in sort_dialog
 assert 'p2playDialogRow("filter-sort"' in sort_dialog
 assert 'p2playDialogRow("filter-order"' in sort_dialog
 filter_actions_start = dialog_workflow.find("if (p2playDialogMode == P2PlayDialogMode::SortFilter)")
@@ -351,7 +361,7 @@ filter_actions = dialog_workflow[filter_actions_start:filter_actions_end]
 assert 'values = {"", "none"}' in filter_actions
 assert 'values = {"date", "title", "size"}' in filter_actions
 assert 'p2playFilterOrder == "asc" ? "desc" : "asc"' in filter_actions
-assert 'query.category = p2playFilterCategory;' in filter_actions
+assert 'query.marks = p2playFilterMark;' in filter_actions
 assert 'query.sort = p2playFilterSort;' in filter_actions
 assert 'query.order = p2playFilterOrder;' in filter_actions
 assert 'setLibraryQuery(p2playDialogContext, query)' in filter_actions
@@ -398,6 +408,10 @@ assert "openP2PlayManageLists(true);" in dialog_workflow
 assert "generation == p2playManageListsRefreshGeneration.load()" in dialog_workflow
 assert "std::lock_guard<std::mutex> lock(p2playManageListsRefreshMutex);" in dialog_workflow
 assert "preserveSelection" in dialog_header
+assert "preserveVisibleSelection" in shared_dialog_impl
+assert "dialogLimitedText" in shared_dialog_impl
+assert "descriptionCell.maxLines = 2;" in dialog_workflow
+assert "descriptionCell.maxWidth = 220.0f;" in dialog_workflow
 print("PASS Manage lists refreshes in the background and rebuilds rows with stable focus identity")
 
 modules = read("src/main_modules.cpp")
@@ -410,8 +424,10 @@ assert 'config->getOption(lastOption)->setString(path);' in modules
 print("PASS P2Play startup restoration and saved location are restricted to the library")
 
 p2play_list_ui = read("src/net/p2play_list_ui.h")
-assert 'pplay::tr("Browse categories")' in p2play_impl
+assert 'pplay::tr("Browse tags")' in p2play_impl
 assert 'virtualPath(context, {".p2play", "tags"})' in p2play_impl
+assert "visibleCatalogTags(rawTags).empty()" in p2play_impl
+assert 'pplay::tr("Browse tags")' in p2play_impl
 assert 'inline bool isP2PlayVirtualDirectory' in p2play_list_ui
 assert 'parts[1] != "action" && parts[1] != "file"' in p2play_list_ui
 restore_directory = p2play_impl[p2play_impl.find("std::string directoryForRestore("):
@@ -783,6 +799,24 @@ assert "Math.max(1, usableHeight - padding * 2)" in android_activity
 assert "edit.setSelection(0);" in android_activity
 assert "horizontal(float fullWidth" in android_ui
 print("PASS Android horizontal safe-area reflow, safe-area video viewport, pointer mapping and editor resize")
+menu_impl = read("src/menus/menu.cpp")
+assert "belongs to the menu's scroll container" in menu_impl
+assert "scrollOffset - dy" in menu_impl
+
+input_map = read("src/app/input_map.cpp")
+text_input = read("src/ui/text_input.cpp")
+assert "void TextInput::requestKeyboard()" in text_input
+assert "input->requestKeyboard();" in shared_dialog_impl
+assert "SDL_StartTextInput();" in input_map
+
+status_bar = read("src/ui/status_bar.cpp")
+platform = read("src/app/platform.cpp")
+activity = read("android/app/src/main/java/com/freetushkan/pplay/PPlayActivity.java")
+assert "OPT_ANDROID_SHOW_BATTERY" in status_bar
+assert "Platform::isAndroidTouchDevice()" in status_bar
+assert "FEATURE_LEANBACK" in activity and "UI_MODE_TYPE_TELEVISION" in activity
+assert "static const bool touchDevice" in platform
+print("PASS slider swipe routing, keyboard reactivation and Android battery device policy")
 
 filer = read("src/filer/filer.cpp")
 assert "pointerClock.getElapsedTime().asMilliseconds() >= 500" not in filer

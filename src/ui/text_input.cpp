@@ -125,6 +125,10 @@ void TextInput::setFocused(bool active) {
     updateSuggestionSelection();
 }
 
+void TextInput::requestKeyboard() {
+    if (focused) pplay::InputMap::setInlineTextInput(true);
+}
+
 void TextInput::clearSuggestionViews() {
     for (auto &view : suggestionViews) {
         delete view.label;

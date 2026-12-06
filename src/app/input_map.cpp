@@ -1123,7 +1123,11 @@ namespace pplay::InputMap {
 
     void setInlineTextInput(bool active) {
         if (!active && !g_inlineTextInput) return;
-        if (active && g_inlineTextInput && g_textInput) return;
+        if (active && g_inlineTextInput && g_textInput) {
+            // The user may have dismissed the software keyboard while keeping focus.
+            SDL_StartTextInput();
+            return;
+        }
         if (active && g_textInput && !g_inlineTextInput) return;
         const bool wasInline = g_inlineTextInput;
         g_inlineTextInput = active;

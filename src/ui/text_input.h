@@ -41,6 +41,8 @@ public:
 
     void setSuggestions(const std::vector<std::string> &suggestions);
     void setFocused(bool focused);
+    // Reopen a platform keyboard dismissed by the user without rebuilding suggestions.
+    void requestKeyboard();
     bool isFocused() const { return focused; }
     bool isHistoryActive() const { return historyActive; }
 

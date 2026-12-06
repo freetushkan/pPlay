@@ -183,7 +183,7 @@ namespace pplay::P2Play {
     bool deleteUser(const std::string &contextPath, const std::string &userId,
                     int timeout, std::string *error);
     struct LibraryTorrent {
-        std::string hash, title, category;
+        std::string hash, title, marks;
         std::vector<std::string> tags;
         double imdbRating = 0.0, kinopoiskRating = 0.0;
         int64_t imdbVotes = 0, kinopoiskVotes = 0, metadataUpdated = 0;
@@ -194,7 +194,7 @@ namespace pplay::P2Play {
     };
     struct LibraryQuery {
         std::string query;
-        std::string category; // empty: all; "none": uncategorized; otherwise exact category
+        std::string marks; // empty: all; "none": unmarked; otherwise exact mark
         std::string sort = "date";
         std::string order = "desc";
         int offset = 0;
@@ -212,11 +212,11 @@ namespace pplay::P2Play {
     // Latest byte/sec sample from the account-scoped library listing cache.
     bool libraryDownloadSpeed(const std::string &path, double *bytesPerSecond);
     bool libraryUploadSpeed(const std::string &path, double *bytesPerSecond);
-    bool getLibraryCategories(const std::string &contextPath, int timeout, std::vector<std::string> *categories,
+    bool getLibraryMarks(const std::string &contextPath, int timeout, std::vector<std::string> *marks,
                               std::string *error);
     bool updateTorrent(const std::string &contextPath, const std::string &hash,
                        const std::string &title, bool updateTitle,
-                       const std::string &category, bool updateCategory,
+                       const std::string &marks, bool updateMarks,
                        int timeout, std::string *error);
     bool getMetadataSuggestions(const std::string &contextPath, const std::string &title,
                                 int timeout, std::vector<MetadataSuggestion> *suggestions,

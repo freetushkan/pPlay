@@ -699,7 +699,7 @@ namespace {
     }
 
     bool addTorrent(const std::string &root, const std::string &context, const std::string &link,
-                    const std::string &title, const std::string &poster, const std::string &category,
+                    const std::string &title, const std::string &poster, const std::string &marks,
                     const std::vector<std::string> &tags, bool save, int timeout,
                     pplay::P2Play::TorrentInfo *torrent, std::string *error) {
         if (link.empty() || !torrent || !error) return false;
@@ -708,14 +708,14 @@ namespace {
         if (save) {
             // The new native route always adds the torrent to this user's library.
             // Poster remains a catalog-media concern and is not part of this API contract.
-            json body = {{"link", link}, {"title", title}, {"category", category}, {"tags", tags}};
+            json body = {{"link", link}, {"title", title}, {"marks", marks}, {"tags", tags}};
             if (!apiJson(root, context, "/api/v1/torrents", "POST", body, timeout, &added, error)) return false;
             const json torrentCard = added.value("torrent", json::object());
             hash = torrentCard.value("hash", std::string());
         } else {
             // Preview torrents are held in memory and scoped to this user; they are not
             // written to the persistent library.
-            json body = {{"link", link}, {"title", title}, {"poster", poster}, {"category", category}, {"tags", tags}};
+            json body = {{"link", link}, {"title", title}, {"poster", poster}, {"marks", marks}, {"tags", tags}};
             if (!apiJson(root, context, "/api/v1/torrents/preview", "POST", body, timeout, &added, error)) return false;
             const json torrentCard = added.value("torrent", json::object());
             hash = torrentCard.value("hash", std::string());
@@ -977,14 +977,14 @@ namespace pplay::P2Play {
     std::string libraryPath(const std::string &contextPath, const LibraryQuery &query) {
         const std::string root = rootOf(contextPath);
         if (root.empty()) return {};
-        if (query.query.empty() && query.category.empty() &&
+        if (query.query.empty() && query.marks.empty() &&
             (query.sort.empty() || query.sort == "date") &&
             (query.order.empty() || query.order == "desc")) {
             return root;
         }
         const std::vector<std::string> parts = {
             ".p2play", "library", "q-" + query.query,
-            query.category.empty() ? "all" : "category-" + query.category,
+            query.marks.empty() ? "all" : "mark-" + query.marks,
             query.sort.empty() ? "date" : query.sort,
             query.order.empty() ? "desc" : query.order
         };
@@ -1993,9 +1993,9 @@ namespace pplay::P2Play {
         if (values.is_array()) {
             for (const auto &value : values) if (value.is_string()) tags.push_back(value.get<std::string>());
         }
-        const std::string category = pplay::P2PlayIdentifierTag::firstCategoryTag(tags);
+        const std::string marks = pplay::P2PlayIdentifierTag::firstCategoryTag(tags);
         return addTorrent(root, context, link, source.value("title", std::string()),
-                          source.value("poster", std::string()), category, tags, true, timeout, torrent, error);
+                          source.value("poster", std::string()), marks, tags, true, timeout, torrent, error);
     }
 
     bool previewTorrentLink(const std::string &contextPath, const std::string &link, const std::string &title,
@@ -2050,8 +2050,30 @@ namespace pplay::P2Play {
                 virtualPath(context, {".p2play", "action", "add-torrent"}), c2d::Io::Type::File, 0);
             files.emplace_back(pplay::tr("Search torrents"),
                 virtualPath(context, {".p2play", "action", "search-torrents"}), c2d::Io::Type::File, 0);
-            files.push_back(directory(pplay::tr("Browse categories"),
-                virtualPath(context, {".p2play", "tags"})));
+            // Only advertise catalog browsing when the node has at least one visible tag.
+            json tagAnswer;
+            std::vector<std::string> rawTags;
+            std::string ignoredTagError;
+            if (apiJson(root, context, "/api/v1/catalog/tags", "GET", noBody(), timeout, &tagAnswer, &ignoredTagError)) {
+                const json values = tagAnswer.value("tags", json::array());
+                if (values.is_array()) {
+                    for (const auto &tag : values)
+                        if (tag.is_string()) rawTags.push_back(tag.get<std::string>());
+                }
+            } else if (ignoredTagError.find("HTTP 404") != std::string::npos) {
+                json records;
+                if (searchResults(root, context, {}, {}, timeout, &records, &ignoredTagError)) {
+                    for (const auto &record : records) {
+                        const json values = record.value("tags", json::array());
+                        if (values.is_array()) for (const auto &tag : values)
+                            if (tag.is_string()) rawTags.push_back(tag.get<std::string>());
+                    }
+                }
+            }
+            if (!pplay::P2PlayListUi::visibleCatalogTags(rawTags).empty()) {
+                files.push_back(directory(pplay::tr("Browse tags"),
+                    virtualPath(context, {".p2play", "tags"})));
+            }
             files.emplace_back(pplay::tr("Sort and filter"),
                 virtualPath(context, {".p2play", "action", "filter-library"}), c2d::Io::Type::File, 0);
         }
@@ -2152,12 +2174,12 @@ namespace pplay::P2Play {
             LibraryQuery query;
             const bool filtered = parts.size() == 6 && parts[2].rfind("q-", 0) == 0;
             if (filtered) {
-                if (parts[3] != "all" && parts[3].rfind("category-", 0) != 0) {
+                if (parts[3] != "all" && parts[3].rfind("mark-", 0) != 0 && parts[3].rfind("category-", 0) != 0) {
                     fail("Invalid P2Play library filter path");
                     return files;
                 }
                 query.query = parts[2].substr(2);
-                query.category = parts[3] == "all" ? std::string() : parts[3].substr(9);
+                query.marks = parts[3] == "all" ? std::string() : parts[3].substr(parts[3].rfind("mark-", 0) == 0 ? 5 : 9);
                 query.sort = parts[4];
                 query.order = parts[5];
             } else if (parts.empty() || parts.size() == 2) {
@@ -2198,7 +2220,7 @@ namespace pplay::P2Play {
             for (const auto &torrent : library) {
                 const std::string title = torrent.title.empty() ? torrent.hash : torrent.title;
                 std::string label = title;
-                if (!torrent.category.empty()) label += "  [" + pplay::tr(pplay::P2PlayListUi::catalogTagTranslationKey(torrent.category)) + "]";
+                if (!torrent.marks.empty()) label += "  [" + pplay::tr(torrent.marks) + "]";
                 files.push_back(directory(label,
                     virtualPath(context, {".p2play", "library", torrent.hash, title})));
             }
@@ -2629,7 +2651,7 @@ namespace pplay::P2Play {
                             "&offset=" + std::to_string(query.offset) +
                             "&limit=" + std::to_string(query.limit);
         if (!query.query.empty()) route += "&q=" + pplay::Http::escape(query.query);
-        if (!query.category.empty()) route += "&category=" + pplay::Http::escape(query.category);
+        if (!query.marks.empty()) route += "&mark=" + pplay::Http::escape(query.marks);
         json answer;
         if (!apiJson(cleanRoot(context), context, route, "GET", noBody(), timeout, &answer, error)) return false;
         const json *items = nullptr;
@@ -2657,7 +2679,7 @@ namespace pplay::P2Play {
             LibraryTorrent t;
             t.hash = item["hash"].get<std::string>();
             t.title = item.value("title", std::string("Untitled"));
-            t.category = item.value("category", std::string());
+            t.marks = item.value("marks", item.value("category", std::string()));
             t.imdbRating = item.value("imdb_rating", 0.0);
             t.imdbVotes = item.value("imdb_votes", int64_t(0));
             t.kinopoiskRating = item.value("kinopoisk_rating", 0.0);
@@ -2697,7 +2719,7 @@ namespace pplay::P2Play {
 
         // A complete, unfiltered first page is authoritative. Filtered/paged views
         // only update the hashes they returned, so they cannot erase unseen active rows.
-        bool completeSnapshot = query.query.empty() && query.category.empty() &&
+        bool completeSnapshot = query.query.empty() && query.marks.empty() &&
                                 query.offset == 0 && query.limit >= 1000;
         const auto totalField = answer.find("total");
         completeSnapshot = completeSnapshot && totalField != answer.end() &&
@@ -2709,37 +2731,37 @@ namespace pplay::P2Play {
         return true;
     }
 
-    bool getLibraryCategories(const std::string &contextPath, int timeout, std::vector<std::string> *categories,
+    bool getLibraryMarks(const std::string &contextPath, int timeout, std::vector<std::string> *marks,
                               std::string *error) {
-        if (!categories || !error) return false;
-        categories->clear(); error->clear();
+        if (!marks || !error) return false;
+        marks->clear(); error->clear();
         const std::string context = rootOf(contextPath);
         if (context.empty()) { *error = "P2Play network path is invalid"; return false; }
         json answer;
-        if (!apiJson(cleanRoot(context), context, "/api/v1/library/categories", "GET", noBody(),
+        if (!apiJson(cleanRoot(context), context, "/api/v1/library/marks", "GET", noBody(),
                      timeout, &answer, error)) return false;
         const json *values = nullptr;
-        if (!answer.is_object() || !arrayAt(answer, "categories", &values)) {
-            *error = "P2Play v1 library categories response has no categories array";
+        if (!answer.is_object() || !arrayAt(answer, "marks", &values) && !arrayAt(answer, "categories", &values)) {
+            *error = "P2Play v1 library marks response has no marks array";
             return false;
         }
         for (const auto &value : *values) {
-            if (value.is_string() && !value.get<std::string>().empty()) categories->push_back(value.get<std::string>());
+            if (value.is_string() && !value.get<std::string>().empty()) marks->push_back(value.get<std::string>());
         }
         return true;
     }
 
     bool updateTorrent(const std::string &contextPath, const std::string &hash,
                        const std::string &title, bool updateTitle,
-                       const std::string &category, bool updateCategory,
+                       const std::string &marks, bool updateMarks,
                        int timeout, std::string *error) {
-        if (!error || hash.empty() || (!updateTitle && !updateCategory)) return false;
+        if (!error || hash.empty() || (!updateTitle && !updateMarks)) return false;
         error->clear();
         const std::string context = rootOf(contextPath);
         if (context.empty()) { *error = "P2Play network path is invalid"; return false; }
         json body = json::object();
         if (updateTitle) body["title"] = title;
-        if (updateCategory) body["category"] = category;
+        if (updateMarks) body["marks"] = marks;
         json answer;
         return apiJson(cleanRoot(context), context, "/api/v1/torrents/" + pplay::Http::escape(hash),
                        "PUT", body, timeout, &answer, error);

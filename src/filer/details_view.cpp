@@ -809,9 +809,9 @@ void DetailsView::updateHints() {
             if (catalogCanDeleteTorrentPoster) {
                 add(0, "Delete poster", Action::DeleteP2PlayPoster);
             }
-            add(0, "Set category…", Action::SetP2PlayCategory);
+            add(0, "Set tag…", Action::SetP2PlayMark);
             add(0, "Edit title…", Action::EditP2PlayTitle);
-            add(0, "Edit category…", Action::EditP2PlayCategory);
+            add(0, "Edit tag…", Action::EditP2PlayMark);
             add(0, "Remove from library…", Action::RemoveP2PlayTorrent);
         }
         if (refreshableP2PlayTorrent) {

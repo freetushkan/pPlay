@@ -43,8 +43,11 @@ private:
     float offlineWidth = 0;
     float chipLeft = 0;
     float safeLeft = 0, safeRight = 0;
+    bool batteryShown = false;
+    bool batteryLayoutInitialized = false;
 
     void applyAlpha();
+    void updateBatteryLayout();
 
     Main *main;
     RoundRect *chip = nullptr;

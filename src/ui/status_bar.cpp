@@ -57,6 +57,10 @@ public:
     }
 
     void onUpdate() override {
+        if (!enabled) {
+            setVisibility(Visibility::Hidden, false);
+            return;
+        }
 
 #if defined(__SWITCH__)
         if (!isVisible()) return;
@@ -106,6 +110,20 @@ public:
         RectangleShape::onUpdate();
     }
 
+    void setEnabled(bool value) {
+        if (enabled == value) return;
+        enabled = value;
+        if (!enabled) {
+            setVisibility(Visibility::Hidden, false);
+            return;
+        }
+#ifdef __SWITCH__
+        setVisibility(Visibility::Visible, false);
+#elif defined(__ANDROID__)
+        if (hasReading) setVisibility(Visibility::Visible, false);
+#endif
+    }
+
     // its fill stays transparent
     void applyScale(const FloatRect &rect, const Vector2f &scaling) {
         const float outline = std::ceil(scaling.x);
@@ -130,6 +148,7 @@ public:
     RectangleShape *leftRect = nullptr;
     unsigned int percent = 100;
     float maxWidth;
+    bool enabled = true;
 #if defined(__ANDROID__)
     C2DClock readingClock;
     bool hasReading = false;
@@ -188,6 +207,34 @@ StatusBar::StatusBar(Main *m) : Rectangle({0, 0, 64, 64}) {
     offlineText->setVisibility(Visibility::Hidden);
     StatusBar::add(offlineText);
     applyAlpha();
+    updateBatteryLayout();
+}
+
+void StatusBar::updateBatteryLayout() {
+    bool showBattery = false;
+#ifdef __SWITCH__
+    showBattery = true;
+#elif defined(__ANDROID__)
+    const int preference = main->getConfig()->getOption(OPT_ANDROID_SHOW_BATTERY)->getInteger();
+    showBattery = preference == 1 ||
+        (preference == -1 && pplay::Platform::isAndroidTouchDevice());
+#endif
+#if defined(__SWITCH__) || defined(__ANDROID__)
+    if (battery != nullptr && (!batteryLayoutInitialized || batteryShown != showBattery)) {
+        battery->setEnabled(showBattery);
+        batteryShown = showBattery;
+        batteryLayoutInitialized = true;
+    }
+    if (showBattery && battery != nullptr) {
+        timeText->setPosition(
+            battery->getPosition().x - battery->getSize().x - 16 * main->getScaling().x,
+            getSize().y / 2);
+    } else {
+        timeText->setPosition(getSize().x - 38 * main->getScaling().x, getSize().y / 2);
+    }
+#else
+    timeText->setPosition(getSize().x - 38 * main->getScaling().x, getSize().y / 2);
+#endif
 }
 
 void StatusBar::applyScale() {
@@ -204,11 +251,9 @@ void StatusBar::applyScale() {
     chip->setSize(10, std::round(26 * sc.y));
     timeText->setCharacterSize(main->getFontSize(Main::FontSize::Big));
 #if defined(__SWITCH__) || defined(__ANDROID__)
-    battery->applyScale(getGlobalBounds(), sc);
-    timeText->setPosition(battery->getPosition().x - battery->getSize().x - 16 * sc.x, getSize().y / 2);
-#else
-    timeText->setPosition(getGlobalBounds().width - 38 * sc.x, getSize().y / 2);
+    if (battery != nullptr) battery->applyScale(getGlobalBounds(), sc);
 #endif
+    updateBatteryLayout();
     offline->setIcon("offline.png", std::round(22 * sc.y));
     offlineText->setCharacterSize(main->getFontSize(Main::FontSize::Small));
 }
@@ -231,11 +276,12 @@ void StatusBar::applyAlpha() {
     offlineText->setFillColor({COLOR_FONT.r, COLOR_FONT.g, COLOR_FONT.b, (uint8_t) std::lround(200 * alpha)});
     chip->setFillColor({10, 12, 16, (uint8_t) std::lround(170 * alpha)});
 #if defined(__SWITCH__) || defined(__ANDROID__)
-    battery->fade(a);
+    if (battery != nullptr) battery->fade(a);
 #endif
 }
 
 void StatusBar::onUpdate() {
+    updateBatteryLayout();
     if (!isVisible()) {
         return;
     }

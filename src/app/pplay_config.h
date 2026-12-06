@@ -37,6 +37,7 @@
 #define OPT_ANDROID_SHOW_KEY_HINTS "ANDROID_SHOW_KEY_HINTS"
 #define OPT_ANDROID_SHOW_KEY_HINTS_SET "ANDROID_SHOW_KEY_HINTS_SET" // internal: user chose Auto/Hidden/Shown
 #define OPT_ANDROID_TOUCH_MODE "ANDROID_TOUCH_MODE" // -1: Auto, 0: Off, 1: On
+#define OPT_ANDROID_SHOW_BATTERY "ANDROID_SHOW_BATTERY" // -1: Auto, 0: Off, 1: On
 #define OPT_ANDROID_SAFE_AREA "ANDROID_SAFE_AREA" // keep UI inside rounded/cutout display bounds
 #endif
 #define OPT_SHOW_LOCAL "SHOW_LOCAL"
