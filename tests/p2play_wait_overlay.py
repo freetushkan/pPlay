@@ -898,3 +898,8 @@ assert "OPT_LINUX_MOUSE_TOUCH_EMULATION" in linux_menu
 assert "setLinuxMouseTouchEmulation(" in linux_main
 assert "config->getOption(OPT_LINUX_MOUSE_TOUCH_EMULATION)->getInteger() != 0" in linux_main
 print("PASS Linux mouse-touch debug mode: LMB follows touch/swipe routing and RMB maps to Back")
+
+assert 'Mouse touch emulation = Mouse touch emulation' in read("data/common/romfs/lang/en.lang")
+assert 'Mouse touch emulation = Эмуляция касаний мышью' in read("data/common/romfs/lang/ru.lang")
+assert 'Left mouse button follows the touch and swipe input route; right mouse button goes Back = Left mouse button follows the touch and swipe input route; right mouse button goes Back' in read("data/common/romfs/lang/en.lang")
+assert 'Left mouse button follows the touch and swipe input route; right mouse button goes Back = ЛКМ использует маршрут сенсорного ввода и свайпов, ПКМ выполняет команду «Назад»' in read("data/common/romfs/lang/ru.lang")
