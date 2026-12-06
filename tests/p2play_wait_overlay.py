@@ -888,7 +888,10 @@ linux_config_header = read("src/app/pplay_config.h")
 linux_config = read("src/app/pplay_config.cpp")
 linux_main = read("src/main.cpp")
 linux_menu = read("src/menus/menu_main.cpp")
-assert "#ifdef __LINUX__\n    void setLinuxMouseTouchEmulation(bool enabled);\n#endif" in linux_input_header
+linux_emulation_guard_start = linux_input_header.find("#ifdef __LINUX__")
+linux_emulation_guard_end = linux_input_header.find("#endif", linux_emulation_guard_start)
+assert linux_emulation_guard_start >= 0 and linux_emulation_guard_end > linux_emulation_guard_start
+assert "void setLinuxMouseTouchEmulation(bool enabled);" in linux_input_header[linux_emulation_guard_start:linux_emulation_guard_end]
 assert "bool g_linuxMouseTouchEmulation = false;" in linux_input
 assert "void setLinuxMouseTouchEmulation(bool enabled)" in linux_input
 assert "g_linuxMouseTouchEmulation = enabled;" in linux_input
