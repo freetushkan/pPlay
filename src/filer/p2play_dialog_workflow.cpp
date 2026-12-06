@@ -680,7 +680,7 @@ void Filer::openP2PlayAddDialog(const std::string &contextPath) {
                                         true, Position::Body, {}, 0, 2));
     }
     items.push_back(p2playDialogRow("add-link", pplay::tr("Magnet or torrent URL")));
-    items.push_back(pplayDialogRow("add-file", pplay::tr("Local .torrent file")));
+    items.push_back(p2playDialogRow("add-file", pplay::tr("Local .torrent file")));
     items.push_back(pplayDialogRow("add-cancel", pplay::tr("Cancel"), {}, true, Position::Footer));
     showP2PlayDialog(pplay::tr("Add torrent"), items, "add-search");
 }

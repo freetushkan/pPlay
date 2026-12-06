@@ -329,6 +329,7 @@ add_dialog = section(dialog_workflow, "void Filer::openP2PlayAddDialog(",
                      "void Filer::searchP2PlayCatalog(")
 assert '"add-search"' in add_dialog and '"Search torrents"' in add_dialog
 assert '"add-browse-categories"' in add_dialog and '"Browse categories"' in add_dialog
+assert 'pplayDialogRow("' not in add_dialog
 assert "catalogCategoriesPath(p2playDialogContext)" in add_dialog
 assert "getDirList(categoriesPath" in add_dialog
 add_actions = section(dialog_workflow, 'if (p2playDialogMode == P2PlayDialogMode::Add)',
