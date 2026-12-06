@@ -40,6 +40,7 @@ public:
     const std::string &text() const { return value; }
 
     void setSuggestions(const std::vector<std::string> &suggestions);
+    void hideSuggestions();
     void setFocused(bool focused);
     // Reopen a platform keyboard dismissed by the user without rebuilding suggestions.
     void requestKeyboard();

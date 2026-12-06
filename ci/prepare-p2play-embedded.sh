@@ -51,12 +51,16 @@ apply_core_patch() {
         exit 1
     fi
 }
-# Newer P2Play revisions already carry this pPlay-owned HTTP shutdown implementation.
-# Keep applying the compatibility patch to older pinned cores, but do not apply it twice.
-if grep -q 'std::mutex m_clientsMutex' "$CORE/src/core/http.hpp" \
+# Prefer the current core's native, joinable client-worker lifecycle. The pPlay
+# shutdown patch is only for older cores that still need the compatibility fix.
+if grep -q 'struct ClientWorker' "$CORE/src/core/http.hpp" \
+    && grep -q 'void HttpServer::reapWorkers(bool all)' "$CORE/src/core/http.cpp" \
+    && grep -q 'worker->thread.join()' "$CORE/src/core/http.cpp"; then
+    echo "Embedded P2Play already has native joinable HTTP connection workers"
+elif grep -q 'std::mutex m_clientsMutex' "$CORE/src/core/http.hpp" \
     && grep -q 'FD_SET(m_fd, &readable)' "$CORE/src/core/http.cpp" \
     && grep -q 'void HttpServer::closeClient(int fd)' "$CORE/src/core/http.cpp"; then
-    echo "Embedded HTTP shutdown support is already present in selected P2Play core"
+    echo "Embedded HTTP shutdown compatibility support is already present"
 else
     apply_core_patch "$ROOT/ci/patches/p2play-http-shutdown.patch" "HTTP shutdown"
 fi

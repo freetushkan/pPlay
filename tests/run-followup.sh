@@ -32,8 +32,18 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/android_touch_mode.cpp 
 "$TMP/android-touch-mode"
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/android_safe_area.cpp -o "$TMP/android-safe-area"
 "$TMP/android-safe-area"
-# The core must have been prepared with ci/prepare-p2play-embedded.sh.
-git -C "$CORE" apply --reverse --check "$PWD/ci/patches/p2play-http-shutdown.patch"
+# The core must either contain the legacy pPlay shutdown patch or its native
+# joinable client-worker lifecycle (used by the current embedded revision).
+if git -C "$CORE" apply --reverse --check "$PWD/ci/patches/p2play-http-shutdown.patch"; then
+    echo "PASS embedded P2Play HTTP shutdown compatibility patch"
+elif grep -q 'struct ClientWorker' "$CORE/src/core/http.hpp" \
+    && grep -q 'void HttpServer::reapWorkers(bool all)' "$CORE/src/core/http.cpp" \
+    && grep -q 'worker->thread.join()' "$CORE/src/core/http.cpp"; then
+    echo "PASS embedded P2Play native joinable HTTP workers"
+else
+    echo "Embedded P2Play has neither the compatibility patch nor native joinable workers" >&2
+    exit 1
+fi
 python3 ci/patch-p2play-catalog-tags.py --check "$CORE"
 python3 tests/p2play_catalog_metadata.py "$CORE"
 python3 tests/p2play_wait_overlay.py

@@ -1034,6 +1034,12 @@ namespace pplay::P2Play {
                              : virtualPath(root, {".p2play", "discover", query});
     }
 
+    std::string catalogCategoriesPath(const std::string &contextPath) {
+        const auto root = rootOf(contextPath);
+        if (root.empty()) return {};
+        return virtualPath(root, {".p2play", "tags"});
+    }
+
     std::string catalogPath(const std::string &contextPath, const std::string &key) {
         const auto root = rootOf(contextPath);
         if (root.empty() || !listKey(key)) return {};
@@ -2042,38 +2048,12 @@ namespace pplay::P2Play {
         };
 
         if (parts.empty()) {
-            // History is the only service directory in the root. The other actions
-            // stay on this path and are dispatched as modal workflows by the Filer.
-            files.push_back(directory(pplay::tr("History"),
-                virtualPath(context, {".p2play", "progress"})));
+            // Put the common add action first; search and catalog category browsing
+            // are grouped into its dialog instead of occupying permanent root rows.
             files.emplace_back(pplay::tr("Add torrent"),
                 virtualPath(context, {".p2play", "action", "add-torrent"}), c2d::Io::Type::File, 0);
-            files.emplace_back(pplay::tr("Search torrents"),
-                virtualPath(context, {".p2play", "action", "search-torrents"}), c2d::Io::Type::File, 0);
-            // Only advertise catalog browsing when the node has at least one visible tag.
-            json tagAnswer;
-            std::vector<std::string> rawTags;
-            std::string ignoredTagError;
-            if (apiJson(root, context, "/api/v1/catalog/tags", "GET", noBody(), timeout, &tagAnswer, &ignoredTagError)) {
-                const json values = tagAnswer.value("tags", json::array());
-                if (values.is_array()) {
-                    for (const auto &tag : values)
-                        if (tag.is_string()) rawTags.push_back(tag.get<std::string>());
-                }
-            } else if (ignoredTagError.find("HTTP 404") != std::string::npos) {
-                json records;
-                if (searchResults(root, context, {}, {}, timeout, &records, &ignoredTagError)) {
-                    for (const auto &record : records) {
-                        const json values = record.value("tags", json::array());
-                        if (values.is_array()) for (const auto &tag : values)
-                            if (tag.is_string()) rawTags.push_back(tag.get<std::string>());
-                    }
-                }
-            }
-            if (!pplay::P2PlayListUi::visibleCatalogTags(rawTags).empty()) {
-                files.push_back(directory(pplay::tr("Browse tags"),
-                    virtualPath(context, {".p2play", "tags"})));
-            }
+            files.push_back(directory(pplay::tr("History"),
+                virtualPath(context, {".p2play", "progress"})));
             files.emplace_back(pplay::tr("Sort and filter"),
                 virtualPath(context, {".p2play", "action", "filter-library"}), c2d::Io::Type::File, 0);
         }

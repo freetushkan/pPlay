@@ -613,7 +613,7 @@ void DetailsView::applyCatalogDetails(const pplay::P2Play::CatalogDetails &catal
         out << label << ": " << encoding::fix(identifier.value) << "\n";
     }
     if (!categories.empty()) {
-        out << pplay::tr("Tags") << ": ";
+        out << pplay::tr("Categories") << ": ";
         for (size_t i = 0; i < categories.size(); ++i) {
             if (i) out << ", ";
             out << encoding::fix(pplay::tr(pplay::P2PlayListUi::catalogTagTranslationKey(categories[i])));

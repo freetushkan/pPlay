@@ -95,6 +95,7 @@ namespace pplay::P2Play {
         int64_t recordBytes = 0;
     };
     std::string discoverPath(const std::string &contextPath, const std::string &query);
+    std::string catalogCategoriesPath(const std::string &contextPath);
     std::string catalogPath(const std::string &contextPath, const std::string &key);
     bool getListPolicy(const std::string &contextPath, const std::string &key, int timeout,
                        ListPolicy *policy, std::string *error);

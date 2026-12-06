@@ -659,12 +659,30 @@ void Filer::openP2PlayAddDialog(const std::string &contextPath) {
     const std::string root = pplay::P2Play::directoryForRestore(contextPath);
     p2playDialogContext = root.empty() ? contextPath : root;
     p2playDialogMode = P2PlayDialogMode::Add;
-    std::vector<DialogItem> items = {
-        p2playDialogRow("add-link", pplay::tr("Magnet or torrent URL")),
-        p2playDialogRow("add-file", pplay::tr("Local .torrent file")),
-        p2playDialogRow("add-cancel", pplay::tr("Cancel"), {}, true, Position::Footer)
-    };
-    showP2PlayDialog(pplay::tr("Add torrent"), items, "add-link");
+
+    const int timeout = pplay::Io::get() != nullptr
+        ? pplay::Io::get()->networkTimeout(p2playDialogContext) : 15;
+    std::string categoryError;
+    std::vector<c2d::Io::File> categories;
+    const std::string categoriesPath = pplay::P2Play::catalogCategoriesPath(p2playDialogContext);
+    if (!categoriesPath.empty()) {
+        P2PlayWaitScope wait(main);
+        categories = pplay::P2Play::getDirList(categoriesPath, timeout, &categoryError);
+    }
+    const bool hasCategories = !categories.empty();
+
+    std::vector<DialogItem> items;
+    const int quickActionGroup = hasCategories ? 2 : 0;
+    items.push_back(p2playDialogRow("add-search", pplay::tr("Search torrents"), {},
+                                    true, Position::Body, {}, 0, quickActionGroup));
+    if (hasCategories) {
+        items.push_back(p2playDialogRow("add-browse-categories", pplay::tr("Browse categories"), {},
+                                        true, Position::Body, {}, 0, 2));
+    }
+    items.push_back(p2playDialogRow("add-link", pplay::tr("Magnet or torrent URL")));
+    items.push_back(pplayDialogRow("add-file", pplay::tr("Local .torrent file")));
+    items.push_back(pplayDialogRow("add-cancel", pplay::tr("Cancel"), {}, true, Position::Footer));
+    showP2PlayDialog(pplay::tr("Add torrent"), items, "add-search");
 }
 
 void Filer::searchP2PlayCatalog() {
@@ -849,7 +867,7 @@ void Filer::showP2PlayCatalogRecord(const std::string &contextPath, const std::s
         metadata.push_back(pplay::tr("Catalog sources") + ": " + catalog.provenance);
     }
     if (!catalog.tags.empty()) {
-        std::string tags = pplay::tr("Tags") + ": ";
+        std::string tags = pplay::tr("Categories") + ": ";
         for (size_t i = 0; i < catalog.tags.size(); ++i) {
             if (i) tags += ", ";
             tags += catalog.tags[i];
@@ -1308,7 +1326,20 @@ void Filer::handleP2PlayDialogAction(const std::string &action, const std::strin
     }
 
     if (p2playDialogMode == P2PlayDialogMode::Add) {
-        if (action == "add-link") addP2PlayLink(p2playDialogContext);
+        if (action == "add-search") searchP2Play(p2playDialogContext);
+        else if (action == "add-browse-categories") {
+            const std::string target = pplay::P2Play::catalogCategoriesPath(p2playDialogContext);
+            const std::string previousPath = path;
+            const int previousIndex = item_index;
+            closeP2PlayDialog();
+            if (!target.empty() && getDir(target)) {
+                if (target != previousPath) {
+                    path_prev.push_back(previousPath);
+                    item_index_prev.push_back(previousIndex);
+                }
+                setSelection(0);
+            }
+        } else if (action == "add-link") addP2PlayLink(p2playDialogContext);
         else if (action == "add-file") addP2PlayFile(p2playDialogContext);
         else if (action == "add-cancel") closeP2PlayDialog();
     }

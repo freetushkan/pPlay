@@ -1225,6 +1225,13 @@ bool Dialog::onInput(Input::Player *players) {
 
         const Vector2f dialogPoint =
             pplay::PointerTransform::fromParent(pointerStart).child(*this).localPosition();
+        auto hideInputSuggestionsExcept = [&](size_t keep) {
+            for (size_t other = 0; other < rows.size(); ++other) {
+                if (other != keep && rows[other].input != nullptr) {
+                    rows[other].input->hideSuggestions();
+                }
+            }
+        };
         for (size_t inputIndex = 0; inputIndex < rows.size(); ++inputIndex) {
             if (rows[inputIndex].input == nullptr || !rows[inputIndex].item.enabled ||
                 !rows[inputIndex].input->isVisible()) {
@@ -1234,6 +1241,7 @@ bool Dialog::onInput(Input::Player *players) {
             TextInput *input = rows[inputIndex].input;
             const int suggestion = input->suggestionAt(dialogPoint);
             if (suggestion >= 0) {
+                hideInputSuggestionsExcept(inputIndex);
                 index = static_cast<int>(inputIndex);
                 updateSelectionState();
                 pointerInputRow = index;
@@ -1243,6 +1251,7 @@ bool Dialog::onInput(Input::Player *players) {
                 return true;
             }
             if (input->containsField(dialogPoint)) {
+                hideInputSuggestionsExcept(inputIndex);
                 index = static_cast<int>(inputIndex);
                 updateSelectionState();
                 pointerInputRow = index;
@@ -1255,6 +1264,9 @@ bool Dialog::onInput(Input::Player *players) {
             }
         }
 
+        // A press on the title, another row, or the backdrop closes the popup
+        // without stealing focus from the text editor.
+        hideInputSuggestionsExcept(rows.size());
         pointerRow = hitRow(pointerStart);
         pointerContent = pointerRow < 0 && pointerInContent(pointerStart);
         if (pointerRow >= 0) {
