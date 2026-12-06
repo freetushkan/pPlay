@@ -340,7 +340,7 @@ assert "getDir(target)" in add_actions
 
 workflow = read(ROOT / ".github/workflows/main.yml")
 assert 'CORE_SHA="012b94307347e84f21be8fb22c4aae0049acc03a"' in workflow
-assert "P2Play networking controls, worker-queued late directory peer hints and live log viewer" in workflow
+assert "P2Play networking controls, late directory peer hints and MediaMesh version-peer diagnostics" in workflow
 
 network_settings_menu = read(ROOT / "src/menus/menu_main.cpp")
 network_settings_editor = read(ROOT / "src/menus/menu_main_options_submenu.cpp")
