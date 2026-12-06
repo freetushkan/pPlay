@@ -2050,10 +2050,10 @@ namespace pplay::P2Play {
                 virtualPath(context, {".p2play", "action", "add-torrent"}), c2d::Io::Type::File, 0);
             files.emplace_back(pplay::tr("Search torrents"),
                 virtualPath(context, {".p2play", "action", "search-torrents"}), c2d::Io::Type::File, 0);
-            files.emplace_back(pplay::tr("Sort and filter"),
-                virtualPath(context, {".p2play", "action", "filter-library"}), c2d::Io::Type::File, 0);
             files.push_back(directory(pplay::tr("Browse categories"),
                 virtualPath(context, {".p2play", "tags"})));
+            files.emplace_back(pplay::tr("Sort and filter"),
+                virtualPath(context, {".p2play", "action", "filter-library"}), c2d::Io::Type::File, 0);
         }
         if (parts.size() == 2 && parts[0] == ".p2play") {
             if (parts[1] == "catalogs") {
