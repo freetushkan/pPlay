@@ -583,9 +583,9 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Cache for build dependencies
+      - name: Restore static dependency cache
         id: linux-cache
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.PPLAY_STATIC }}
           key: linux-static-${{ hashFiles('ci/linux-static-deps.sh', 'ci/mpv-mkv-noindex-seek.patch') }}
@@ -595,6 +595,16 @@ jobs:
         run: |
           exec > >(tee -a job.log) 2>&1
           WORK_DIR=/tmp/pplay-static-build bash ci/linux-static-deps.sh "$PPLAY_STATIC"
+
+      # Save as soon as the expensive dependency build succeeds. A later pPlay
+      # compile or regression-test failure must not discard this reusable cache.
+      - name: Save static dependency cache
+        if: steps.linux-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ env.PPLAY_STATIC }}
+          key: linux-static-${{ hashFiles('ci/linux-static-deps.sh', 'ci/mpv-mkv-noindex-seek.patch') }}
 
       - name: Cache embedded P2Play Boost headers
         uses: actions/cache@v6
