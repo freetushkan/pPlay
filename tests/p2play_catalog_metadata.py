@@ -339,7 +339,7 @@ assert "catalogCategoriesPath(p2playDialogContext)" in add_actions
 assert "getDir(target)" in add_actions
 
 workflow = read(ROOT / ".github/workflows/main.yml")
-assert 'CORE_SHA="ef64d869d3516792ef0bb300c5a78e27f8595c25"' in workflow
+assert 'CORE_SHA="012b94307347e84f21be8fb22c4aae0049acc03a"' in workflow
 assert "P2Play networking controls, worker-queued late directory peer hints and live log viewer" in workflow
 
 network_settings_menu = read(ROOT / "src/menus/menu_main.cpp")
