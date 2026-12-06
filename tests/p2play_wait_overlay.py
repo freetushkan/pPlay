@@ -111,6 +111,11 @@ assert 'bash ci/linux-static-deps.sh "$PPLAY_STATIC"' in network_workflow
 assert "bash ci/linux-appimage.sh cmake-build" in workflow
 assert "bash ci/linux-appimage.sh cmake-build" in network_workflow
 assert "bash ci/android-build.sh" in workflow
+assert "android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-v3" in workflow
+assert "hashFiles('ci/android-build.sh')" not in workflow
+assert "save-always: true" in workflow
+assert "cache-provider: basic" in workflow
+
 assert 'bash "$CORE/ci/boost-headers.sh"' in prepare_script
 normalized_android_build = "\n".join(line.strip() for line in android_build_script.splitlines())
 assert "scripts/mbedtls.sh\nfi" in normalized_android_build

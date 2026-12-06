@@ -795,7 +795,6 @@ jobs:
         with:
           cache-provider: basic
           cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork }}
-          cache-cleanup: always
 
       - name: Create build environment
         run: |
@@ -814,7 +813,10 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/mpv-android/buildscripts/prefix
-          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-${{ env.GLM_TAG }}-${{ hashFiles('ci/android-build.sh') }}-v4
+          # v3 is pinned to MPV_ANDROID_REV, SDL_TAG and PNG_TAG; bump only if
+          # cached native prefix contents or their build recipe change.
+          save-always: true
+          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-v3
 
       - name: Restore embedded P2Play Boost headers cache
         id: p2play-boost-cache
