@@ -143,10 +143,10 @@ for entry in $ARCHS; do
 		DESTDIR="$prefix" cmake --install "/tmp/png-$arch"
 	fi
 
-	# glm (libcross2d's renderer), headers only
-	if [ ! -d "$prefix/include/glm" ]; then
-		cp -r "$GLM/glm" "$prefix/include/"
-	fi
+	# glm is a tiny header-only input: refresh it from the selected GLM_TAG even
+	# when the expensive native dependency prefix was restored from cache.
+	rm -rf "$prefix/include/glm"
+	cp -r "$GLM/glm" "$prefix/include/"
 
 	# libcross2d asks for /opt/pacbrew/android/cmake/android-<tc>.cmake: the NDK one there
 	sudo mkdir -p /opt/pacbrew/android/cmake

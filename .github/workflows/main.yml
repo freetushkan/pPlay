@@ -125,6 +125,7 @@ jobs:
       - name: Restore Switch build dependency cache
         id: switch-cache
         uses: actions/cache/restore@v6
+        continue-on-error: true
         with:
           path: /opt/compiled_libs
           key: switch-v3
@@ -184,6 +185,7 @@ jobs:
       - name: Restore embedded P2Play Boost headers cache
         id: p2play-boost-cache
         uses: actions/cache/restore@v6
+        continue-on-error: true
         with:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
@@ -284,6 +286,7 @@ jobs:
       - name: Restore PS4 build dependency cache
         id: ps4-cache
         uses: actions/cache/restore@v6
+        continue-on-error: true
         with:
           path: /opt/compiled_libs
           key: ps4-v5
@@ -340,6 +343,7 @@ jobs:
       - name: Restore embedded P2Play Boost headers cache
         id: p2play-boost-cache
         uses: actions/cache/restore@v6
+        continue-on-error: true
         with:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
@@ -436,6 +440,7 @@ jobs:
       - name: Restore PS5 build dependency cache
         id: ps5-cache
         uses: actions/cache/restore@v6
+        continue-on-error: true
         with:
           path: /opt/compiled_libs
           key: ps5-${{ env.PS5_SDK_VERSION }}-v2
@@ -482,6 +487,7 @@ jobs:
       - name: Restore embedded P2Play Boost headers cache
         id: p2play-boost-cache
         uses: actions/cache/restore@v6
+        continue-on-error: true
         with:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
@@ -646,6 +652,7 @@ jobs:
       - name: Restore static dependency cache
         id: linux-cache
         uses: actions/cache/restore@v6
+        continue-on-error: true
         with:
           path: ${{ env.PPLAY_STATIC }}
           key: linux-static-${{ hashFiles('ci/linux-static-deps.sh', 'ci/mpv-mkv-noindex-seek.patch') }}
@@ -669,6 +676,7 @@ jobs:
       - name: Restore embedded P2Play Boost headers cache
         id: p2play-boost-cache
         uses: actions/cache/restore@v6
+        continue-on-error: true
         with:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
@@ -811,6 +819,7 @@ jobs:
 
       - name: Cache Android native dependency prefix
         uses: actions/cache@v6
+        continue-on-error: true
         with:
           path: ${{ runner.temp }}/mpv-android/buildscripts/prefix
           # v3 is pinned to MPV_ANDROID_REV, SDL_TAG and PNG_TAG; bump only if
@@ -821,6 +830,7 @@ jobs:
       - name: Restore embedded P2Play Boost headers cache
         id: p2play-boost-cache
         uses: actions/cache/restore@v6
+        continue-on-error: true
         with:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
