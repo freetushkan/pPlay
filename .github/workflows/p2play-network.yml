@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       core_sha: ${{ steps.resolve.outputs.core_sha }}
+      boost_cache_fingerprint: ${{ steps.resolve.outputs.boost_cache_fingerprint }}
     steps:
       - name: Select one immutable P2Play revision for this run
         id: resolve
@@ -38,7 +39,18 @@ jobs:
             echo "Could not resolve a full 40-character P2Play commit SHA: $CORE_SHA" >&2
             exit 1
           fi
-          echo "core_sha=$CORE_SHA" >> "$GITHUB_OUTPUT"
+          # Boost headers depend on version + their patch tree + helper, not the core SHA.
+          CORE_KEY_DIR="$(mktemp -d)"
+          git -C "$CORE_KEY_DIR" init -q
+          git -C "$CORE_KEY_DIR" remote add origin "$P2PLAY_CORE_REPOSITORY"
+          git -C "$CORE_KEY_DIR" fetch --no-tags --depth=1 origin "$CORE_SHA"
+          BOOST_PATCH_TREE="$(git -C "$CORE_KEY_DIR" rev-parse 'FETCH_HEAD:patches/boost')"
+          BOOST_HELPER_BLOB="$(git -C "$CORE_KEY_DIR" rev-parse 'FETCH_HEAD:ci/boost-headers.sh')"
+          BOOST_CACHE_FINGERPRINT="$(printf '%s\n%s\n' "$BOOST_PATCH_TREE" "$BOOST_HELPER_BLOB" | sha256sum | cut -c1-20)"
+          rm -rf "$CORE_KEY_DIR"
+
+          echo "core_sha=$CORE_SHA"
+          echo "boost_cache_fingerprint=$BOOST_CACHE_FINGERPRINT" >> "$GITHUB_OUTPUT"
           {
             echo "### Embedded P2Play core"
             echo "- Selection: $CORE_SOURCE"
@@ -88,7 +100,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
-          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.core_sha }}-v1
+          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
 
       - name: Prepare embedded P2Play core
         run: bash ci/prepare-p2play-embedded.sh

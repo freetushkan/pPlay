@@ -15,7 +15,9 @@ PNG="$(realpath "$3")"
 GLM="$(realpath "$4")"
 
 # One workflow-resolved core SHA / Boost header tree is shared by both Android ABIs.
-source "$ROOT/ci/prepare-p2play-embedded.sh"
+if [[ "${P2PLAY_EMBEDDED_PREPARED:-0}" != "1" ]]; then
+    source "$ROOT/ci/prepare-p2play-embedded.sh"
+fi
 
 # libcross2d's Android device: a Device (sdl2_renderer.cpp asks its display size)
 sed -i 's/class ANDROIDDevice {/class ANDROIDDevice : public Device {/' \

@@ -31,6 +31,7 @@ jobs:
     outputs:
       core_sha: ${{ steps.resolve.outputs.core_sha }}
       core_source: ${{ steps.resolve.outputs.core_source }}
+      boost_cache_fingerprint: ${{ steps.resolve.outputs.boost_cache_fingerprint }}
     steps:
       - name: Select one immutable P2Play revision for this run
         id: resolve
@@ -65,10 +66,21 @@ jobs:
             echo "Could not resolve a full 40-character P2Play commit SHA: $CORE_SHA" >&2
             exit 1
           fi
+          # Boost headers depend on version + their patch tree + helper, not the core SHA.
+          CORE_KEY_DIR="$(mktemp -d)"
+          git -C "$CORE_KEY_DIR" init -q
+          git -C "$CORE_KEY_DIR" remote add origin "$P2PLAY_CORE_REPOSITORY"
+          git -C "$CORE_KEY_DIR" fetch --no-tags --depth=1 origin "$CORE_SHA"
+          BOOST_PATCH_TREE="$(git -C "$CORE_KEY_DIR" rev-parse 'FETCH_HEAD:patches/boost')"
+          BOOST_HELPER_BLOB="$(git -C "$CORE_KEY_DIR" rev-parse 'FETCH_HEAD:ci/boost-headers.sh')"
+          BOOST_CACHE_FINGERPRINT="$(printf '%s\n%s\n' "$BOOST_PATCH_TREE" "$BOOST_HELPER_BLOB" | sha256sum | cut -c1-20)"
+          rm -rf "$CORE_KEY_DIR"
+
 
           {
             echo "core_sha=$CORE_SHA"
             echo "core_source=$CORE_SOURCE"
+            echo "boost_cache_fingerprint=$BOOST_CACHE_FINGERPRINT"
           } >> "$GITHUB_OUTPUT"
 
           {
@@ -110,9 +122,9 @@ jobs:
 
           # sudo dkp-pacman -S --noconfirm switch-lwext4 switch-ntfs-3g
 
-      - name: Cache for build dependencies
+      - name: Restore Switch build dependency cache
         id: switch-cache
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: /opt/compiled_libs
           key: switch-v3
@@ -153,6 +165,14 @@ jobs:
           find ./ -name "*.pkg.tar.*" -exec cp -v {} /opt/compiled_libs/libmpv/ \;
           find ./ -name "*.pkg.tar.*" -exec sudo dkp-pacman --noconfirm -U {} \;
 
+      - name: Save Switch build dependency cache
+        if: steps.switch-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: /opt/compiled_libs
+          key: switch-v3
+
       - name: Install cached libs
         if: steps.switch-cache.outputs.cache-hit == 'true'
         run: |
@@ -161,13 +181,21 @@ jobs:
           find /opt/compiled_libs/libmpv -name "*.pkg.tar.*" -exec sudo dkp-pacman --noconfirm -U {} \;
           find /opt/compiled_libs/libusbhsfs -name "*.pkg.tar.*" -exec sudo dkp-pacman --noconfirm -U {} \;
 
-      - name: Cache embedded P2Play Boost headers
-        uses: actions/cache@v6
+      - name: Restore embedded P2Play Boost headers cache
+        id: p2play-boost-cache
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
-          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.core_sha }}-v1
+          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
       - name: Prepare embedded P2Play core
         run: bash ci/prepare-p2play-embedded.sh
+      - name: Save embedded P2Play Boost headers cache
+        if: steps.p2play-boost-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
+          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
 
       - name: Configure pPlay
         run: |
@@ -253,9 +281,9 @@ jobs:
           echo '#include <endian.h>' | sudo tee /opt/pacbrew/ps4/openorbis/include/sys/endian.h > /dev/null
 
 
-      - name: Cache for build dependencies
+      - name: Restore PS4 build dependency cache
         id: ps4-cache
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: /opt/compiled_libs
           key: ps4-v5
@@ -294,6 +322,14 @@ jobs:
           find ./ -name "*.pkg.tar.*" -exec cp -v {} /opt/compiled_libs/libmpv/ \;
           find ./ -name "*.pkg.tar.*" -exec sudo pacman --noconfirm -U {} \;
 
+      - name: Save PS4 build dependency cache
+        if: steps.ps4-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: /opt/compiled_libs
+          key: ps4-v5
+
       - name: Install cached libs
         if: steps.ps4-cache.outputs.cache-hit == 'true'
         run: |
@@ -301,13 +337,21 @@ jobs:
           find /opt/compiled_libs/ffmpeg -name "*.pkg.tar.*" -exec sudo pacman --noconfirm -U {} \;
           find /opt/compiled_libs/libmpv -name "*.pkg.tar.*" -exec sudo pacman --noconfirm -U {} \;
 
-      - name: Cache embedded P2Play Boost headers
-        uses: actions/cache@v6
+      - name: Restore embedded P2Play Boost headers cache
+        id: p2play-boost-cache
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
-          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.core_sha }}-v1
+          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
       - name: Prepare embedded P2Play core
         run: bash ci/prepare-p2play-embedded.sh
+      - name: Save embedded P2Play Boost headers cache
+        if: steps.p2play-boost-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
+          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
 
       - name: Configure pPlay
         run: |
@@ -389,9 +433,9 @@ jobs:
           sudo pacman-key --init
           sudo pacman -Sy || true
 
-      - name: Cache for build dependencies
+      - name: Restore PS5 build dependency cache
         id: ps5-cache
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: /opt/compiled_libs
           key: ps5-${{ env.PS5_SDK_VERSION }}-v2
@@ -420,6 +464,14 @@ jobs:
           find ./ -name "*.pkg.tar.*" -exec cp -v {} /opt/compiled_libs/libmpv/ \;
           find ./ -name "*.pkg.tar.*" -exec sudo pacman --noconfirm -U {} \;
 
+      - name: Save PS5 build dependency cache
+        if: steps.ps5-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: /opt/compiled_libs
+          key: ps5-${{ env.PS5_SDK_VERSION }}-v2
+
       - name: Install cached libs
         if: steps.ps5-cache.outputs.cache-hit == 'true'
         run: |
@@ -427,13 +479,21 @@ jobs:
           find /opt/compiled_libs/libplacebo -name "*.pkg.tar.*" -exec sudo pacman --noconfirm -U {} \;
           find /opt/compiled_libs/libmpv -name "*.pkg.tar.*" -exec sudo pacman --noconfirm -U {} \;
 
-      - name: Cache embedded P2Play Boost headers
-        uses: actions/cache@v6
+      - name: Restore embedded P2Play Boost headers cache
+        id: p2play-boost-cache
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
-          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.core_sha }}-v1
+          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
       - name: Prepare embedded P2Play core
         run: bash ci/prepare-p2play-embedded.sh
+      - name: Save embedded P2Play Boost headers cache
+        if: steps.p2play-boost-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
+          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
 
       - name: Configure pPlay
         run: |
@@ -606,13 +666,21 @@ jobs:
           path: ${{ env.PPLAY_STATIC }}
           key: linux-static-${{ hashFiles('ci/linux-static-deps.sh', 'ci/mpv-mkv-noindex-seek.patch') }}
 
-      - name: Cache embedded P2Play Boost headers
-        uses: actions/cache@v6
+      - name: Restore embedded P2Play Boost headers cache
+        id: p2play-boost-cache
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
-          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.core_sha }}-v1
+          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
       - name: Prepare embedded P2Play core
         run: bash ci/prepare-p2play-embedded.sh
+      - name: Save embedded P2Play Boost headers cache
+        if: steps.p2play-boost-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
+          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
 
       - name: Configure pPlay
         run: |
@@ -742,17 +810,27 @@ jobs:
           git clone --depth 1 -b "$PNG_TAG" https://github.com/pnggroup/libpng.git "$RUNNER_TEMP/libpng"
           git clone --depth 1 -b "$GLM_TAG" https://github.com/g-truc/glm.git "$RUNNER_TEMP/glm"
 
-      - name: Cache for build dependencies
+      - name: Cache Android native dependency prefix
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/mpv-android/buildscripts/prefix
-          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-v3
+          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-${{ env.GLM_TAG }}-${{ hashFiles('ci/android-build.sh') }}-v4
 
-      - name: Cache embedded P2Play Boost headers
-        uses: actions/cache@v6
+      - name: Restore embedded P2Play Boost headers cache
+        id: p2play-boost-cache
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
-          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.core_sha }}-v1
+          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
+      - name: Prepare embedded P2Play core
+        run: bash ci/prepare-p2play-embedded.sh
+      - name: Save embedded P2Play Boost headers cache
+        if: steps.p2play-boost-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
+          key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
       - name: Build pPlay
         env:
           # optional: a stable signing key (else the debug one of the runner, a new one each time)
