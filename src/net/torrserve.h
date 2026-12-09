@@ -58,6 +58,9 @@ namespace pplay::TorrServe {
     bool isFileViewed(const std::string &path, bool wait = false, bool cached = false);
     // the server asked about viewed files now
     bool isSyncing();
+    // Enable background sync only while a TorrServer network is selected; switching
+    // networks drops queued viewed/progress requests without blocking the UI thread.
+    void setNetworkActive(bool active);
     // the viewed files on disk (if changed): done by the background requests, else here
     void saveViewedCache();
 
