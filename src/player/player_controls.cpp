@@ -400,58 +400,13 @@ std::string Player::trackInfo(const std::string &type) {
     return out;
 }
 
-void Player::updateKeysInfo() {
-    using pplay::InputMap::buttonName;
-    int shoulders = shoulderMode();
-    bool swap = shoulders == 1;
-    unsigned int seekBack = swap ? Input::LB : Input::LT;
-    unsigned int seekForward = swap ? Input::RB : Input::RT;
-    unsigned int speedReset = swap ? Input::LT : Input::LB;
-    unsigned int speedUp = swap ? Input::RT : Input::RB;
-    std::string seek = pplay::tr("Seek");
-    auto line = [](const std::string &key, const std::string &action) { return key + ": " + action + "\n"; };
-    std::string out = "\n";
-#ifdef __ANDROID__
-    // a TV remote: its keys (and the media ones), the rest in the player menu
-    (void) seekBack, (void) seekForward, (void) speedReset, (void) speedUp, (void) shoulders;
-    out += line(buttonName(Input::A), pplay::tr("Select"));
-    out += line(buttonName(Input::B), pplay::tr("Back/Minimize"));
-    out += line(buttonName(Input::X), pplay::tr("Player menu"));
-    out += line(buttonName(Input::Left) + " / " + buttonName(Input::Right), seek);
-    out += line(buttonName(Input::Up) + buttonName(Input::Down), pplay::tr("Volume"));
-    out += line("\u23EF", pplay::tr("Play/Pause"));
-    out += line("\u23EA / \u23E9", seek);
-    out += line("\u23EE / \u23ED", pplay::tr("Previous") + " / " + pplay::tr("Next"));
-#else
-    out += line(buttonName(Input::A), pplay::tr("Select"));
-    out += line(buttonName(Input::B), pplay::tr("Back/Minimize"));
-    out += line(buttonName(Input::X), pplay::tr("Player menu"));
-    out += line(buttonName(Input::Left) + " / " + buttonName(Input::Right), seek);
-    if (shoulders != 2) {
-        out += line(buttonName(seekBack) + " / " + buttonName(seekForward), seek);
-        out += line(buttonName(speedReset), pplay::tr("Speed") + " 1.00");
-        out += line(buttonName(speedUp), pplay::tr("Speed") + " +0.05");
-    }
-    out += line(buttonName(Input::Up) + buttonName(Input::Down), pplay::tr("Volume"));
-    out += line(buttonName(Input::Y) + " + " + buttonName(Input::Up) + buttonName(Input::Down),
-                pplay::tr(pplay::Platform::backlight() >= 0 ? "Screen brightness" : "Brightness"));
-    out += line(buttonName(Input::Start), pplay::tr("Information"));
-#endif
-    out.pop_back();
-    info_keys->setString(out);
-}
-
 bool Player::isInfoVisible() {
     return info_text->isVisible();
 }
 
 void Player::setInfoVisible(bool visible) {
-    if (visible) {
-        updateInfo();
-        updateKeysInfo();
-    }
+    if (visible) updateInfo();
     info_text->setVisibility(visible ? Visibility::Visible : Visibility::Hidden);
-    info_keys->setVisibility(visible ? Visibility::Visible : Visibility::Hidden);
 }
 
 void Player::resetBrightness() {

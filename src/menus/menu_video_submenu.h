@@ -31,6 +31,7 @@ public:
     bool onInput(c2d::Input::Player *players) override;
 
     void setSelection(int streamId);
+    void setCloseOnSelection(bool enabled) { closeOnSelection = enabled; }
 
     void setVisibility(c2d::Visibility visibility, bool tweenPlay = true) override;
 
@@ -53,6 +54,7 @@ private:
 
     // the playing icon shows the pause
     bool shownPaused = false;
+    bool closeOnSelection = false;
 };
 
 #endif //PPLAY_MENU_VIDEO_SUBMENU_H

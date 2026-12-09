@@ -770,6 +770,7 @@ jobs:
           python3 tests/torrserve_network_switch.py
           python3 tests/p2play_wait_overlay.py
           python3 tests/p2play_catalog_metadata.py "$P2PLAY_EMBEDDED_SOURCE_DIR"
+          python3 tests/player_feature_regressions.py
           python3 tests/menu_network_focus.py
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/menus tests/menu_layout.cpp -o /tmp/pplay-menu-layout
           /tmp/pplay-menu-layout

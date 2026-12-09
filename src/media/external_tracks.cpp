@@ -168,6 +168,28 @@ namespace pplay::ExternalTracks {
         return extensions;
     }
 
+    const std::vector<std::string> &videoExtensions() {
+        static const std::vector<std::string> extensions = {
+            ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".qt", ".webm", ".ts",
+            ".mts", ".m2ts", ".mpg", ".mpeg", ".vob", ".wmv", ".flv", ".ogv",
+            ".3gp", ".mxf"
+        };
+        return extensions;
+    }
+
+    const std::vector<std::string> &audioTrackExtensions() {
+        static const std::vector<std::string> extensions = [] {
+            std::vector<std::string> result = audioExtensions();
+            for (const auto &extension : videoExtensions()) {
+                if (std::find(result.begin(), result.end(), extension) == result.end()) {
+                    result.push_back(extension);
+                }
+            }
+            return result;
+        }();
+        return extensions;
+    }
+
     const std::vector<std::string> &subtitleExtensions() {
         static const std::vector<std::string> extensions = {".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup"};
         return extensions;
@@ -175,6 +197,10 @@ namespace pplay::ExternalTracks {
 
     bool isAudio(const std::string &name) {
         return endsWithAny(name, audioExtensions());
+    }
+
+    bool isVideo(const std::string &name) {
+        return endsWithAny(name, videoExtensions());
     }
 
     bool isSubtitle(const std::string &name) {

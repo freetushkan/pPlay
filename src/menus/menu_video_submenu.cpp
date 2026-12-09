@@ -145,6 +145,11 @@ void MenuVideoSubmenu::onOptionSelection(MenuItem *item) {
                 }
             }
         }
+        if (closeOnSelection && type == MENU_VIDEO_TYPE_AUD && item->id != MENU_TRACK_ADD) {
+            setVisibility(Visibility::Hidden, true);
+            if (fromOsd) player->showOsd();
+            return;
+        }
         updateSelectionHighlight();
     }
 }

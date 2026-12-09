@@ -729,7 +729,7 @@ bool Filer::onInput(c2d::Input::Player *players) {
 
     if (player->isMiniatureSelected()) {
         // Position changes are pointer-only; controllers still select/open the player.
-        if (keys & Input::A) player->setFullscreen(true);
+        if (keys & (Input::A | Input::X)) player->setFullscreen(true);
         else if (keys & Input::B) player->deselectMiniature();
         return true;
     }

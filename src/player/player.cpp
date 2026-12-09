@@ -95,17 +95,39 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
     info_text->setLayer(3);
     add(info_text);
 
-    info_keys = new Text("", main->getFontSize(Main::FontSize::Medium), main->getFont());
-    info_keys->setFillColor(COLOR_FONT);
-    info_keys->setOutlineColor(COLOR_GRAY_DARK);
-    info_keys->setOutlineThickness(3.0f);
-    info_keys->setLineSpacingModifier((int) (4 * main->getScaling().y));
-    info_keys->setOrigin(Origin::TopRight);
-    info_keys->setPosition(Player::getSize().x - 20 * main->getScaling().x,
-                            60 * main->getScaling().y);
-    info_keys->setVisibility(Visibility::Hidden);
-    info_keys->setLayer(3);
-    add(info_keys);
+    // Miniature movement affordances: four inward-pointing arrows and a central
+    // maximize square. They are children of Player, so they scale with the preview.
+    const float uiScale = main->getScaling().y;
+    const char *arrows[] = {"↖", "↗", "↙", "↘"};
+    for (size_t i = 0; i < 4; ++i) {
+        miniatureMoveArrows[i] = new Text(arrows[i], main->getFontSize(Main::FontSize::Medium), main->getFont());
+        miniatureMoveArrows[i]->setOrigin(Origin::Center);
+        miniatureMoveArrows[i]->setFillColor(COLOR_FONT);
+        miniatureMoveArrows[i]->setOutlineColor(COLOR_GRAY_DARK);
+        miniatureMoveArrows[i]->setOutlineThickness(std::max(1.0f, std::round(2 * uiScale)));
+        miniatureMoveArrows[i]->setVisibility(Visibility::Hidden, false);
+        miniatureMoveArrows[i]->setLayer(4);
+        add(miniatureMoveArrows[i]);
+    }
+    miniatureExpandBack = new RectangleShape({std::round(76 * uiScale), std::round(76 * uiScale)});
+    miniatureExpandBack->setOrigin(Origin::Center);
+    miniatureExpandBack->setFillColor(Color(0, 0, 0, 180));
+    miniatureExpandBack->setOutlineColor(COLOR_FONT);
+    miniatureExpandBack->setOutlineThickness(std::max(1.0f, std::round(2 * uiScale)));
+    miniatureExpandBack->setVisibility(Visibility::Hidden, false);
+    miniatureExpandBack->setLayer(4);
+    add(miniatureExpandBack);
+
+    miniatureExpandIcon = new Text("□", main->getFontSize(Main::FontSize::Bigger), main->getFont());
+    miniatureExpandIcon->setOrigin(Origin::Center);
+    miniatureExpandIcon->setFillColor(COLOR_FONT);
+    miniatureExpandIcon->setOutlineColor(COLOR_GRAY_DARK);
+    miniatureExpandIcon->setOutlineThickness(std::max(1.0f, std::round(2 * uiScale)));
+    miniatureExpandIcon->setVisibility(Visibility::Hidden, false);
+    miniatureExpandIcon->setLayer(5);
+    add(miniatureExpandIcon);
+
+    updateMiniatureControls();
 }
 
 Player::~Player() {
@@ -437,6 +459,7 @@ void Player::onUpdate() {
     updateScrub();
     updateExternalTracks();
     updatePlaybackStats();
+    updateMiniatureControls();
     updateDecoding();
     if (volumeDirty && volumeClock.getElapsedTime().asSeconds() >= 2) {
         saveVolume();
@@ -650,12 +673,14 @@ void Player::snapMiniatureToNearestEdge() {
     const Vector2f size = getSize() * 0.25f;
     const float minX = std::min(0.0f, size.x - window.x);
     const float edgeZone = window.x * 0.15f;
+    const float inset = std::min(12.0f * main->getScaling().x,
+                                 std::max(0.0f, (window.x - size.x) / 2.0f));
     if (miniaturePosition.x >= -edgeZone) {
         miniatureDock = MiniatureDock::Right;
-        miniaturePosition.x = 0;
+        miniaturePosition.x = -inset;
     } else if (miniaturePosition.x <= minX + edgeZone) {
         miniatureDock = MiniatureDock::Left;
-        miniaturePosition.x = minX;
+        miniaturePosition.x = minX + inset;
     } else {
         miniatureDock = MiniatureDock::Free;
     }
@@ -664,13 +689,40 @@ void Player::snapMiniatureToNearestEdge() {
     tweenPosition->play(TweenDirection::Forward, true);
 }
 
+void Player::updateMiniatureControls() {
+    if (miniatureExpandBack == nullptr || miniatureExpandIcon == nullptr) return;
+    const Vector2f size = getSize();
+    const float xInset = std::max(20.0f, size.x * 0.13f);
+    const float yInset = std::max(20.0f, size.y * 0.16f);
+    const float left = xInset;
+    const float right = std::max(left, size.x - xInset);
+    const float top = yInset;
+    const float bottom = std::max(top, size.y - yInset);
+    const Vector2f positions[] = {
+        {left, top}, {right, top}, {left, bottom}, {right, bottom}
+    };
+    const bool shown = miniatureSelected && !fullscreen && isVisible() && !mpv->isStopped();
+    for (size_t i = 0; i < 4; ++i) {
+        miniatureMoveArrows[i]->setPosition(positions[i].x, positions[i].y);
+        miniatureMoveArrows[i]->setVisibility(shown ? Visibility::Visible : Visibility::Hidden, false);
+    }
+    const Vector2f center{size.x / 2.0f, size.y / 2.0f};
+    miniatureExpandBack->setPosition(center.x, center.y);
+    miniatureExpandIcon->setPosition(center.x, center.y);
+    miniatureExpandBack->setVisibility(shown ? Visibility::Visible : Visibility::Hidden, false);
+    miniatureExpandIcon->setVisibility(shown ? Visibility::Visible : Visibility::Hidden, false);
+}
+
 void Player::alignMiniatureWithPanel(bool detailsFocused) {
     if (fullscreen || miniatureDock == MiniatureDock::Free) return;
     const Vector2f window = main->getSize();
     const Vector2f size = getSize() * 0.25f;
     // Details are on the right, so dock left; the file list is on the left, so dock right.
     miniatureDock = detailsFocused ? MiniatureDock::Left : MiniatureDock::Right;
-    miniaturePosition.x = detailsFocused ? std::min(0.0f, size.x - window.x) : 0.0f;
+    const float inset = std::min(12.0f * main->getScaling().x,
+                                 std::max(0.0f, (window.x - size.x) / 2.0f));
+    miniaturePosition.x = detailsFocused
+        ? std::min(0.0f, size.x - window.x) + inset : -inset;
     const Vector2f target = window + miniaturePosition;
     tweenPosition->setFromTo(getPosition(), target, 0.28f);
     tweenPosition->play(TweenDirection::Forward, true);
@@ -761,12 +813,25 @@ void Player::applyUiScale() {
     const Vector2f sc = main->getScaling();
     frame->setOutlineThickness(std::max(1.0f, std::round(sc.x * 4 / 3)));
 
-    for (auto *text: {info_text, info_keys}) {
-        text->setCharacterSize(main->getFontSize(Main::FontSize::Medium));
-        text->setLineSpacingModifier((int) (4 * sc.y));
-    }
+    info_text->setCharacterSize(main->getFontSize(Main::FontSize::Medium));
+    info_text->setLineSpacingModifier((int) (4 * sc.y));
     info_text->setPosition(20 * sc.x, 60 * sc.y);
-    info_keys->setPosition(getSize().x - 20 * sc.x, 60 * sc.y);
+    const unsigned int arrowSize = main->getFontSize(Main::FontSize::Medium);
+    for (auto *arrow : miniatureMoveArrows) {
+        if (arrow != nullptr) {
+            arrow->setCharacterSize(arrowSize);
+            arrow->setOutlineThickness(std::max(1.0f, std::round(2 * sc.y)));
+        }
+    }
+    if (miniatureExpandBack != nullptr) {
+        const float side = std::round(76 * sc.y);
+        miniatureExpandBack->setSize({side, side});
+        miniatureExpandBack->setOutlineThickness(std::max(1.0f, std::round(2 * sc.y)));
+    }
+    if (miniatureExpandIcon != nullptr) {
+        miniatureExpandIcon->setCharacterSize(main->getFontSize(Main::FontSize::Bigger));
+        miniatureExpandIcon->setOutlineThickness(std::max(1.0f, std::round(2 * sc.y)));
+    }
 }
 
 void Player::applyOsdScale() {

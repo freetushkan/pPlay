@@ -8,6 +8,8 @@
 #include <atomic>
 #include <mutex>
 #include "playback_stats.h"
+#include <mutex>
+#include "playback_stats.h"
 #include "playback_watchdog.h"
 #include "worker.h"
 #include "menu_video_submenu.h"
@@ -135,6 +137,7 @@ public:
     void deselectMiniature();
     void moveMiniature(float dx, float dy, bool animate = true);
     void snapMiniatureToNearestEdge();
+    void updateMiniatureControls();
     // detailsFocused=true puts a docked miniature on the opposite (left) edge.
     void alignMiniatureWithPanel(bool detailsFocused);
 
@@ -341,8 +344,6 @@ private:
     // player_controls.cpp: playback information (Start toggles it)
     void updateInfo();
 
-    void updateKeysInfo();
-
     // current track ("audio", "sub"): "#id lang «title» (external)", or "Off"
     // playing, paused, buffering... (the information overlay)
     std::string stateText();
@@ -370,12 +371,15 @@ private:
     c2d::TweenPosition *tweenPosition = nullptr;
 
     c2d::Text *info_text = nullptr;
-    c2d::Text *info_keys = nullptr;
     c2d::C2DClock infoClock;
+    c2d::RectangleShape *miniatureExpandBack = nullptr;
+    c2d::Text *miniatureExpandIcon = nullptr;
+    c2d::Text *miniatureMoveArrows[4] = {nullptr, nullptr, nullptr, nullptr};
 
     MenuVideoSubmenu *menuVideoStreams = nullptr;
     MenuVideoSubmenu *menuAudioStreams = nullptr;
     MenuVideoSubmenu *menuSubtitlesStreams = nullptr;
+    MenuVideoSubmenu *externalAudioChoiceMenu = nullptr;
     MenuVideoSubmenu *menuPlaylist = nullptr;
     // what menuPlaylist lists
     std::string playlistKey;
@@ -510,6 +514,9 @@ private:
     std::vector<pplay::ExternalTracks::Track> externalBindings;
     std::vector<pplay::ExternalTracks::Track> externalAll;
     std::string externalSelect[2]; // url to select once added (audio, subtitles)
+    bool externalSelectVideo = false;
+    bool externalAudioChoicePending = false;
+    std::vector<int> externalAudioChoiceIds;
     c2d::C2DThread *externalThread = nullptr;
     std::atomic<bool> externalDone{false};
     bool externalRestart = false;
