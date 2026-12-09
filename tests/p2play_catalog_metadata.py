@@ -126,7 +126,8 @@ for forbidden in ("addTemporary", "coverRequest(", "metadataRequest(", "fileByte
 print("PASS catalog route uses published tags and performs no torrent activation or file reads")
 
 resolver = section(provider, "inline bool lookup(", "} // namespace p2p::ProviderMetadata")
-assert "MeshIdentifierTag::parseIdentifierTagOrLegacy" in resolver
+assert "MeshIdentifierTag::parseIdentifierTag(" in resolver
+assert "parseIdentifierTagOrLegacy" not in resolver
 assert "safePosterUrl(" in resolver
 assert "Endpoints::kKinopoiskRatingBase" in resolver
 assert "Endpoints::kImdbSuggestionBase" in resolver
@@ -404,3 +405,10 @@ assert russian["Cartoon Movies"] != russian["Cartoon Series"]
 assert russian["Documentary Movies"] != russian["Documentary Series"]
 print("PASS catalog categories have separate human-readable names and translations")
 print("PASS embedded marks API, catalog category labels and Add-dialog navigation stay aligned")
+
+# Strict catalog tags have one endpoint and no old-server search fallback.
+tag_loading = section(client, 'if ((parts.size() == 2 && parts[1] == "tags")', 'if ((parts.size() == 2 || parts.size() == 3) && parts[1] == "discover")')
+assert '"/api/v1/catalog/tags"' in tag_loading
+assert "searchResults(root, context, {}, {}, timeout" not in tag_loading
+assert 'failure.find("HTTP 404")' not in tag_loading
+print("PASS catalog category loading requires the typed tags endpoint without compatibility fallback")
