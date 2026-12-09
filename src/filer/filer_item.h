@@ -46,8 +46,9 @@ private:
     c2d::Color lastAccent;
 
     c2d::Text *textTitle;
-    // duration
+    // duration / folder affordance and, separately, the size at the far right
     c2d::Text *info;
+    c2d::Text *sizeInfo;
     // watched: ✓ here (watch later) or on TorrServer, ✓✓ both
     c2d::Text *check;
     c2d::Text *check2;
