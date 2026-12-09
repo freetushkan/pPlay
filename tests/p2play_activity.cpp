@@ -26,7 +26,7 @@ int main() {
     assert(pplay::P2PlayActivity::isLibraryListing({}));
     assert(pplay::P2PlayActivity::isLibraryRoot({".p2play", "library"}));
     assert(pplay::P2PlayActivity::isLibraryListing({".p2play", "library"}));
-    assert(pplay::P2PlayActivity::isHistoryRoot({".p2play", "progress"}));
+    assert(pplay::P2PlayActivity::isHistoryRoot({".p2play", "history"}));
     assert(!pplay::P2PlayActivity::isHistoryRoot({".p2play", "search"}));
     assert(pplay::P2PlayActivity::isLibraryListing({".p2play", "library", "q-drama", "all", "date", "desc"}));
     assert(pplay::P2PlayActivity::isLibraryListing({".p2play", "library", "q-", "category-none", "size", "asc"}));
