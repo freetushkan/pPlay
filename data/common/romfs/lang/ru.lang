@@ -775,3 +775,23 @@ Edit tag… = Изменить метку…
 Tag updated = Метка обновлена
 Battery indicator = Индикатор батареи
 Automatically show the battery indicator on handheld Android devices = Автоматически показывать индикатор батареи на портативных устройствах Android
+
+Disable PEX = Отключить PEX
+Enable IPv6 peer connections (restart required) = Включить IPv6-подключения пиров (требуется перезапуск)
+Enable local peer discovery (LAN) = Включить локальное обнаружение пиров (LAN)
+Enable IPv6 local peer discovery (LPD IPv6) = Включить локальное обнаружение пиров по IPv6 (LPD IPv6)
+Force BitTorrent encryption (MSE/PE) = Принудительное шифрование BitTorrent (MSE/PE)
+Public DHT bootstrap peers = Публичные узлы начальной загрузки DHT
+Allow private / loopback DHT nodes = Разрешить частные / loopback узлы DHT
+SOCKS5 proxy = SOCKS5-прокси
+SOCKS5 endpoint = Адрес SOCKS5-прокси
+SOCKS5 credentials = Учётные данные SOCKS5
+Clear SOCKS5 credentials = Очистить учётные данные SOCKS5
+Configured = Настроено
+Not set = Не задано
+Clear = Очистить
+SOCKS5 proxy IPv4:port = IPv4-адрес и порт SOCKS5-прокси
+Enter a numeric IPv4 address and port = Введите числовой IPv4-адрес и порт
+SOCKS5 username = Имя пользователя SOCKS5
+SOCKS5 password = Пароль SOCKS5
+Public DHT bootstrap nodes (host:port,...; empty = built-in list) = Публичные узлы DHT (host:port,...; пусто — встроенный список)

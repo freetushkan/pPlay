@@ -3081,7 +3081,22 @@ namespace pplay::P2Play {
         boolean("DisableTCP", settings->disableTcp);
         boolean("DisableUTP", settings->disableUtp);
         boolean("DisableDHT", settings->disableDht);
+        boolean("DisablePEX", settings->disablePex);
+        boolean("EnableIPv6", settings->enableIpv6);
+        boolean("EnableLPD", settings->enableLsd);
+        boolean("LPDIPv6", settings->enableLsdIpv6);
+        boolean("ForceEncrypt", settings->forceEncrypt);
+        boolean("AllowPrivateDhtNodes", settings->allowPrivateDhtNodes);
         boolean("DisableUPNP", settings->disableUpnp);
+        if (values.contains("PublisherProxy") && values["PublisherProxy"].is_object()) {
+            const json proxy = values["PublisherProxy"];
+            settings->proxyEnabled = proxy.value("Enabled", false);
+            if (proxy.contains("Host") && proxy["Host"].is_string())
+                settings->proxyHost = proxy["Host"].get<std::string>();
+            if (proxy.contains("Port") && proxy["Port"].is_number_integer())
+                settings->proxyPort = proxy["Port"].get<int>();
+            settings->proxyCredentialsSet = proxy.value("CredentialsSet", false);
+        }
         boolean("CoverFiles", settings->coverFiles);
         boolean("CoverEmbedded", settings->coverEmbedded);
         boolean("CoverProbe", settings->coverProbe);

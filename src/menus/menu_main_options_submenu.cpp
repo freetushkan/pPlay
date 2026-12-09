@@ -675,12 +675,90 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                 return true;
             };
             bool edited = false;
-            if (setting == "UseDisk") edited = boolValue(settings.useDisk);
+            std::string updateSetting = setting;
+            auto proxySettingsJson = [&](bool enabled, const std::string &host, int port) {
+                return nlohmann::json{{"Enabled", enabled}, {"Host", host}, {"Port", port}}.dump();
+            };
+            auto parseProxyEndpoint = [&](const std::string &endpoint, std::string &host, int &port) {
+                const size_t colon = endpoint.rfind(':');
+                if (colon == std::string::npos || colon == 0 || colon + 1 == endpoint.size() ||
+                    endpoint.find(':') != colon) return false;
+                char *end = nullptr;
+                const long parsedPort = std::strtol(endpoint.c_str() + colon + 1, &end, 10);
+                host = endpoint.substr(0, colon);
+                int octets = 0;
+                bool numeric = true;
+                size_t start = 0;
+                while (start < host.size()) {
+                    const size_t dot = host.find('.', start);
+                    const std::string octet = host.substr(start, dot == std::string::npos ? dot : dot - start);
+                    if (octet.empty() || octet.size() > 3 ||
+                        !std::all_of(octet.begin(), octet.end(), [](unsigned char ch) { return ch >= '0' && ch <= '9'; }) ||
+                        std::atoi(octet.c_str()) > 255) numeric = false;
+                    ++octets;
+                    if (dot == std::string::npos) break;
+                    start = dot + 1;
+                }
+                if (!numeric || octets != 4 || end == endpoint.c_str() + colon + 1 ||
+                    *end != '\0' || parsedPort < 1 || parsedPort > 65535) return false;
+                port = static_cast<int>(parsedPort);
+                return true;
+            };
+            if (setting == "PublisherProxyEnabled") {
+                std::string host = settings.proxyHost;
+                int port = settings.proxyPort;
+                if (!settings.proxyEnabled && host.empty()) {
+                    std::string endpoint;
+                    if (!main->editText(pplay::tr("SOCKS5 proxy IPv4:port"), endpoint)) return;
+                    if (!parseProxyEndpoint(endpoint, host, port)) {
+                        main->getStatus()->show("Error", pplay::tr("Enter a numeric IPv4 address and port"));
+                        return;
+                    }
+                }
+                updateSetting = "PublisherProxy";
+                valueJson = proxySettingsJson(!settings.proxyEnabled, host, port);
+                edited = !host.empty();
+            } else if (setting == "PublisherProxyEndpoint") {
+                std::string endpoint = settings.proxyHost.empty() ? "" :
+                    settings.proxyHost + ":" + std::to_string(settings.proxyPort);
+                std::string host;
+                int port = 0;
+                if (!main->editText(pplay::tr("SOCKS5 proxy IPv4:port"), endpoint)) return;
+                if (!parseProxyEndpoint(endpoint, host, port)) {
+                    main->getStatus()->show("Error", pplay::tr("Enter a numeric IPv4 address and port"));
+                    return;
+                }
+                updateSetting = "PublisherProxy";
+                valueJson = proxySettingsJson(settings.proxyEnabled, host, port);
+                edited = true;
+            } else if (setting == "PublisherProxyCredentials") {
+                std::string username, password;
+                if (!main->editText(pplay::tr("SOCKS5 username"), username) || username.empty()) return;
+                if (!main->editText(pplay::tr("SOCKS5 password"), password) || password.empty()) return;
+                nlohmann::json proxy = {{"Enabled", settings.proxyEnabled}, {"Host", settings.proxyHost},
+                                        {"Port", settings.proxyPort}, {"Username", username},
+                                        {"Password", password}};
+                updateSetting = "PublisherProxy";
+                valueJson = proxy.dump();
+                edited = true;
+            } else if (setting == "PublisherProxyClearCredentials") {
+                nlohmann::json proxy = {{"Enabled", settings.proxyEnabled}, {"Host", settings.proxyHost},
+                                        {"Port", settings.proxyPort}, {"Username", ""}, {"Password", ""}};
+                updateSetting = "PublisherProxy";
+                valueJson = proxy.dump();
+                edited = true;
+            } else if (setting == "UseDisk") edited = boolValue(settings.useDisk);
             else if (setting == "DiskCacheEnabled") edited = boolValue(settings.diskCacheEnabled);
             else if (setting == "DisableUpload") edited = boolValue(settings.disableUpload);
             else if (setting == "DisableTCP") edited = boolValue(settings.disableTcp);
             else if (setting == "DisableUTP") edited = boolValue(settings.disableUtp);
             else if (setting == "DisableDHT") edited = boolValue(settings.disableDht);
+            else if (setting == "DisablePEX") edited = boolValue(settings.disablePex);
+            else if (setting == "EnableIPv6") edited = boolValue(settings.enableIpv6);
+            else if (setting == "EnableLPD") edited = boolValue(settings.enableLsd);
+            else if (setting == "LPDIPv6") edited = boolValue(settings.enableLsdIpv6);
+            else if (setting == "ForceEncrypt") edited = boolValue(settings.forceEncrypt);
+            else if (setting == "AllowPrivateDhtNodes") edited = boolValue(settings.allowPrivateDhtNodes);
             else if (setting == "DisableUPNP") edited = boolValue(settings.disableUpnp);
             else if (setting == "CoverFiles") edited = boolValue(settings.coverFiles);
             else if (setting == "CoverEmbedded") edited = boolValue(settings.coverEmbedded);
@@ -696,7 +774,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                 std::string path = setting == "TorrentsSavePath" ? settings.savePath : settings.dhtBootstrap;
                 const char *prompt = setting == "TorrentsSavePath"
                                      ? "Torrent storage path (empty = default)"
-                                     : "DHT bootstrap peers (host:port,...; empty = default)";
+                                     : "Public DHT bootstrap nodes (host:port,...; empty = built-in list)";
                 edited = main->editText(pplay::tr(prompt), path);
                 if (edited) valueJson = nlohmann::json(path).dump();
             } else if (setting == "CacheSize") {
@@ -738,7 +816,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                     return;
                 }
             }
-            if (!send(setting, valueJson, &restartRequired)) {
+            if (!send(updateSetting, valueJson, &restartRequired)) {
                 main->getStatus()->show("Error", error);
                 return;
             }

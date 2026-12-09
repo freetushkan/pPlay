@@ -38,7 +38,17 @@ namespace pplay::P2Play {
         bool disableTcp = false;
         bool disableUtp = false;
         bool disableDht = false;
+        bool disablePex = false;
+        bool enableIpv6 = true;
+        bool enableLsd = true;
+        bool enableLsdIpv6 = false;
+        bool forceEncrypt = false;
+        bool allowPrivateDhtNodes = false;
         bool disableUpnp = false;
+        bool proxyEnabled = false;
+        std::string proxyHost;
+        int proxyPort = 1080;
+        bool proxyCredentialsSet = false;
         bool coverFiles = true;
         bool coverEmbedded = true;
         bool coverProbe = false;

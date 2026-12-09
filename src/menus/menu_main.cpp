@@ -660,6 +660,10 @@ void MenuMain::showNetworkEngineSettings(int index, const std::string &section, 
         item.activateOnPointerDown = setting == "UseDisk" || setting == "DiskCacheEnabled" ||
                                      setting == "DisableUpload" || setting == "DisableTCP" ||
                                      setting == "DisableUTP" || setting == "DisableDHT" ||
+                                     setting == "DisablePEX" || setting == "EnableIPv6" ||
+                                     setting == "EnableLPD" || setting == "LPDIPv6" ||
+                                     setting == "ForceEncrypt" || setting == "AllowPrivateDhtNodes" ||
+                                     setting == "PublisherProxyEnabled" || setting == "PublisherProxyClearCredentials" ||
                                      setting == "DisableUPNP" || setting == "CoverFiles" ||
                                      setting == "CoverEmbedded" || setting == "CoverProbe" || setting == "CoverMode" ||
                                      setting == "DisableMeshDirectory";
@@ -693,9 +697,20 @@ void MenuMain::showNetworkEngineSettings(int index, const std::string &section, 
         add("DisableUpload", "Disable upload", settings.disableUpload ? pplay::tr("On") : pplay::tr("Off"));
         add("DisableTCP", "Disable TCP", settings.disableTcp ? pplay::tr("On") : pplay::tr("Off"));
         add("DisableUTP", "Disable uTP", settings.disableUtp ? pplay::tr("On") : pplay::tr("Off"));
-        add("DisableDHT", "Disable DHT", settings.disableDht ? pplay::tr("On") : pplay::tr("Off"));
+        add("DisableDHT", "Disable public DHT", settings.disableDht ? pplay::tr("On") : pplay::tr("Off"));
+        add("DisablePEX", "Disable peer exchange (PEX)", settings.disablePex ? pplay::tr("On") : pplay::tr("Off"));
+        add("EnableIPv6", "Enable IPv6 peer connections (restart required)", settings.enableIpv6 ? pplay::tr("On") : pplay::tr("Off"));
+        add("EnableLPD", "Enable local peer discovery (LAN)", settings.enableLsd ? pplay::tr("On") : pplay::tr("Off"));
+        add("LPDIPv6", "Enable IPv6 local peer discovery (LPD IPv6)", settings.enableLsdIpv6 ? pplay::tr("On") : pplay::tr("Off"));
+        add("ForceEncrypt", "Force BitTorrent encryption (MSE/PE)", settings.forceEncrypt ? pplay::tr("On") : pplay::tr("Off"));
         add("DisableUPNP", "Disable UPnP / NAT-PMP", settings.disableUpnp ? pplay::tr("On") : pplay::tr("Off"));
-        add("P2PDhtBootstrap", "DHT bootstrap peers", settings.dhtBootstrap.empty() ? pplay::tr("<default>") : settings.dhtBootstrap);
+        add("P2PDhtBootstrap", "Public DHT bootstrap peers", settings.dhtBootstrap.empty() ? pplay::tr("<default>") : settings.dhtBootstrap);
+        add("AllowPrivateDhtNodes", "Allow private / loopback DHT nodes", settings.allowPrivateDhtNodes ? pplay::tr("On") : pplay::tr("Off"));
+        add("PublisherProxyEnabled", "SOCKS5 proxy", settings.proxyEnabled ? pplay::tr("On") : pplay::tr("Off"));
+        add("PublisherProxyEndpoint", "SOCKS5 endpoint", settings.proxyHost.empty() ? pplay::tr("<not set>") : settings.proxyHost + ":" + std::to_string(settings.proxyPort));
+        add("PublisherProxyCredentials", "SOCKS5 credentials", settings.proxyCredentialsSet ? pplay::tr("Configured") : pplay::tr("Not set"));
+        if (settings.proxyCredentialsSet)
+            add("PublisherProxyClearCredentials", "Clear SOCKS5 credentials", pplay::tr("Clear"));
     } else if (section == "covers") {
         const std::string coverModeLabel = settings.coverMode == "all" ? pplay::tr("Enabled everywhere") :
                                            settings.coverMode == "off" ? pplay::tr("Off") :
