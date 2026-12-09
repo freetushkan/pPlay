@@ -25,7 +25,7 @@ stats_gate = player[player.index("bool Player::hasNetworkPlaybackStats() const")
                     player.index("pplay::PlaybackStats Player::getNetworkPlaybackStats()")]
 assert "isSavedCopy()" in stats_gate
 assert "DeviceType::TorrServe" in stats_gate and "DeviceType::P2Play" in stats_gate
-assert "fullscreen || osd == nullptr || !osd->isShown()" in player_playback
+assert "osd == nullptr || !osd->isShown()" in player_playback
 assert "new pplay::Worker(playbackStatsThread, this)" in player_playback
 assert "getPlaybackStats(path, timeout" in player_playback
 assert "statsRequestClock.getElapsedTime().asSeconds() < 4.0f" in player_playback

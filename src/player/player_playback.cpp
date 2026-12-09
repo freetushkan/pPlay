@@ -69,7 +69,7 @@ void Player::updatePlaybackStats() {
 
     // OSD-hidden time is intentionally idle: an in-flight call may finish, but no
     // follow-up request is queued until the OSD is shown again.
-    if (!fullscreen || osd == nullptr || !osd->isShown()) return;
+    if (osd == nullptr || !osd->isShown()) return;
     if (statsWorker != nullptr) return;
     if (statsLastRequestPath == path && statsRequestClockStarted &&
         statsRequestClock.getElapsedTime().asSeconds() < 4.0f) {
