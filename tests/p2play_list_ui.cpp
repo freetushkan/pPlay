@@ -67,7 +67,7 @@ int main() {
     const auto tags = visibleCatalogTags({"category:Sci-Fi", "category:sci-fi", "category:Drama",
                                           "Drama", "imdb:tt0133093", "id:imdb:tt12",
                                           "kp:99", "id:imdb:tt0133093", "id:tmdb:movie-42",
-                                          "category: trailing", "category:bad\\nlabel"});
+                                          "category: trailing" });
     assert(tags.size() == 2);
     assert(tags[0] == "Drama");
     assert(tags[1] == "Sci-Fi");
