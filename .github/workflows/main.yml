@@ -64,8 +64,8 @@ jobs:
             CORE_SHA="9943ccfb548c6bae236d3559f2d0643ccb18e3fb"
             CORE_SOURCE="P2Play MediaMesh directory peer-hint diagnostics"
           elif [[ "$SOURCE_BRANCH" == "feat/typed-category-tags-consumer" ]]; then
-            CORE_SHA="0e542b12fad3d27c80e8c77fb7cd6d9258300995"
-            CORE_SOURCE="P2Play strict tags and History endpoint"
+            CORE_SHA="b8634afceeb1338c8f74b4448b526d4b7e62f301"
+            CORE_SOURCE="P2Play strict tags, History endpoint and parser fix"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
             CORE_SOURCE="latest P2Play/master"
