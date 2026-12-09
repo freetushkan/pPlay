@@ -2788,7 +2788,7 @@ namespace pplay::P2Play {
         for (const auto &tag : sourceTags) {
             if (!tag.is_string()) continue;
             P2PlayIdentifierTag::Identifier identifier;
-            if (P2PlayIdentifierTag::parseIdentifierTagOrLegacy(tag.get<std::string>(), &identifier) &&
+            if (P2PlayIdentifierTag::parseIdentifierTag(tag.get<std::string>(), &identifier) &&
                 identifier.provider == "imdb") continue;
             tags.push_back(tag);
         }
