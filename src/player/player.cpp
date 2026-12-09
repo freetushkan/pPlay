@@ -99,30 +99,31 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
     // maximize square. They are children of Player, so they scale with the preview.
     const float uiScale = main->getScaling().y;
     const char *arrows[] = {"↖", "↗", "↙", "↘"};
+    const unsigned int arrowSize = static_cast<unsigned int>(std::round(64 * uiScale));
     for (size_t i = 0; i < 4; ++i) {
-        miniatureMoveArrows[i] = new Text(arrows[i], main->getFontSize(Main::FontSize::Medium), main->getFont());
+        miniatureMoveArrows[i] = new Text(arrows[i], arrowSize, main->getFont());
         miniatureMoveArrows[i]->setOrigin(Origin::Center);
         miniatureMoveArrows[i]->setFillColor(COLOR_FONT);
         miniatureMoveArrows[i]->setOutlineColor(COLOR_GRAY_DARK);
-        miniatureMoveArrows[i]->setOutlineThickness(std::max(1.0f, std::round(2 * uiScale)));
+        miniatureMoveArrows[i]->setOutlineThickness(std::max(1.0f, std::round(4 * uiScale)));
         miniatureMoveArrows[i]->setVisibility(Visibility::Hidden, false);
         miniatureMoveArrows[i]->setLayer(4);
         add(miniatureMoveArrows[i]);
     }
-    miniatureExpandBack = new RectangleShape({std::round(76 * uiScale), std::round(76 * uiScale)});
+    miniatureExpandBack = new RectangleShape({std::round(88 * uiScale), std::round(88 * uiScale)});
     miniatureExpandBack->setOrigin(Origin::Center);
     miniatureExpandBack->setFillColor(Color(0, 0, 0, 180));
     miniatureExpandBack->setOutlineColor(COLOR_FONT);
-    miniatureExpandBack->setOutlineThickness(std::max(1.0f, std::round(2 * uiScale)));
+    miniatureExpandBack->setOutlineThickness(std::max(1.0f, std::round(4 * uiScale)));
     miniatureExpandBack->setVisibility(Visibility::Hidden, false);
     miniatureExpandBack->setLayer(4);
     add(miniatureExpandBack);
 
-    miniatureExpandIcon = new Text("□", main->getFontSize(Main::FontSize::Bigger), main->getFont());
+    miniatureExpandIcon = new Text("□", static_cast<unsigned int>(std::round(88 * uiScale)), main->getFont());
     miniatureExpandIcon->setOrigin(Origin::Center);
     miniatureExpandIcon->setFillColor(COLOR_FONT);
     miniatureExpandIcon->setOutlineColor(COLOR_GRAY_DARK);
-    miniatureExpandIcon->setOutlineThickness(std::max(1.0f, std::round(2 * uiScale)));
+    miniatureExpandIcon->setOutlineThickness(std::max(1.0f, std::round(4 * uiScale)));
     miniatureExpandIcon->setVisibility(Visibility::Hidden, false);
     miniatureExpandIcon->setLayer(5);
     add(miniatureExpandIcon);
@@ -816,21 +817,21 @@ void Player::applyUiScale() {
     info_text->setCharacterSize(main->getFontSize(Main::FontSize::Medium));
     info_text->setLineSpacingModifier((int) (4 * sc.y));
     info_text->setPosition(20 * sc.x, 60 * sc.y);
-    const unsigned int arrowSize = main->getFontSize(Main::FontSize::Medium);
+    const unsigned int arrowSize = static_cast<unsigned int>(std::round(64 * sc.y));
     for (auto *arrow : miniatureMoveArrows) {
         if (arrow != nullptr) {
             arrow->setCharacterSize(arrowSize);
-            arrow->setOutlineThickness(std::max(1.0f, std::round(2 * sc.y)));
+            arrow->setOutlineThickness(std::max(1.0f, std::round(4 * sc.y)));
         }
     }
     if (miniatureExpandBack != nullptr) {
-        const float side = std::round(76 * sc.y);
+        const float side = std::round(88 * sc.y);
         miniatureExpandBack->setSize(side, side);
-        miniatureExpandBack->setOutlineThickness(std::max(1.0f, std::round(2 * sc.y)));
+        miniatureExpandBack->setOutlineThickness(std::max(1.0f, std::round(4 * sc.y)));
     }
     if (miniatureExpandIcon != nullptr) {
-        miniatureExpandIcon->setCharacterSize(main->getFontSize(Main::FontSize::Bigger));
-        miniatureExpandIcon->setOutlineThickness(std::max(1.0f, std::round(2 * sc.y)));
+        miniatureExpandIcon->setCharacterSize(static_cast<unsigned int>(std::round(88 * sc.y)));
+        miniatureExpandIcon->setOutlineThickness(std::max(1.0f, std::round(4 * sc.y)));
     }
 }
 
