@@ -365,6 +365,16 @@ assert 'setting == "EnableIPv6"' in network_settings_editor
 assert 'setting == "LPDIPv6"' in network_settings_editor
 assert 'updateSetting = "PublisherProxy"' in network_settings_editor
 print("PASS pPlay network options and embedded pplay.log wiring match the selected P2Play core")
+assert 'CORE_SHA="9943ccfb548c6bae236d3559f2d0643ccb18e3fb"' in workflow
+assert "P2Play MediaMesh directory peer-hint diagnostics" in workflow
+
+list_status_view = section(client,
+                           'if (parts.size() == 3 && parts[1] == "list") {',
+                           "const bool meta = status.value")
+assert 'net.value("peer_hints", 0)' in list_status_view
+assert 'pplay::tr("Peer hints")' in list_status_view
+assert "peerHintSummary" in list_status_view
+print("PASS pending MediaMesh subscription displays directory peer-hint diagnostics")
 
 # Catalog category keys stay distinct in both the canonical English UI and Russian locale.
 def language_entries(path):
