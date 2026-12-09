@@ -369,8 +369,8 @@ print("PASS P2Play History client uses /history while per-file playback keeps /p
 
 workflow = read(ROOT / ".github/workflows/main.yml")
 assert 'CORE_SHA="012b94307347e84f21be8fb22c4aae0049acc03a"' in workflow
-assert 'CORE_SHA="0e542b12fad3d27c80e8c77fb7cd6d9258300995"' in workflow
-assert "P2Play strict tags and History endpoint" in workflow
+assert 'CORE_SHA="b8634afceeb1338c8f74b4448b526d4b7e62f301"' in workflow
+assert "P2Play strict tags, History endpoint and parser fix" in workflow
 assert "P2Play networking controls, late directory peer hints and MediaMesh version-peer diagnostics" in workflow
 
 network_settings_menu = read(ROOT / "src/menus/menu_main.cpp")
