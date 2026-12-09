@@ -748,6 +748,7 @@ jobs:
           /tmp/pplay-net-time-check
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/modal_bounds.cpp -o /tmp/pplay-modal-bounds
           /tmp/pplay-modal-bounds
+          python3 tests/pplay_ui_regressions.py
           python3 tests/p2play_wait_overlay.py
           python3 tests/p2play_catalog_metadata.py "$P2PLAY_EMBEDDED_SOURCE_DIR"
           python3 tests/menu_network_focus.py
