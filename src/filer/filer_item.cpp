@@ -95,6 +95,11 @@ FilerItem::FilerItem(Main *m, const c2d::FloatRect &rect, const MediaFile &f) : 
     info->setPosition(textX + textWidth, FilerItem::getSize().y / 2);
     info->setFillColor(Color(140, 148, 158, 255));
     FilerItem::add(info);
+    sizeInfo = new Text("", main->getFontSize(Main::FontSize::Small), main->getFont());
+    sizeInfo->setOrigin(Origin::Right);
+    sizeInfo->setPosition(textX + textWidth, FilerItem::getSize().y / 2);
+    sizeInfo->setFillColor(Color(140, 148, 158, 255));
+    FilerItem::add(sizeInfo);
     check = new Text("", main->getFontSize(Main::FontSize::Small), main->getFont());
     check->setOrigin(Origin::Right);
     // both kept: a second mark overlapping, as in the messengers
@@ -189,6 +194,7 @@ void FilerItem::setFile(const MediaFile &f) {
         savedMark->setVisibility(Visibility::Hidden);
         textTitle->setString(pplay::tr("<Empty>"));
         info->setString("");
+        sizeInfo->setString("");
         check->setString("");
         check2->setVisibility(Visibility::Hidden);
         fade->setVisibility(Visibility::Hidden);
@@ -230,6 +236,30 @@ void FilerItem::setFile(const MediaFile &f) {
         info->setString(file.type == Io::Type::Directory && file.name != ".." ? "›" : text);
         info->setFillColor(Color(140, 148, 158, 255));
     }
+
+    // TorrServer already provides each file's size in the listing. The root
+    // torrent size is read from the same in-memory torrent cache, never fetched
+    // separately while rows are being drawn. Do not repeat that total on nested
+    // folders inside the torrent.
+    int64_t torrServeSize = 0;
+    const bool torrServeItem = networkIo != nullptr &&
+        networkIo->getDeviceType(file.path) == pplay::Io::DeviceType::TorrServe;
+    if (torrServeItem && file.type == Io::Type::File && file.size > 0) {
+        torrServeSize = static_cast<int64_t>(file.size);
+    } else if (torrServeItem && file.type == Io::Type::Directory && file.name != "..") {
+        pplay::TorrServe::Info torrentInfo;
+        if (pplay::TorrServe::getInfo(file.path, torrentInfo)) {
+            if (pplay::TorrServe::isAllFiles(file.path)) {
+                torrServeSize = torrentInfo.filesSize;
+            } else if (file.name == torrentInfo.title) {
+                torrServeSize = torrentInfo.torrentSize;
+            }
+        }
+    }
+    sizeInfo->setString(torrServeSize > 0 ? pplay::Utility::formatSize(torrServeSize) : "");
+    c2d::Color torrServeSizeColor = COLOR_ACCENT;
+    torrServeSizeColor.a = 185;
+    sizeInfo->setFillColor(torrServeSizeColor);
     std::string marks;
     bool both = false;
     if (file.type == Io::Type::File) {
@@ -254,8 +284,10 @@ void FilerItem::setFile(const MediaFile &f) {
     }
     check->setString(marks);
     check->setFillColor(partial ? Color(140, 148, 158, 255) : COLOR_ACCENT);
-    // from the right: the time or the arrow, the watched marks, the saved mark (the ones shown)
+    // From the right: size, then duration / arrow, viewed marks and save mark.
     float x = textX + textWidth;
+    sizeInfo->setPosition(x, getSize().y / 2);
+    x -= sizeInfo->getString().empty() ? 0 : sizeInfo->getLocalBounds().width + 12 * main->getScaling().x;
     info->setPosition(x, getSize().y / 2);
     x -= info->getString().empty() ? 0 : info->getLocalBounds().width + 16 * main->getScaling().x;
     check->setPosition(x, getSize().y / 2);
