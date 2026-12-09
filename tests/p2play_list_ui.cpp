@@ -106,7 +106,7 @@ int main() {
     assert(directoryIcon({".p2play", "library"}) == "p2play_library.png");
     assert(directoryIcon({".p2play", "library", std::string(40, 'a'), "Torrent"}) == "file_folder.png");
     assert(directoryIcon({".p2play", "library", std::string(40, 'a'), "Torrent", "Season"}) == "file_folder.png");
-    assert(directoryIcon({".p2play", "progress"}) == "time.png");
+    assert(directoryIcon({".p2play", "history"}) == "time.png");
     assert(directoryIcon({".p2play", "search"}) == "p2play_search.png");
     assert(directoryIcon({".p2play", "search", "tag", "drama"}) == "p2play_tags.png");
     assert(directoryIcon({".p2play", "search", "all"}) == "p2play_tags.png");
