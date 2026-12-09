@@ -139,27 +139,27 @@ assert catalog_root.index('pplay::tr("Add torrent")') < catalog_root.index('ppla
 assert catalog_root.index('pplay::tr("History")') < catalog_root.index('pplay::tr("Sort and filter")')
 assert 'pplay::tr("Search torrents")' not in catalog_root
 assert 'pplay::tr("Browse categories")' not in catalog_root
-assert 'virtualPath(context, {".p2play", "progress"})' in catalog_root
+assert 'virtualPath(context, {".p2play", "history"})' in catalog_root
 assert 'virtualPath(context, {".p2play", "action", "add-torrent"})' in catalog_root
 assert 'virtualPath(context, {".p2play", "action", "filter-library"})' in catalog_root
 assert 'section("catalogs", "Lists");' not in catalog_root
 
-# Continue Watching mirrors GET /api/v1/progress: completed and zero-position
+# History mirrors GET /api/v1/history: completed and zero-position
 # records are valid rows (the web UI displays them too).
-progress_start = p2play.find("bool getProgress(")
-progress_end = p2play.find("bool getCurrentUserRank(", progress_start)
-progress_parser = p2play[progress_start:progress_end]
-assert progress_start >= 0 and progress_end > progress_start
-assert 'entry.viewed = item.value("viewed", false);' in progress_parser
-assert 'entry.position' in progress_parser and 'entry.duration' in progress_parser
-history_start = p2play.find('if (parts.size() == 2 && parts[1] == "progress") {')
+history_parser_start = p2play.find("bool getHistory(")
+history_parser_end = p2play.find("bool getCurrentUserRank(", history_parser_start)
+history_parser = p2play[history_parser_start:history_parser_end]
+assert history_parser_start >= 0 and history_parser_end > history_parser_start
+assert 'entry.viewed = item.value("viewed", false);' in history_parser
+assert 'entry.position' in history_parser and 'entry.duration' in history_parser
+history_start = p2play.find('if (parts.size() == 2 && parts[1] == "history") {')
 history_end = p2play.find('if ((parts.size() == 3 || parts.size() == 4) && parts[1] == "results")', history_start)
 history_listing = p2play[history_start:history_end]
 assert history_start >= 0 and history_end > history_start
-assert "getProgress(context, timeout, &progress, &failure)" in history_listing
+assert "getHistory(context, timeout, &history, &failure)" in history_listing
 assert "entry.viewed" not in history_listing
 assert "entry.position <= 0" not in history_listing
-assert "progress->push_back" in progress_parser
+assert "history->push_back" in history_parser
 assert "if (parts.empty() || (parts.size() >= 2 && parts[1] == \"library\"))" in p2play
 pagination_start = p2play.find("// The API caps each page at 1000 rows.")
 pagination_end = p2play.find("if (!parts.empty() && pplay::P2PlayActivity::isLibraryListing(parts))", pagination_start)
