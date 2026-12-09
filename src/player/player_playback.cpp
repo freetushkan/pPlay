@@ -85,7 +85,7 @@ void Player::updatePlaybackStats() {
         statsWorker = new pplay::Worker(playbackStatsThread, this);
     } catch (const std::exception &exception) {
         statsDone.store(true);
-        pplay::Utility::log(pplay::Utility::LogLevel::Warning,
+        pplay::Utility::log(pplay::Utility::LogLevel::Error,
                             "Player: could not start OSD stats request: " + std::string(exception.what()));
     }
 }
