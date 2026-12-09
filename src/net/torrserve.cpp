@@ -93,6 +93,14 @@ namespace {
             return false;
         }
 
+        const auto silo = publicProbe(root + "api/system/ping");
+        const auto json = nlohmann::json::parse(silo.body, nullptr, false);
+        if (silo.ok() && json.is_object() && json.value("status", std::string()) == "ok") {
+            std::lock_guard<std::mutex> lock(g_protocolMutex);
+            g_siloProtocol[root] = true;
+            return true;
+        }
+
         const auto matrix = publicProbe(root + "echo");
         const std::string echo = matrix.body;
         if (matrix.ok() && !echo.empty() &&
@@ -100,14 +108,6 @@ namespace {
             std::lock_guard<std::mutex> lock(g_protocolMutex);
             g_siloProtocol[root] = false;
             return false;
-        }
-
-        const auto silo = publicProbe(root + "api/system/ping");
-        const auto json = nlohmann::json::parse(silo.body, nullptr, false);
-        if (silo.ok() && json.is_object() && json.value("status", std::string()) == "ok") {
-            std::lock_guard<std::mutex> lock(g_protocolMutex);
-            g_siloProtocol[root] = true;
-            return true;
         }
         // Do not cache failures: a server may still be starting or temporarily offline.
         return false;
@@ -828,6 +828,8 @@ namespace {
     ProgressJob g_progressJob;
     bool g_progressBusy = false;
     pplay::Worker *g_progressWorker = nullptr;
+    // Background requests belong to the network currently open in the filer.
+    std::atomic<bool> g_backgroundSyncEnabled{true};
     // server root -> keeps positions (its "track timecode" setting): unknown until checked
     // (TS Silo: its list or its progress-tracking answer)
     std::unordered_map<std::string, bool> g_timecodes;
@@ -1122,6 +1124,7 @@ namespace {
                      const std::string &url = {}) {
         {
             std::lock_guard<std::mutex> lock(g_viewedMutex);
+            if (!g_backgroundSyncEnabled.load()) return;
             bool queued = !g_viewedPending.insert(root + "|" + hash).second;
             if (!body.empty()) {
                 g_viewedJobs.push_back({root, hash, body, url});
@@ -1451,6 +1454,21 @@ namespace pplay::TorrServe {
         return g_viewedGeneration;
     }
 
+    void setNetworkActive(bool active) {
+        g_backgroundSyncEnabled.store(active);
+        // Drop queued work for the network that was just left. An in-flight HTTP
+        // request is allowed to finish; its worker then sees an empty queue and exits.
+        {
+            std::lock_guard<std::mutex> lock(g_viewedMutex);
+            g_viewedJobs.clear();
+            g_viewedPending.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_progressMutex);
+            g_progressJob = {};
+        }
+    }
+
     bool isFileViewed(const std::string &p, bool wait, bool cached) {
         // a saved copy: its network file
         const std::string path = pplay::Saved::originalOf(p);
@@ -1552,6 +1570,7 @@ namespace pplay::TorrServe {
         bool known;
         {
             std::lock_guard<std::mutex> lock(g_progressMutex);
+            if (!g_backgroundSyncEnabled.load()) return;
             auto support = g_timecodes.find(root);
             if (support != g_timecodes.end() && !support->second) {
                 return;
