@@ -47,7 +47,7 @@ namespace {
     std::map<std::string, std::string> g_torrents;
     std::map<std::string, std::string> g_catalogListNames;
     std::map<std::string, std::string> g_catalogListDescriptions;
-    std::map<std::string, std::string> g_progressLabels;
+    std::map<std::string, std::string> g_historyLabels;
     std::map<std::string, pplay::P2Play::LibraryQuery> g_libraryQueries;
     // Thread-safe cache, shared by the library request path and lightweight row lookups.
     pplay::P2PlayActivity::LibraryActivityCache g_activeLibraryCache;
@@ -882,7 +882,7 @@ namespace pplay::P2Play {
         const auto p = pathParts(path);
         // History is a real virtual directory, not an immediate-action service row.
         return p.size() >= 2 && p[0] == ".p2play" &&
-            (p[1] == "action" || (p.size() == 2 && p[1] != "file" && p[1] != "progress"));
+            (p[1] == "action" || (p.size() == 2 && p[1] != "file" && p[1] != "history"));
     }
 
     bool keepsDirectoryOrder(const std::string &path) {
@@ -944,10 +944,10 @@ namespace pplay::P2Play {
         const auto p = pathParts(path);
         return pplay::P2PlayActivity::isHistoryRoot(p);
     }
-    std::string progressLabel(const std::string &path) {
+    std::string historyLabel(const std::string &path) {
         std::lock_guard<std::mutex> lock(g_mutex);
-        const auto it = g_progressLabels.find(path);
-        return it == g_progressLabels.end() ? std::string() : it->second;
+        const auto it = g_historyLabels.find(path);
+        return it == g_historyLabels.end() ? std::string() : it->second;
     }
     bool isSearchResultPath(const std::string &path) {
         const auto p = pathParts(path);
@@ -1645,7 +1645,7 @@ namespace pplay::P2Play {
         if (context.empty()) return {};
         const auto parts = splitPath(relativeOf(context, filePath));
         if (parts.size() < 6 || parts[0] != ".p2play" || parts[1] != "file") return {};
-        if (parts[2] == "progress") return virtualPath(context, {".p2play", "progress"});
+        if (parts[2] == "progress") return virtualPath(context, {".p2play", "history"});
         if (parts[2] == "library") {
             const std::string &hash = parts[3];
             if ((hash.size() != 40 && hash.size() != 64) ||
@@ -2054,7 +2054,7 @@ namespace pplay::P2Play {
             files.emplace_back(pplay::tr("Add torrent"),
                 virtualPath(context, {".p2play", "action", "add-torrent"}), c2d::Io::Type::File, 0);
             files.push_back(directory(pplay::tr("History"),
-                virtualPath(context, {".p2play", "progress"})));
+                virtualPath(context, {".p2play", "history"})));
             files.emplace_back(pplay::tr("Sort and filter"),
                 virtualPath(context, {".p2play", "action", "filter-library"}), c2d::Io::Type::File, 0);
         }
@@ -2207,9 +2207,9 @@ namespace pplay::P2Play {
             }
             return files;
         }
-        if (parts.size() == 2 && parts[1] == "progress") {
-            std::vector<ProgressEntry> progress;
-            if (!getProgress(context, timeout, &progress, &failure)) {
+        if (parts.size() == 2 && parts[1] == "history") {
+            std::vector<HistoryEntry> progress;
+            if (!getHistory(context, timeout, &progress, &failure)) {
                 fail(failure);
                 return files;
             }
@@ -2226,7 +2226,7 @@ namespace pplay::P2Play {
                 c2d::Io::File file(entry.fileName, filePath, c2d::Io::Type::File, 0);
                 {
                     std::lock_guard<std::mutex> lock(g_mutex);
-                    g_progressLabels[filePath] = label;
+                    g_historyLabels[filePath] = label;
                 }
                 files.push_back(std::move(file));
             }
@@ -2932,7 +2932,7 @@ namespace pplay::P2Play {
                        std::to_string(index) + "/progress", "PUT", body, timeout, &answer, error);
     }
 
-    bool getProgress(const std::string &contextPath, int timeout, std::vector<ProgressEntry> *progress,
+    bool getHistory(const std::string &contextPath, int timeout, std::vector<HistoryEntry> *progress,
                     std::string *error) {
         if (progress == nullptr || error == nullptr) return false;
         progress->clear();
@@ -2943,19 +2943,19 @@ namespace pplay::P2Play {
             return false;
         }
         json answer;
-        if (!apiJson(cleanRoot(context), context, "/api/v1/progress", "GET", noBody(), timeout, &answer, error)) {
+        if (!apiJson(cleanRoot(context), context, "/api/v1/history", "GET", noBody(), timeout, &answer, error)) {
             return false;
         }
         const json *items = nullptr;
-        if (!answer.is_object() || !arrayAt(answer, "progress", &items)) {
-            *error = "P2Play progress response has no progress array";
+        if (!answer.is_object() || !arrayAt(answer, "history", &items)) {
+            *error = "P2Play history response has no history array";
             return false;
         }
         for (const auto &item : *items) {
             if (!item.is_object() || !item.value("hash", json()).is_string() ||
                 !item.value("file_index", json()).is_number_integer() ||
                 !item.value("file_name", json()).is_string()) continue;
-            ProgressEntry entry;
+            HistoryEntry entry;
             entry.hash = item["hash"].get<std::string>();
             entry.fileIndex = item["file_index"].get<int>();
             entry.fileName = item["file_name"].get<std::string>();
