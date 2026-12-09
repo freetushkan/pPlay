@@ -131,7 +131,7 @@ namespace pplay::P2Play {
         std::string format, title, artist, album, date, genre, coverUrl;
         std::vector<MediaTrack> videos, audios, subtitles;
     };
-    struct ProgressEntry {
+    struct HistoryEntry {
         std::string hash, title, fileName, updatedAt;
         int fileIndex = -1;
         double position = 0, duration = 0;
@@ -249,7 +249,7 @@ namespace pplay::P2Play {
     bool getFileProgress(const std::string &filePath, int timeout, PlaybackProgress *progress, std::string *error);
     bool setFileProgress(const std::string &filePath, double position, double duration, int timeout, std::string *error);
     bool resetFileProgress(const std::string &filePath, int timeout, std::string *error);
-    bool getProgress(const std::string &contextPath, int timeout, std::vector<ProgressEntry> *progress,
+    bool getHistory(const std::string &contextPath, int timeout, std::vector<HistoryEntry> *history,
                     std::string *error);
     // Fetch signed description/poster refs only when a result is selected, never during search.
     bool getCatalogDetails(const std::string &contextPath, const std::string &recordHash, int timeout,
