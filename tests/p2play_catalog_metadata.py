@@ -137,9 +137,14 @@ print("PASS shared provider resolver is ID-only and uses bounded transport callb
 
 apply_details = section(details, "void DetailsView::applyCatalogDetails(",
                         "void DetailsView::onPointerDown(")
+assert "P2PlayIdentifierTag::parseIdentifierTag(tag, &identifier)" in apply_details
+assert "P2PlayIdentifierTag::parseIdentifierTagOrLegacy" not in apply_details
+assert "P2PlayCategoryTag::parseCategoryTag(tag, &category)" in apply_details
+assert "categories.push_back(std::move(category))" in apply_details
+assert "categories.push_back(tag)" not in apply_details
 assert 'catalog.posterCacheKey.rfind("https://", 0) == 0' in apply_details
 assert "PosterCache::find(catalog.posterCacheKey)" in apply_details
-print("PASS HTTPS provider artwork is consumed through the disk-backed poster cache")
+print("PASS Details renders only strict category/provider tags and consumes HTTPS artwork through the poster cache")
 
 # A library "Update metadata" operation is torrent-wide; file-level probes belong
 # to MediaProbe and the currently selected virtual file only.
