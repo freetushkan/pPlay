@@ -11,6 +11,7 @@
 
 #include "cross2d/c2d.h"
 #include "details_directory_type.h"
+#include "playback_stats.h"
 
 namespace pplay::P2Play {
 
@@ -269,6 +270,7 @@ namespace pplay::P2Play {
     bool isLibraryDirectoryPath(const std::string &path);
     bool libraryFileIdentity(const std::string &filePath, std::string *hash, int *index);
     bool isLibraryFilePath(const std::string &filePath);
+    bool getPlaybackStats(const std::string &filePath, int timeout, PlaybackStats *stats, std::string *error);
     bool getTorrentFileProgress(const std::string &filePath, int timeout,
                                 std::map<int, PlaybackProgress> *progress, std::string *error);
     void requestTorrentFileProgress(const std::string &filePath, int timeout);

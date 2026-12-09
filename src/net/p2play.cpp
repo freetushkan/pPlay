@@ -1752,6 +1752,33 @@ namespace pplay::P2Play {
         return libraryFileIdentity(filePath, &hash, &index);
     }
 
+    bool getPlaybackStats(const std::string &filePath, int timeout,
+                          PlaybackStats *stats, std::string *error) {
+        if (stats == nullptr || error == nullptr) return false;
+        *stats = PlaybackStats{};
+        error->clear();
+        std::string context, root, hash;
+        int index = -1;
+        if (!fileAddressOf(filePath, &context, &root, &hash, &index, error)) return false;
+        json response;
+        if (!apiJson(root, context, "/api/v1/torrents/" + pplay::Http::escape(hash),
+                     "GET", noBody(), timeout, &response, error)) return false;
+        const json details = response.value("details", json::object());
+        if (!details.is_object()) {
+            *error = "P2Play torrent response has no status object";
+            return false;
+        }
+        const auto seeders = details.find("connected_seeders");
+        if (seeders != details.end() && seeders->is_number_integer()) {
+            stats->connectedSeeders = seeders->get<int>();
+        }
+        const auto speed = details.find("download_speed");
+        if (speed != details.end() && speed->is_number()) {
+            stats->downloadBytesPerSecond = speed->get<double>();
+        }
+        return true;
+    }
+
     bool getTorrentFileProgress(const std::string &filePath, int timeout,
                                 std::map<int, PlaybackProgress> *progress, std::string *error) {
         if (!progress || !error) return false;
