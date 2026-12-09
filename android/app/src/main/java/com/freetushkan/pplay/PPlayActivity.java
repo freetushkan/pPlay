@@ -41,6 +41,7 @@ import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.util.Log;
+import android.util.DisplayMetrics;
 import android.view.WindowManager;
 import android.view.View;
 import android.view.WindowInsets;
