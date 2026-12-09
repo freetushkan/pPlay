@@ -152,8 +152,8 @@ namespace pplay::P2Play {
     bool isSearchResultsPath(const std::string &path);
     bool isTagBrowsePath(const std::string &path);
     bool isTorrentBrowsePath(const std::string &path);
-    bool isContinueWatchingPath(const std::string &path);
-    std::string progressLabel(const std::string &path);
+    bool isHistoryPath(const std::string &path);
+    std::string historyLabel(const std::string &path);
     bool isSearchResultPath(const std::string &path);
     std::string searchResultsPath(const std::string &contextPath, const std::string &query,
                                   const std::vector<std::string> &selectedLists = {});
