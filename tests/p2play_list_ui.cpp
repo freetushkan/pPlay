@@ -10,6 +10,7 @@
 int main() {
     using namespace pplay::P2PlayListUi;
     namespace P2PlayIdentifierTag = pplay::P2PlayIdentifierTag;
+    namespace P2PlayCategoryTag = pplay::P2PlayCategoryTag;
     namespace P2PlayMediaSelection = pplay::P2PlayMediaSelection;
     static_assert(kTorrentBrowseLimit == 300, "the lazy list preview uses 300 records");
 
