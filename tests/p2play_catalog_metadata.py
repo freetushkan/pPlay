@@ -413,4 +413,6 @@ tag_loading = section(client, 'if ((parts.size() == 2 && parts[1] == "tags")', '
 assert '"/api/v1/catalog/tags"' in tag_loading
 assert "searchResults(root, context, {}, {}, timeout" not in tag_loading
 assert 'failure.find("HTTP 404")' not in tag_loading
+assert not (ROOT / "ci/patch-p2play-catalog-tags.py").exists()
+assert "parseIdentifierTagOrLegacy" not in client
 print("PASS catalog category loading requires the typed tags endpoint without compatibility fallback")
