@@ -82,15 +82,15 @@ bool Filer::getDir(const std::string &p) {
     const auto requestedNetwork = pplay::Io::get()->getNetworkType(p);
     const bool p2playNetwork = requestedNetwork == pplay::Io::NetworkType::P2Play ||
                                requestedNetwork == pplay::Io::NetworkType::P2PlayEmbedded;
-    // Show the blocking overlay only for catalog/browse views that can trigger
-    // expensive remote enumeration. The library root is loaded during Main's
-    // constructor, before the first renderer frame; History and ordinary torrent
-    // folders should not force an early flip or cover normal navigation.
-    const bool waitForP2PlayCatalog = p2playNetwork &&
+    // Embedded startup also blocks in waitUntilEmbeddedReady(). Present the
+    // existing modal before entering that wait, just as for synchronous catalog reads.
+    const bool waitForEmbeddedStartup = p2playNetwork && pplay::Io::get() != nullptr &&
+        pplay::Io::get()->isEmbeddedNetwork(p) && !pplay::Io::get()->embeddedReady();
+    const bool waitForP2PlayCatalog = waitForEmbeddedStartup || (p2playNetwork &&
         (pplay::P2Play::isSearchResultsPath(p) ||
          pplay::P2Play::isTorrentBrowsePath(p) ||
          pplay::P2Play::isTagBrowsePath(p) ||
-         pplay::P2Play::isTagBrowsePath(path));
+         pplay::P2Play::isTagBrowsePath(path)));
     if (waitForP2PlayCatalog) {
         // Draw before acquiring the Filer mutex: the catalog request below is synchronous
         // and must not prevent the overlay's first frame from being presented.
