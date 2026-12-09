@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Guard the pPlay UI fixes for embedded startup, History activation and platform input."""
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path):
+    value = (ROOT / path).read_text(encoding="utf-8")
+    if not value:
+        raise AssertionError(f"{path} is empty")
+    return value
+
+
+filer_dir = read("src/filer/filer_dir.cpp")
+assert "waitForEmbeddedStartup" in filer_dir
+assert "isEmbeddedNetwork(p)" in filer_dir
+assert "!pplay::Io::get()->embeddedReady()" in filer_dir
+assert "waitForEmbeddedStartup || (p2playNetwork" in filer_dir
+print("PASS built-in P2Play startup presents the modal before waiting for readiness")
+
+filer = read("src/filer/filer.cpp")
+open_start = filer.index("bool opensImmediately")
+open_end = filer.index("\n}", open_start)
+opens_immediately = filer[open_start:open_end]
+assert "isContinueWatchingPath" not in opens_immediately
+p2play = read("src/net/p2play.cpp")
+service_start = p2play.index("bool isServiceEntry(")
+service_end = p2play.index("\n    }", service_start)
+service_entry = p2play[service_start:service_end]
+assert 'p[1] != "progress"' in service_entry
+assert "bool isContinueWatchingPath(" in p2play
+print("PASS History is excluded from immediate service-row activation and follows normal double-click navigation")
+
+text_input = read("src/ui/text_input.cpp")
+text_header = read("src/ui/text_input.h")
+dialog = read("src/ui/dialog.cpp")
+keyboard = read("src/app/keyboard.cpp")
+request_start = text_input.index("bool TextInput::requestKeyboard()")
+request_end = text_input.index("\n}", request_start)
+request = text_input[request_start:request_end]
+assert "std::string edited = value;" in request
+assert "pplay::Keyboard::edit(placeholder, edited, false)" in request
+assert "setText(edited);" in request
+assert "return true;" in request
+assert "bool requestKeyboard();" in text_header
+assert "if (input->requestKeyboard())" in dialog
+assert "onTextInputChange(&rows[inputIndex].item, input->text())" in dialog
+assert "#if defined(__PS4__) || defined(__PS5__)" in dialog
+assert "std::vector<uint16_t> buffer = toUtf16(text);" in keyboard
+assert "param.inputTextBuffer = reinterpret_cast<wchar_t *>(buffer.data());" in keyboard
+assert "text = toUtf8(buffer.data());" in keyboard
+print("PASS PlayStation IME receives the current text and accepts an empty replacement")
+
+main = read("src/main.cpp")
+config = read("src/app/pplay_config.h") + read("src/app/pplay_config.cpp")
+platform = read("src/app/platform.cpp") + read("src/app/platform.h")
+menu = read("src/menus/menu_main.cpp")
+activity = read("android/app/src/main/java/com/freetushkan/pplay/PPlayActivity.java")
+assert "Platform::safeSideInsets(baseSize.x, baseSize.y, true)" in main
+assert "manualSideMargins" not in main + platform
+assert "OPT_ANDROID_SAFE_MARGIN_LEFT" not in config
+assert "OPT_ANDROID_SAFE_MARGIN_RIGHT" not in config
+assert "OPT_ANDROID_SAFE_AREA" not in config
+assert "Left screen edge margin" not in menu
+assert "Right screen edge margin" not in menu
+assert "getDisplayCutout()" in activity
+assert "getSafeInsetLeft()" in activity and "getSafeInsetRight()" in activity
+print("PASS Android layout always uses WindowInsets cutout/rounded-corner insets; manual margins are gone")
