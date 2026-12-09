@@ -326,23 +326,44 @@ assert 'pplay::tr("Sort and filter")' in root_actions
 assert 'pplay::tr("Search torrents")' not in root_actions
 assert 'pplay::tr("Browse categories")' not in root_actions
 
+open_search = section(dialog_workflow, "void Filer::openP2PlaySearchDialog(",
+                        "void Filer::rebuildP2PlaySearchDialog(")
+assert "getCatalogLists(" not in open_search
+assert "P2PlayWaitScope" not in open_search
+
 add_dialog = section(dialog_workflow, "void Filer::openP2PlayAddDialog(",
                      "void Filer::searchP2PlayCatalog(")
 assert '"add-search"' in add_dialog and '"Search torrents"' in add_dialog
 assert '"add-browse-categories"' in add_dialog and '"Browse categories"' in add_dialog
-assert 'pplayDialogRow("' not in add_dialog
-assert "catalogCategoriesPath(p2playDialogContext)" in add_dialog
-assert "getDirList(categoriesPath" in add_dialog
+assert '"add-manage-lists"' in add_dialog and '"Manage lists"' in add_dialog
+assert "catalogCategoriesPath(" not in add_dialog
+assert "getDirList(" not in add_dialog
+assert "P2PlayWaitScope" not in add_dialog
 add_actions = section(dialog_workflow, 'if (p2playDialogMode == P2PlayDialogMode::Add)',
                       "void Filer::searchP2Play(")
 assert 'searchP2Play(p2playDialogContext)' in add_actions
+assert 'action == "add-manage-lists"' in add_actions
+assert "openP2PlayManageLists()" in add_actions
 assert "catalogCategoriesPath(p2playDialogContext)" in add_actions
 assert "getDir(target)" in add_actions
+assert "getDir(target)" in add_actions
+
+history_client = section(client, "bool getHistory(", "bool getCurrentUserRank(")
+assert '"/api/v1/history"' in history_client
+assert 'arrayAt(answer, "history", &items)' in history_client
+assert '"/api/v1/progress"' not in history_client
+per_file = section(client, "bool setFileProgress(", "bool getHistory(")
+assert '"/files/"' in per_file and '"/progress"' in per_file
+assert 'parts[2] == "progress"' in client
+assert 'parts[1] == "history"' in client
+assert 'isContinueWatchingPath' not in client
+assert 'isHistoryPath' in client
+print("PASS P2Play History client uses /history while per-file playback keeps /progress")
 
 workflow = read(ROOT / ".github/workflows/main.yml")
 assert 'CORE_SHA="012b94307347e84f21be8fb22c4aae0049acc03a"' in workflow
-assert 'CORE_SHA="bbbf651cce6ed3f01e31750e4067f0c467412c05"' in workflow
-assert "P2Play strict category and identifier tag namespaces" in workflow
+assert 'CORE_SHA="0e542b12fad3d27c80e8c77fb7cd6d9258300995"' in workflow
+assert "P2Play strict tags and History endpoint" in workflow
 assert "P2Play networking controls, late directory peer hints and MediaMesh version-peer diagnostics" in workflow
 
 network_settings_menu = read(ROOT / "src/menus/menu_main.cpp")
