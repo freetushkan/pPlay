@@ -346,7 +346,9 @@ assert 'action == "add-manage-lists"' in add_actions
 assert "openP2PlayManageLists()" in add_actions
 assert "catalogCategoriesPath(p2playDialogContext)" in add_actions
 assert "getDir(target)" in add_actions
-assert "getDir(target)" in add_actions
+assert "getDiscoveredCatalogLists(" in section(
+    dialog_workflow, "void Filer::openP2PlayManageLists(", "void Filer::rebuildP2PlayManageListsDialog(")
+assert "p2playManageReturnToListSelection = false;" in add_actions
 
 history_client = section(client, "bool getHistory(", "bool getCurrentUserRank(")
 assert '"/api/v1/history"' in history_client
