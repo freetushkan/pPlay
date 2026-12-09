@@ -122,7 +122,24 @@ Player::~Player() {
         externalThread->join();
         delete (externalThread);
     }
+    if (statsWorker != nullptr) {
+        statsWorker->join();
+        delete statsWorker;
+        statsWorker = nullptr;
+    }
     delete (mpv);
+}
+
+bool Player::hasNetworkPlaybackStats() const {
+    if (isSavedCopy() || file.path.empty()) return false;
+    auto *io = pplay::Io::get();
+    if (io == nullptr) return false;
+    const auto type = io->getDeviceType(file.path);
+    return type == pplay::Io::DeviceType::TorrServe || type == pplay::Io::DeviceType::P2Play;
+}
+
+pplay::PlaybackStats Player::getNetworkPlaybackStats() const {
+    return statsCacheKey == file.path ? statsCache : pplay::PlaybackStats{};
 }
 
 std::string Player::keyOf(const std::string &path) {
@@ -419,6 +436,7 @@ void Player::onUpdate() {
     updateShuffle();
     updateScrub();
     updateExternalTracks();
+    updatePlaybackStats();
     updateDecoding();
     if (volumeDirty && volumeClock.getElapsedTime().asSeconds() >= 2) {
         saveVolume();

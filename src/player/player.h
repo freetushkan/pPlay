@@ -6,6 +6,8 @@
 #define PPLAY_PLAYER_H
 
 #include <atomic>
+#include <mutex>
+#include "playback_stats.h"
 #include "playback_watchdog.h"
 #include "worker.h"
 #include "menu_video_submenu.h"
@@ -208,6 +210,9 @@ public:
     // none of them could be shown
     void onPicturesFailed();
 
+    bool hasNetworkPlaybackStats() const;
+    pplay::PlaybackStats getNetworkPlaybackStats() const;
+
     const std::string &getTitle() const;
 
     bool hasVideo() const;
@@ -329,6 +334,9 @@ private:
 
     // each frame: the end of a switch, a hardware decoder given up by mpv, drops, a retry
     void updateDecoding();
+
+    void updatePlaybackStats();
+    static int playbackStatsThread(void *data);
 
     // player_controls.cpp: playback information (Start toggles it)
     void updateInfo();
@@ -516,6 +524,16 @@ private:
     ProgressWrite progressWrite, pendingProgressWrite;
     pplay::Worker *progressWorker = nullptr;
     std::atomic<bool> progressWriteDone{false};
+
+    // One low-priority request at a time; it runs only while the player OSD is visible.
+    pplay::Worker *statsWorker = nullptr;
+    std::atomic<bool> statsDone{false};
+    std::mutex statsResultMutex;
+    std::string statsRequestPath, statsResultPath, statsCacheKey, statsLastRequestPath;
+    pplay::PlaybackStats statsResult, statsCache;
+    bool statsResultOk = false;
+    c2d::C2DClock statsRequestClock;
+    bool statsRequestClockStarted = false;
     void writeServerProgress(bool wait);
     void updateServerProgress();
     static int progressWriteThread(void *self);

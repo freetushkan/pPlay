@@ -298,6 +298,8 @@ void PlayerOSD::expand(bool keepFocus) {
         index = (int) ButtonID::Pause;
     }
     state = State::Full;
+    textKey.clear();
+    if (laidOut) updateChips();
     clock.restart();
 }
 
@@ -305,12 +307,22 @@ void PlayerOSD::peek() {
     if (state != State::Full) {
         state = State::Peek;
     }
+    textKey.clear();
+    if (laidOut) updateChips();
     clock.restart();
 }
 
 void PlayerOSD::hide() {
     state = State::Hidden;
     clock.restart();
+}
+
+bool PlayerOSD::isShown() const {
+    return state != State::Hidden;
+}
+
+void PlayerOSD::refreshNetworkStats() {
+    if (state != State::Hidden && laidOut) updateChips();
 }
 
 void PlayerOSD::showVolume() {
@@ -448,6 +460,14 @@ void PlayerOSD::updateChips() {
     std::vector<std::string> labels;
     if (player->isSavedCopy()) {
         labels.push_back(pplay::tr("Saved copy"));
+    }
+    if (player->hasNetworkPlaybackStats()) {
+        const pplay::PlaybackStats stats = player->getNetworkPlaybackStats();
+        const std::string seeds = stats.connectedSeeders >= 0
+            ? std::to_string(stats.connectedSeeders) : "—";
+        const std::string download = stats.downloadBytesPerSecond >= 0
+            ? pplay::Utility::formatSize(static_cast<uint64_t>(stats.downloadBytesPerSecond)) + "/s" : "—";
+        labels.push_back(pplay::tr("Seeds") + " " + seeds + " · ↓ " + download);
     }
     double speed = mpv->getSpeed();
     if (speed > 0 && std::fabs(speed - 1.0) > 0.001) {

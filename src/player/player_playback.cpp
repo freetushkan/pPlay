@@ -17,8 +17,107 @@
 #include "i18n.h"
 #include "filer.h"
 #include "io.h"
+#include "torrserve.h"
+#include "p2play.h"
 
 using namespace c2d;
+
+void Player::updatePlaybackStats() {
+    // Join and publish a completed sample on the main thread; never wait for the HTTP
+    // request from playback or OSD rendering.
+    if (statsWorker != nullptr && statsDone.load()) {
+        statsWorker->join();
+        delete statsWorker;
+        statsWorker = nullptr;
+        std::string resultPath;
+        pplay::PlaybackStats result;
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lock(statsResultMutex);
+            resultPath = std::move(statsResultPath);
+            result = statsResult;
+            ok = statsResultOk;
+            statsResultOk = false;
+        }
+        if (ok && resultPath == file.path && statsCacheKey == file.path) {
+            statsCache = result;
+            if (osd != nullptr) osd->refreshNetworkStats();
+        }
+    }
+
+    const std::string path = file.path;
+    if (statsCacheKey != path) {
+        statsCacheKey = path;
+        statsCache = pplay::PlaybackStats{};
+        statsLastRequestPath.clear();
+        statsRequestClockStarted = false;
+    }
+
+    auto *io = pplay::Io::get();
+    const auto type = io != nullptr ? io->getDeviceType(path) : pplay::Io::DeviceType::Local;
+    const bool supported = !isSavedCopy() && !path.empty() &&
+        (type == pplay::Io::DeviceType::TorrServe || type == pplay::Io::DeviceType::P2Play);
+    if (!supported || mpv->isStopped()) {
+        if (statsWorker == nullptr) {
+            statsCache = pplay::PlaybackStats{};
+            statsCacheKey.clear();
+        }
+        return;
+    }
+
+    // OSD-hidden time is intentionally idle: an in-flight call may finish, but no
+    // follow-up request is queued until the OSD is shown again.
+    if (!fullscreen || osd == nullptr || !osd->isShown()) return;
+    if (statsWorker != nullptr) return;
+    if (statsLastRequestPath == path && statsRequestClockStarted &&
+        statsRequestClock.getElapsedTime().asSeconds() < 4.0f) {
+        return;
+    }
+
+    statsRequestPath = path;
+    statsLastRequestPath = path;
+    statsRequestClock.restart();
+    statsRequestClockStarted = true;
+    statsDone.store(false);
+    try {
+        statsWorker = new pplay::Worker(playbackStatsThread, this);
+    } catch (const std::exception &exception) {
+        statsDone.store(true);
+        pplay::Utility::log(pplay::Utility::LogLevel::Warning,
+                            "Player: could not start OSD stats request: " + std::string(exception.what()));
+    }
+}
+
+int Player::playbackStatsThread(void *data) {
+    auto *self = static_cast<Player *>(data);
+    const std::string path = self->statsRequestPath;
+    pplay::PlaybackStats result;
+    std::string error;
+    auto *io = pplay::Io::get();
+    const int timeout = io != nullptr
+        ? std::max(1, std::min(4, io->networkTimeout(path))) : 4;
+    bool ok = false;
+    if (io != nullptr) {
+        const auto type = io->getDeviceType(path);
+        if (type == pplay::Io::DeviceType::TorrServe) {
+            ok = pplay::TorrServe::getPlaybackStats(path, timeout, &result, &error);
+        } else if (type == pplay::Io::DeviceType::P2Play) {
+            ok = pplay::P2Play::getPlaybackStats(path, timeout, &result, &error);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(self->statsResultMutex);
+        self->statsResultPath = path;
+        self->statsResult = result;
+        self->statsResultOk = ok;
+    }
+    if (!ok && !error.empty()) {
+        pplay::Utility::log(pplay::Utility::LogLevel::Debug,
+                            "Player: OSD network stats unavailable: " + error);
+    }
+    self->statsDone.store(true);
+    return 0;
+}
 
 void Player::onMpvEvent(mpv_event *event) {
     switch (event->event_id) {
