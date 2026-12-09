@@ -1373,7 +1373,7 @@ namespace pplay::P2Play {
         bool hasProviderId = false;
         for (const std::string &tag : details->tags) {
             pplay::P2PlayIdentifierTag::Identifier identifier;
-            if (pplay::P2PlayIdentifierTag::parseIdentifierTagOrLegacy(tag, &identifier) &&
+            if (pplay::P2PlayIdentifierTag::parseIdentifierTag(tag, &identifier) &&
                 (identifier.provider == "imdb" || identifier.provider == "kinopoisk")) {
                 hasProviderId = true;
                 break;
@@ -2303,31 +2303,17 @@ namespace pplay::P2Play {
             (parts.size() == 3 && parts[1] == "discover" && parts[2] == "__tags__")) {
             json answer;
             std::vector<std::string> rawTags;
-            if (apiJson(root, context, "/api/v1/catalog/tags", "GET", noBody(), timeout, &answer, &failure)) {
-                const json values = answer.value("tags", json::array());
-                if (!values.is_array()) {
-                    fail("P2Play catalog tags returned no tags array");
-                    return files;
-                }
-                for (const auto &tag : values) {
-                    if (tag.is_string()) rawTags.push_back(tag.get<std::string>());
-                }
-            } else if (failure.find("HTTP 404") != std::string::npos) {
-                // Older external nodes do not have the compact tags endpoint.
-                // Keep compatibility, but use it only as a fallback.
-                json records;
-                if (!searchResults(root, context, {}, {}, timeout, &records, &failure)) {
-                    fail(failure);
-                    return files;
-                }
-                for (const auto &record : records) {
-                    const json values = record.value("tags", json::array());
-                    if (values.is_array()) for (const auto &tag : values)
-                        if (tag.is_string()) rawTags.push_back(tag.get<std::string>());
-                }
-            } else {
+            if (!apiJson(root, context, "/api/v1/catalog/tags", "GET", noBody(), timeout, &answer, &failure)) {
                 fail(failure);
                 return files;
+            }
+            const json values = answer.value("tags", json::array());
+            if (!values.is_array()) {
+                fail("P2Play catalog tags returned no tags array");
+                return files;
+            }
+            for (const auto &tag : values) {
+                if (tag.is_string()) rawTags.push_back(tag.get<std::string>());
             }
             const auto tags = pplay::P2PlayListUi::visibleCatalogTags(rawTags);
             for (const auto &tag : tags) {
