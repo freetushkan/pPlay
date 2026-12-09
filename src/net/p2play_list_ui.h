@@ -111,7 +111,7 @@ namespace pplay::P2PlayListUi {
                 return "p2play_library.png";
             if (parts.size() >= 3 && isTorrentHash(parts[2])) return "file_folder.png";
         }
-        if (section == "progress") return "time.png";
+        if (section == "history") return "time.png";
         if (section == "add") return "net_add.png";
         if (section == "search") {
             if (isTagSearchPath(parts) || isAllRecordsPath(parts)) return "p2play_tags.png";
