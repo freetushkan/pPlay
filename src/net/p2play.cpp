@@ -940,7 +940,7 @@ namespace pplay::P2Play {
     bool isTorrentBrowsePath(const std::string &path) {
         return pplay::P2PlayListUi::isTorrentBrowsePath(pathParts(path));
     }
-    bool isContinueWatchingPath(const std::string &path) {
+    bool isHistoryPath(const std::string &path) {
         const auto p = pathParts(path);
         return pplay::P2PlayActivity::isHistoryRoot(p);
     }
@@ -2208,12 +2208,12 @@ namespace pplay::P2Play {
             return files;
         }
         if (parts.size() == 2 && parts[1] == "history") {
-            std::vector<HistoryEntry> progress;
-            if (!getHistory(context, timeout, &progress, &failure)) {
+            std::vector<HistoryEntry> history;
+            if (!getHistory(context, timeout, &history, &failure)) {
                 fail(failure);
                 return files;
             }
-            for (const auto &entry : progress) {
+            for (const auto &entry : history) {
                 if (entry.hash.empty() || entry.fileIndex < 0 || entry.fileName.empty()) continue;
                 const std::string labelBase = entry.title.empty() || entry.title == entry.fileName
                                                   ? entry.fileName : entry.title + " — " + entry.fileName;
@@ -2932,10 +2932,10 @@ namespace pplay::P2Play {
                        std::to_string(index) + "/progress", "PUT", body, timeout, &answer, error);
     }
 
-    bool getHistory(const std::string &contextPath, int timeout, std::vector<HistoryEntry> *progress,
+    bool getHistory(const std::string &contextPath, int timeout, std::vector<HistoryEntry> *history,
                     std::string *error) {
-        if (progress == nullptr || error == nullptr) return false;
-        progress->clear();
+        if (history == nullptr || error == nullptr) return false;
+        history->clear();
         error->clear();
         const std::string context = rootOf(contextPath);
         if (context.empty()) {
@@ -2967,7 +2967,7 @@ namespace pplay::P2Play {
             if (!std::isfinite(entry.position) || !std::isfinite(entry.duration) ||
                 entry.position < 0 || entry.duration < 0) continue;
             entry.viewed = item.value("viewed", false);
-            progress->push_back(std::move(entry));
+            history->push_back(std::move(entry));
         }
         return true;
     }
