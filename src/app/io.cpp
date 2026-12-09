@@ -323,6 +323,10 @@ void Io::forgetNetworks() {
     }
     P2Play::forgetFailures();
     const int index = currentNetwork.load();
+    const bool torrServeActive = config != nullptr && index > 0 && index <= config->getNetworkCount() &&
+        (parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(index))->getString()) == NetworkType::TorrServe ||
+         parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(index))->getString()) == NetworkType::TorrServeSilo);
+    TorrServe::setNetworkActive(torrServeActive);
     if (config != nullptr && index > 0 && index <= config->getNetworkCount() &&
         parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(index))->getString()) == NetworkType::P2Play &&
         config->getOption(PPLAYConfig::networkInstanceOption(index))->getString() == "Built-in") {
