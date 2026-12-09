@@ -314,9 +314,13 @@ detail_categories = section(details, "if (!categories.empty()) {",
                             "if (libraryTorrent)")
 assert 'pplay::tr("Categories")' in detail_categories
 dialog_workflow = read(ROOT / "src/filer/p2play_dialog_workflow.cpp")
-catalog_categories = section(dialog_workflow, "if (!catalog.tags.empty()) {",
+catalog_categories = section(dialog_workflow,
+                             "const auto categoryLabels = pplay::P2PlayListUi::visibleCatalogTags(catalog.tags);",
                              "for (auto &line : metadata)")
+assert "if (!categoryLabels.empty())" in catalog_categories
 assert 'pplay::tr("Categories")' in catalog_categories
+assert 'catalogTagTranslationKey(categoryLabels[i])' in catalog_categories
+assert "metadata.push_back(std::move(tags))" in catalog_categories
 
 # Keep one Add action at the top level; search and category browsing belong in its dialog.
 get_dir_start = client.find("std::vector<c2d::Io::File> getDirList(")
@@ -369,8 +373,8 @@ print("PASS P2Play History client uses /history while per-file playback keeps /p
 
 workflow = read(ROOT / ".github/workflows/main.yml")
 assert 'CORE_SHA="012b94307347e84f21be8fb22c4aae0049acc03a"' in workflow
-assert 'CORE_SHA="b8634afceeb1338c8f74b4448b526d4b7e62f301"' in workflow
-assert "P2Play strict tags, History endpoint and parser fix" in workflow
+assert 'CORE_SHA="3dae86488ce8eadccae20da631e9dedb949a73fa"' in workflow
+assert "P2Play strict typed tags and History endpoint" in workflow
 assert "P2Play networking controls, late directory peer hints and MediaMesh version-peer diagnostics" in workflow
 
 network_settings_menu = read(ROOT / "src/menus/menu_main.cpp")
