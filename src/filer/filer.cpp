@@ -1681,7 +1681,7 @@ void Filer::onUpdate() {
     }
     applyP2PlayManageListsRefresh();
     const bool playerFullscreen = main->getPlayer()->isFullscreen();
-    if (playerWasFullscreen && !playerFullscreen && pplay::P2Play::isContinueWatchingPath(path)) {
+    if (playerWasFullscreen && !playerFullscreen && pplay::P2Play::isHistoryPath(path)) {
         const std::string selectedPath = getSelection().path;
         const int previousIndex = item_index;
         if (getDir(path) && !selectByPath(selectedPath)) {

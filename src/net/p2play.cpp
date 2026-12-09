@@ -47,7 +47,7 @@ namespace {
     std::map<std::string, std::string> g_torrents;
     std::map<std::string, std::string> g_catalogListNames;
     std::map<std::string, std::string> g_catalogListDescriptions;
-    std::map<std::string, std::string> g_progressLabels;
+    std::map<std::string, std::string> g_historyLabels;
     std::map<std::string, pplay::P2Play::LibraryQuery> g_libraryQueries;
     // Thread-safe cache, shared by the library request path and lightweight row lookups.
     pplay::P2PlayActivity::LibraryActivityCache g_activeLibraryCache;
@@ -882,7 +882,7 @@ namespace pplay::P2Play {
         const auto p = pathParts(path);
         // History is a real virtual directory, not an immediate-action service row.
         return p.size() >= 2 && p[0] == ".p2play" &&
-            (p[1] == "action" || (p.size() == 2 && p[1] != "file" && p[1] != "progress"));
+            (p[1] == "action" || (p.size() == 2 && p[1] != "file" && p[1] != "history"));
     }
 
     bool keepsDirectoryOrder(const std::string &path) {
@@ -940,14 +940,14 @@ namespace pplay::P2Play {
     bool isTorrentBrowsePath(const std::string &path) {
         return pplay::P2PlayListUi::isTorrentBrowsePath(pathParts(path));
     }
-    bool isContinueWatchingPath(const std::string &path) {
+    bool isHistoryPath(const std::string &path) {
         const auto p = pathParts(path);
         return pplay::P2PlayActivity::isHistoryRoot(p);
     }
-    std::string progressLabel(const std::string &path) {
+    std::string historyLabel(const std::string &path) {
         std::lock_guard<std::mutex> lock(g_mutex);
-        const auto it = g_progressLabels.find(path);
-        return it == g_progressLabels.end() ? std::string() : it->second;
+        const auto it = g_historyLabels.find(path);
+        return it == g_historyLabels.end() ? std::string() : it->second;
     }
     bool isSearchResultPath(const std::string &path) {
         const auto p = pathParts(path);
@@ -1374,7 +1374,7 @@ namespace pplay::P2Play {
         bool hasProviderId = false;
         for (const std::string &tag : details->tags) {
             pplay::P2PlayIdentifierTag::Identifier identifier;
-            if (pplay::P2PlayIdentifierTag::parseIdentifierTagOrLegacy(tag, &identifier) &&
+            if (pplay::P2PlayIdentifierTag::parseIdentifierTag(tag, &identifier) &&
                 (identifier.provider == "imdb" || identifier.provider == "kinopoisk")) {
                 hasProviderId = true;
                 break;
@@ -1645,7 +1645,7 @@ namespace pplay::P2Play {
         if (context.empty()) return {};
         const auto parts = splitPath(relativeOf(context, filePath));
         if (parts.size() < 6 || parts[0] != ".p2play" || parts[1] != "file") return {};
-        if (parts[2] == "progress") return virtualPath(context, {".p2play", "progress"});
+        if (parts[2] == "progress") return virtualPath(context, {".p2play", "history"});
         if (parts[2] == "library") {
             const std::string &hash = parts[3];
             if ((hash.size() != 40 && hash.size() != 64) ||
@@ -2054,7 +2054,7 @@ namespace pplay::P2Play {
             files.emplace_back(pplay::tr("Add torrent"),
                 virtualPath(context, {".p2play", "action", "add-torrent"}), c2d::Io::Type::File, 0);
             files.push_back(directory(pplay::tr("History"),
-                virtualPath(context, {".p2play", "progress"})));
+                virtualPath(context, {".p2play", "history"})));
             files.emplace_back(pplay::tr("Sort and filter"),
                 virtualPath(context, {".p2play", "action", "filter-library"}), c2d::Io::Type::File, 0);
         }
@@ -2207,13 +2207,13 @@ namespace pplay::P2Play {
             }
             return files;
         }
-        if (parts.size() == 2 && parts[1] == "progress") {
-            std::vector<ProgressEntry> progress;
-            if (!getProgress(context, timeout, &progress, &failure)) {
+        if (parts.size() == 2 && parts[1] == "history") {
+            std::vector<HistoryEntry> history;
+            if (!getHistory(context, timeout, &history, &failure)) {
                 fail(failure);
                 return files;
             }
-            for (const auto &entry : progress) {
+            for (const auto &entry : history) {
                 if (entry.hash.empty() || entry.fileIndex < 0 || entry.fileName.empty()) continue;
                 const std::string labelBase = entry.title.empty() || entry.title == entry.fileName
                                                   ? entry.fileName : entry.title + " — " + entry.fileName;
@@ -2226,7 +2226,7 @@ namespace pplay::P2Play {
                 c2d::Io::File file(entry.fileName, filePath, c2d::Io::Type::File, 0);
                 {
                     std::lock_guard<std::mutex> lock(g_mutex);
-                    g_progressLabels[filePath] = label;
+                    g_historyLabels[filePath] = label;
                 }
                 files.push_back(std::move(file));
             }
@@ -2304,31 +2304,17 @@ namespace pplay::P2Play {
             (parts.size() == 3 && parts[1] == "discover" && parts[2] == "__tags__")) {
             json answer;
             std::vector<std::string> rawTags;
-            if (apiJson(root, context, "/api/v1/catalog/tags", "GET", noBody(), timeout, &answer, &failure)) {
-                const json values = answer.value("tags", json::array());
-                if (!values.is_array()) {
-                    fail("P2Play catalog tags returned no tags array");
-                    return files;
-                }
-                for (const auto &tag : values) {
-                    if (tag.is_string()) rawTags.push_back(tag.get<std::string>());
-                }
-            } else if (failure.find("HTTP 404") != std::string::npos) {
-                // Older external nodes do not have the compact tags endpoint.
-                // Keep compatibility, but use it only as a fallback.
-                json records;
-                if (!searchResults(root, context, {}, {}, timeout, &records, &failure)) {
-                    fail(failure);
-                    return files;
-                }
-                for (const auto &record : records) {
-                    const json values = record.value("tags", json::array());
-                    if (values.is_array()) for (const auto &tag : values)
-                        if (tag.is_string()) rawTags.push_back(tag.get<std::string>());
-                }
-            } else {
+            if (!apiJson(root, context, "/api/v1/catalog/tags", "GET", noBody(), timeout, &answer, &failure)) {
                 fail(failure);
                 return files;
+            }
+            const json values = answer.value("tags", json::array());
+            if (!values.is_array()) {
+                fail("P2Play catalog tags returned no tags array");
+                return files;
+            }
+            for (const auto &tag : values) {
+                if (tag.is_string()) rawTags.push_back(tag.get<std::string>());
             }
             const auto tags = pplay::P2PlayListUi::visibleCatalogTags(rawTags);
             for (const auto &tag : tags) {
@@ -2803,7 +2789,7 @@ namespace pplay::P2Play {
         for (const auto &tag : sourceTags) {
             if (!tag.is_string()) continue;
             P2PlayIdentifierTag::Identifier identifier;
-            if (P2PlayIdentifierTag::parseIdentifierTagOrLegacy(tag.get<std::string>(), &identifier) &&
+            if (P2PlayIdentifierTag::parseIdentifierTag(tag.get<std::string>(), &identifier) &&
                 identifier.provider == "imdb") continue;
             tags.push_back(tag);
         }
@@ -2946,10 +2932,10 @@ namespace pplay::P2Play {
                        std::to_string(index) + "/progress", "PUT", body, timeout, &answer, error);
     }
 
-    bool getProgress(const std::string &contextPath, int timeout, std::vector<ProgressEntry> *progress,
+    bool getHistory(const std::string &contextPath, int timeout, std::vector<HistoryEntry> *history,
                     std::string *error) {
-        if (progress == nullptr || error == nullptr) return false;
-        progress->clear();
+        if (history == nullptr || error == nullptr) return false;
+        history->clear();
         error->clear();
         const std::string context = rootOf(contextPath);
         if (context.empty()) {
@@ -2957,19 +2943,19 @@ namespace pplay::P2Play {
             return false;
         }
         json answer;
-        if (!apiJson(cleanRoot(context), context, "/api/v1/progress", "GET", noBody(), timeout, &answer, error)) {
+        if (!apiJson(cleanRoot(context), context, "/api/v1/history", "GET", noBody(), timeout, &answer, error)) {
             return false;
         }
         const json *items = nullptr;
-        if (!answer.is_object() || !arrayAt(answer, "progress", &items)) {
-            *error = "P2Play progress response has no progress array";
+        if (!answer.is_object() || !arrayAt(answer, "history", &items)) {
+            *error = "P2Play history response has no history array";
             return false;
         }
         for (const auto &item : *items) {
             if (!item.is_object() || !item.value("hash", json()).is_string() ||
                 !item.value("file_index", json()).is_number_integer() ||
                 !item.value("file_name", json()).is_string()) continue;
-            ProgressEntry entry;
+            HistoryEntry entry;
             entry.hash = item["hash"].get<std::string>();
             entry.fileIndex = item["file_index"].get<int>();
             entry.fileName = item["file_name"].get<std::string>();
@@ -2981,7 +2967,7 @@ namespace pplay::P2Play {
             if (!std::isfinite(entry.position) || !std::isfinite(entry.duration) ||
                 entry.position < 0 || entry.duration < 0) continue;
             entry.viewed = item.value("viewed", false);
-            progress->push_back(std::move(entry));
+            history->push_back(std::move(entry));
         }
         return true;
     }

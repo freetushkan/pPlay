@@ -26,7 +26,8 @@ int main() {
     assert(pplay::P2PlayActivity::isLibraryListing({}));
     assert(pplay::P2PlayActivity::isLibraryRoot({".p2play", "library"}));
     assert(pplay::P2PlayActivity::isLibraryListing({".p2play", "library"}));
-    assert(pplay::P2PlayActivity::isHistoryRoot({".p2play", "progress"}));
+    assert(pplay::P2PlayActivity::isHistoryRoot({".p2play", "history"}));
+    assert(!pplay::P2PlayActivity::isHistoryRoot({".p2play", "progress"}));
     assert(!pplay::P2PlayActivity::isHistoryRoot({".p2play", "search"}));
     assert(pplay::P2PlayActivity::isLibraryListing({".p2play", "library", "q-drama", "all", "date", "desc"}));
     assert(pplay::P2PlayActivity::isLibraryListing({".p2play", "library", "q-", "category-none", "size", "asc"}));
@@ -41,7 +42,7 @@ int main() {
     assert(!isLibraryTorrentDirectory({".p2play", "library", "not-an-infohash", "Title"}));
     using pplay::P2PlayActivity::isLibraryContentsDirectory;
     assert(!isLibraryContentsDirectory({".p2play", "library"}));
-    assert(!isLibraryContentsDirectory({".p2play", "progress"}));
+    assert(!isLibraryContentsDirectory({".p2play", "history"}));
     assert(!isLibraryContentsDirectory({".p2play", "library", "q-drama", "all", "date", "desc"}));
     assert(isLibraryContentsDirectory({".p2play", "library", v1, "Example torrent"}));
     assert(isLibraryContentsDirectory({".p2play", "library", v1, "Example torrent", "Season"}));

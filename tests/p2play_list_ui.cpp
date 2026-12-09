@@ -10,6 +10,7 @@
 int main() {
     using namespace pplay::P2PlayListUi;
     namespace P2PlayIdentifierTag = pplay::P2PlayIdentifierTag;
+    namespace P2PlayCategoryTag = pplay::P2PlayCategoryTag;
     namespace P2PlayMediaSelection = pplay::P2PlayMediaSelection;
     static_assert(kTorrentBrowseLimit == 300, "the lazy list preview uses 300 records");
 
@@ -64,8 +65,10 @@ int main() {
     assert(catalogTagTranslationKey("Other") == "Other");
     assert(catalogTagTranslationKey("My custom shelf") == "My custom shelf");
 
-    const auto tags = visibleCatalogTags({"Sci-Fi", " sci-fi ", "Drama", "imdb:tt0133093", "id:imdb:tt12",
-                                          "KP:99", "id:imdb:tt0133093", "id:tmdb:movie-42", "", "  "});
+    const auto tags = visibleCatalogTags({"category:Sci-Fi", "category:sci-fi", "category:Drama",
+                                          "Drama", "imdb:tt0133093", "id:imdb:tt12",
+                                          "kp:99", "id:imdb:tt0133093", "id:tmdb:movie-42",
+                                          "category: trailing" });
     assert(tags.size() == 2);
     assert(tags[0] == "Drama");
     assert(tags[1] == "Sci-Fi");
@@ -77,14 +80,16 @@ int main() {
     assert(identifier.provider == "imdb" && identifier.value == "tt12");
     assert(P2PlayIdentifierTag::parseIdentifierTag("id:tmdb:movie-42", &identifier));
     assert(identifier.provider == "tmdb" && identifier.value == "movie-42");
-    assert(P2PlayIdentifierTag::parseLegacyIdentifierTag("kp:301", &identifier));
-    assert(identifier.provider == "kinopoisk" && identifier.value == "301");
-    assert(P2PlayIdentifierTag::parseLegacyIdentifierTag("IMDB:tt0133093", &identifier));
-    assert(identifier.provider == "imdb" && identifier.value == "tt0133093");
+    assert(!P2PlayIdentifierTag::parseIdentifierTag("kp:301", &identifier));
+    assert(!P2PlayIdentifierTag::parseIdentifierTag("IMDB:tt0133093", &identifier));
     assert(P2PlayIdentifierTag::isIdentifierTag("id:tmdb:movie-42"));
-    assert(P2PlayIdentifierTag::isIdentifierTag("imdb:tt0133093"));
+    assert(!P2PlayIdentifierTag::isIdentifierTag("imdb:tt0133093"));
     assert(!P2PlayIdentifierTag::isIdentifierTag("Drama"));
-    assert(P2PlayIdentifierTag::firstCategoryTag({"id:imdb:tt0133093", "Drama",
+    assert(P2PlayCategoryTag::parseCategoryTag("category:Drama", &identifier.value));
+    assert(identifier.value == "Drama");
+    assert(!P2PlayCategoryTag::parseCategoryTag("Drama"));
+    assert(!P2PlayCategoryTag::parseCategoryTag("category: leading"));
+    assert(P2PlayIdentifierTag::firstCategoryTag({"id:imdb:tt0133093", "category:Drama",
                                                    "id:kinopoisk:301"}) == "Drama");
     assert(P2PlayIdentifierTag::firstCategoryTag({"id:imdb:tt0133093"}).empty());
 
@@ -102,7 +107,7 @@ int main() {
     assert(directoryIcon({".p2play", "library"}) == "p2play_library.png");
     assert(directoryIcon({".p2play", "library", std::string(40, 'a'), "Torrent"}) == "file_folder.png");
     assert(directoryIcon({".p2play", "library", std::string(40, 'a'), "Torrent", "Season"}) == "file_folder.png");
-    assert(directoryIcon({".p2play", "progress"}) == "time.png");
+    assert(directoryIcon({".p2play", "history"}) == "time.png");
     assert(directoryIcon({".p2play", "search"}) == "p2play_search.png");
     assert(directoryIcon({".p2play", "search", "tag", "drama"}) == "p2play_tags.png");
     assert(directoryIcon({".p2play", "search", "all"}) == "p2play_tags.png");

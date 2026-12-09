@@ -98,7 +98,7 @@ namespace {
             bool hasProviderId = false;
             for (const auto &tag : job->details.tags) {
                 pplay::P2PlayIdentifierTag::Identifier identifier;
-                if (pplay::P2PlayIdentifierTag::parseIdentifierTagOrLegacy(tag, &identifier) &&
+                if (pplay::P2PlayIdentifierTag::parseIdentifierTag(tag, &identifier) &&
                     (identifier.provider == "imdb" || identifier.provider == "kinopoisk")) {
                     hasProviderId = true;
                     break;
@@ -562,10 +562,13 @@ void DetailsView::applyCatalogDetails(const pplay::P2Play::CatalogDetails &catal
     std::vector<pplay::P2PlayIdentifierTag::Identifier> identifiers;
     for (const auto &tag : catalog.tags) {
         pplay::P2PlayIdentifierTag::Identifier identifier;
-        if (pplay::P2PlayIdentifierTag::parseIdentifierTagOrLegacy(tag, &identifier)) {
+        if (pplay::P2PlayIdentifierTag::parseIdentifierTag(tag, &identifier)) {
             identifiers.push_back(std::move(identifier));
-        } else if (tag.rfind("id:", 0) != 0) {
-            categories.push_back(tag);
+        } else {
+            std::string category;
+            if (pplay::P2PlayCategoryTag::parseCategoryTag(tag, &category)) {
+                categories.push_back(std::move(category));
+            }
         }
     }
 

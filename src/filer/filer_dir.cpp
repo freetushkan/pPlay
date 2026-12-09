@@ -151,8 +151,8 @@ bool Filer::getDir(const std::string &p) {
         }
         if (wanted) {
             MediaFile media(file, MediaInfo(file));
-            if (pplay::P2Play::isContinueWatchingPath(path)) {
-                media.label = pplay::P2Play::progressLabel(file.path);
+            if (pplay::P2Play::isHistoryPath(path)) {
+                media.label = pplay::P2Play::historyLabel(file.path);
             }
             files.emplace_back(std::move(media));
         }
@@ -180,7 +180,7 @@ bool Filer::getDir(const std::string &p) {
             }
         }
     } else if (!playlist && !p2playOrder && !pplay::P2Play::isSearchResultsPath(path) &&
-               !pplay::P2Play::isContinueWatchingPath(path)) {
+               !pplay::P2Play::isHistoryPath(path)) {
         std::sort(files.begin(), files.end(), compare);
         // a torrent root: its all files first
         std::stable_partition(files.begin(), files.end(),

@@ -215,24 +215,6 @@ void Filer::openP2PlaySearchDialog(const std::string &contextPath, bool preserve
     p2playDialogContext = root.empty() ? contextPath : root;
     loadP2PlaySearchHistory(p2playDialogContext);
 
-    if (p2playSubscribedListCount < 0) {
-        std::vector<pplay::P2Play::CatalogList> lists;
-        std::string error;
-        const int timeout = pplay::Io::get() != nullptr
-            ? pplay::Io::get()->networkTimeout(p2playDialogContext) : 15;
-        bool loaded = false;
-        {
-            P2PlayWaitScope wait(main);
-            loaded = pplay::P2Play::getCatalogLists(p2playDialogContext, timeout, &lists, &error);
-        }
-        if (loaded) {
-            p2playSubscribedListCount = static_cast<int>(lists.size());
-        } else {
-            pplay::Utility::log(pplay::Utility::LogLevel::Debug,
-                                "P2Play: cannot count subscribed lists: " + error);
-        }
-    }
-
     p2playDialogMode = P2PlayDialogMode::Search;
     p2playSearchRestoreFocus = preserveFocus;
     rebuildP2PlaySearchDialog();
@@ -660,25 +642,15 @@ void Filer::openP2PlayAddDialog(const std::string &contextPath) {
     p2playDialogContext = root.empty() ? contextPath : root;
     p2playDialogMode = P2PlayDialogMode::Add;
 
-    const int timeout = pplay::Io::get() != nullptr
-        ? pplay::Io::get()->networkTimeout(p2playDialogContext) : 15;
-    std::string categoryError;
-    std::vector<c2d::Io::File> categories;
-    const std::string categoriesPath = pplay::P2Play::catalogCategoriesPath(p2playDialogContext);
-    if (!categoriesPath.empty()) {
-        P2PlayWaitScope wait(main);
-        categories = pplay::P2Play::getDirList(categoriesPath, timeout, &categoryError);
-    }
-    const bool hasCategories = !categories.empty();
-
+    // Opening Add is deliberately network-free. Fetch categories only after the
+    // user chooses Browse, and load public/subscribed lists from Manage lists.
     std::vector<DialogItem> items;
-    const int quickActionGroup = hasCategories ? 2 : 0;
     items.push_back(p2playDialogRow("add-search", pplay::tr("Search torrents"), {},
-                                    true, Position::Body, {}, 0, quickActionGroup));
-    if (hasCategories) {
-        items.push_back(p2playDialogRow("add-browse-categories", pplay::tr("Browse categories"), {},
-                                        true, Position::Body, {}, 0, 2));
-    }
+                                    true, Position::Body, {}, 0, 2));
+    items.push_back(p2playDialogRow("add-browse-categories", pplay::tr("Browse categories"), {},
+                                    true, Position::Body, {}, 0, 2));
+    items.push_back(p2playDialogRow("add-manage-lists", pplay::tr("Manage lists"), {},
+                                    true, Position::Body, {}, 0, 2));
     items.push_back(p2playDialogRow("add-link", pplay::tr("Magnet or torrent URL")));
     items.push_back(p2playDialogRow("add-file", pplay::tr("Local .torrent file")));
     items.push_back(p2playDialogRow("add-cancel", pplay::tr("Cancel"), {}, true, Position::Footer));
@@ -866,11 +838,12 @@ void Filer::showP2PlayCatalogRecord(const std::string &contextPath, const std::s
     if (!catalog.provenance.empty()) {
         metadata.push_back(pplay::tr("Catalog sources") + ": " + catalog.provenance);
     }
-    if (!catalog.tags.empty()) {
+    const auto categoryLabels = pplay::P2PlayListUi::visibleCatalogTags(catalog.tags);
+    if (!categoryLabels.empty()) {
         std::string tags = pplay::tr("Categories") + ": ";
-        for (size_t i = 0; i < catalog.tags.size(); ++i) {
+        for (size_t i = 0; i < categoryLabels.size(); ++i) {
             if (i) tags += ", ";
-            tags += catalog.tags[i];
+            tags += pplay::tr(pplay::P2PlayListUi::catalogTagTranslationKey(categoryLabels[i]));
         }
         metadata.push_back(std::move(tags));
     }
@@ -1326,8 +1299,12 @@ void Filer::handleP2PlayDialogAction(const std::string &action, const std::strin
     }
 
     if (p2playDialogMode == P2PlayDialogMode::Add) {
-        if (action == "add-search") searchP2Play(p2playDialogContext);
-        else if (action == "add-browse-categories") {
+        if (action == "add-search") {
+            searchP2Play(p2playDialogContext);
+        } else if (action == "add-manage-lists") {
+            p2playManageReturnToListSelection = false;
+            openP2PlayManageLists();
+        } else if (action == "add-browse-categories") {
             const std::string target = pplay::P2Play::catalogCategoriesPath(p2playDialogContext);
             const std::string previousPath = path;
             const int previousIndex = item_index;

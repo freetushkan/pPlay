@@ -126,7 +126,8 @@ for forbidden in ("addTemporary", "coverRequest(", "metadataRequest(", "fileByte
 print("PASS catalog route uses published tags and performs no torrent activation or file reads")
 
 resolver = section(provider, "inline bool lookup(", "} // namespace p2p::ProviderMetadata")
-assert "MeshIdentifierTag::parseIdentifierTagOrLegacy" in resolver
+assert "MeshIdentifierTag::parseIdentifierTag(" in resolver
+assert "parseIdentifierTagOrLegacy" not in resolver
 assert "safePosterUrl(" in resolver
 assert "Endpoints::kKinopoiskRatingBase" in resolver
 assert "Endpoints::kImdbSuggestionBase" in resolver
@@ -136,9 +137,14 @@ print("PASS shared provider resolver is ID-only and uses bounded transport callb
 
 apply_details = section(details, "void DetailsView::applyCatalogDetails(",
                         "void DetailsView::onPointerDown(")
+assert "P2PlayIdentifierTag::parseIdentifierTag(tag, &identifier)" in apply_details
+assert "P2PlayIdentifierTag::parseIdentifierTagOrLegacy" not in apply_details
+assert "P2PlayCategoryTag::parseCategoryTag(tag, &category)" in apply_details
+assert "categories.push_back(std::move(category))" in apply_details
+assert "categories.push_back(tag)" not in apply_details
 assert 'catalog.posterCacheKey.rfind("https://", 0) == 0' in apply_details
 assert "PosterCache::find(catalog.posterCacheKey)" in apply_details
-print("PASS HTTPS provider artwork is consumed through the disk-backed poster cache")
+print("PASS Details renders only strict category/provider tags and consumes HTTPS artwork through the poster cache")
 
 # A library "Update metadata" operation is torrent-wide; file-level probes belong
 # to MediaProbe and the currently selected virtual file only.
@@ -308,9 +314,13 @@ detail_categories = section(details, "if (!categories.empty()) {",
                             "if (libraryTorrent)")
 assert 'pplay::tr("Categories")' in detail_categories
 dialog_workflow = read(ROOT / "src/filer/p2play_dialog_workflow.cpp")
-catalog_categories = section(dialog_workflow, "if (!catalog.tags.empty()) {",
+catalog_categories = section(dialog_workflow,
+                             "const auto categoryLabels = pplay::P2PlayListUi::visibleCatalogTags(catalog.tags);",
                              "for (auto &line : metadata)")
+assert "if (!categoryLabels.empty())" in catalog_categories
 assert 'pplay::tr("Categories")' in catalog_categories
+assert 'catalogTagTranslationKey(categoryLabels[i])' in catalog_categories
+assert "metadata.push_back(std::move(tags))" in catalog_categories
 
 # Keep one Add action at the top level; search and category browsing belong in its dialog.
 get_dir_start = client.find("std::vector<c2d::Io::File> getDirList(")
@@ -325,21 +335,46 @@ assert 'pplay::tr("Sort and filter")' in root_actions
 assert 'pplay::tr("Search torrents")' not in root_actions
 assert 'pplay::tr("Browse categories")' not in root_actions
 
+open_search = section(dialog_workflow, "void Filer::openP2PlaySearchDialog(",
+                        "void Filer::rebuildP2PlaySearchDialog(")
+assert "getCatalogLists(" not in open_search
+assert "P2PlayWaitScope" not in open_search
+
 add_dialog = section(dialog_workflow, "void Filer::openP2PlayAddDialog(",
                      "void Filer::searchP2PlayCatalog(")
 assert '"add-search"' in add_dialog and '"Search torrents"' in add_dialog
 assert '"add-browse-categories"' in add_dialog and '"Browse categories"' in add_dialog
-assert 'pplayDialogRow("' not in add_dialog
-assert "catalogCategoriesPath(p2playDialogContext)" in add_dialog
-assert "getDirList(categoriesPath" in add_dialog
+assert '"add-manage-lists"' in add_dialog and '"Manage lists"' in add_dialog
+assert "catalogCategoriesPath(" not in add_dialog
+assert "getDirList(" not in add_dialog
+assert "P2PlayWaitScope" not in add_dialog
 add_actions = section(dialog_workflow, 'if (p2playDialogMode == P2PlayDialogMode::Add)',
                       "void Filer::searchP2Play(")
 assert 'searchP2Play(p2playDialogContext)' in add_actions
+assert 'action == "add-manage-lists"' in add_actions
+assert "openP2PlayManageLists()" in add_actions
 assert "catalogCategoriesPath(p2playDialogContext)" in add_actions
 assert "getDir(target)" in add_actions
+assert "getDiscoveredCatalogLists(" in section(
+    dialog_workflow, "void Filer::openP2PlayManageLists(", "void Filer::rebuildP2PlayManageListsDialog(")
+assert "p2playManageReturnToListSelection = false;" in add_actions
+
+history_client = section(client, "bool getHistory(", "bool getCurrentUserRank(")
+assert '"/api/v1/history"' in history_client
+assert 'arrayAt(answer, "history", &items)' in history_client
+assert '"/api/v1/progress"' not in history_client
+per_file = section(client, "bool setFileProgress(", "bool getHistory(")
+assert '"/files/"' in per_file and '"/progress"' in per_file
+assert 'parts[2] == "progress"' in client
+assert 'parts[1] == "history"' in client
+assert 'isContinueWatchingPath' not in client
+assert 'isHistoryPath' in client
+print("PASS P2Play History client uses /history while per-file playback keeps /progress")
 
 workflow = read(ROOT / ".github/workflows/main.yml")
 assert 'CORE_SHA="012b94307347e84f21be8fb22c4aae0049acc03a"' in workflow
+assert 'CORE_SHA="3dae86488ce8eadccae20da631e9dedb949a73fa"' in workflow
+assert "P2Play strict typed tags and History endpoint" in workflow
 assert "P2Play networking controls, late directory peer hints and MediaMesh version-peer diagnostics" in workflow
 
 network_settings_menu = read(ROOT / "src/menus/menu_main.cpp")
@@ -404,3 +439,12 @@ assert russian["Cartoon Movies"] != russian["Cartoon Series"]
 assert russian["Documentary Movies"] != russian["Documentary Series"]
 print("PASS catalog categories have separate human-readable names and translations")
 print("PASS embedded marks API, catalog category labels and Add-dialog navigation stay aligned")
+
+# Strict catalog tags have one endpoint and no old-server search fallback.
+tag_loading = section(client, 'if ((parts.size() == 2 && parts[1] == "tags")', 'if ((parts.size() == 2 || parts.size() == 3) && parts[1] == "discover")')
+assert '"/api/v1/catalog/tags"' in tag_loading
+assert "searchResults(root, context, {}, {}, timeout" not in tag_loading
+assert 'failure.find("HTTP 404")' not in tag_loading
+assert not (ROOT / "ci/patch-p2play-catalog-tags.py").exists()
+assert "parseIdentifierTagOrLegacy" not in client
+print("PASS catalog category loading requires the typed tags endpoint without compatibility fallback")

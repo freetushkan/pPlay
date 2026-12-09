@@ -33,7 +33,7 @@ namespace pplay::P2PlayActivity {
     }
 
     inline bool isHistoryRoot(const std::vector<std::string> &parts) {
-        return parts.size() == 2 && parts[0] == ".p2play" && parts[1] == "progress";
+        return parts.size() == 2 && parts[0] == ".p2play" && parts[1] == "history";
     }
 
     // The Filer may be showing either the full library or a filtered/sorted

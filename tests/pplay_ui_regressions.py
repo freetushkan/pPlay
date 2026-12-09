@@ -29,8 +29,8 @@ p2play = read("src/net/p2play.cpp")
 service_start = p2play.index("bool isServiceEntry(")
 service_end = p2play.index("\n    }", service_start)
 service_entry = p2play[service_start:service_end]
-assert 'p[1] != "progress"' in service_entry
-assert "bool isContinueWatchingPath(" in p2play
+assert 'p[1] != "history"' in service_entry
+assert "bool isHistoryPath(" in p2play
 print("PASS History is excluded from immediate service-row activation and follows normal double-click navigation")
 
 text_input = read("src/ui/text_input.cpp")

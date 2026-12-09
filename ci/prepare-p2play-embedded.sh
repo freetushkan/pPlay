@@ -64,7 +64,6 @@ elif grep -q 'std::mutex m_clientsMutex' "$CORE/src/core/http.hpp" \
 else
     apply_core_patch "$ROOT/ci/patches/p2play-http-shutdown.patch" "HTTP shutdown"
 fi
-python3 "$ROOT/ci/patch-p2play-catalog-tags.py" "$CORE"
 bash "$CORE/ci/boost-headers.sh" "$BOOST_VERSION" "$BOOST"
 
 export P2PLAY_EMBEDDED_SOURCE_DIR="$CORE"
