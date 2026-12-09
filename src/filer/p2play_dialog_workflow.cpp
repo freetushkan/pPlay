@@ -866,11 +866,12 @@ void Filer::showP2PlayCatalogRecord(const std::string &contextPath, const std::s
     if (!catalog.provenance.empty()) {
         metadata.push_back(pplay::tr("Catalog sources") + ": " + catalog.provenance);
     }
-    if (!catalog.tags.empty()) {
+    const auto categoryLabels = pplay::P2PlayListUi::visibleCatalogTags(catalog.tags);
+    if (!categoryLabels.empty()) {
         std::string tags = pplay::tr("Categories") + ": ";
-        for (size_t i = 0; i < catalog.tags.size(); ++i) {
+        for (size_t i = 0; i < categoryLabels.size(); ++i) {
             if (i) tags += ", ";
-            tags += catalog.tags[i];
+            tags += pplay::tr(pplay::P2PlayListUi::catalogTagTranslationKey(categoryLabels[i]));
         }
         metadata.push_back(std::move(tags));
     }

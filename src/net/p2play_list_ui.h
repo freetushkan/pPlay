@@ -41,8 +41,8 @@ namespace pplay::P2PlayListUi {
         return hash.empty() ? ih : hash;
     }
 
-    // Known MediaMesh catalog tags are translated regardless of how a publisher
-    // capitalized them. Unknown custom tags remain free-form and are displayed as-is.
+    // The caller supplies only labels extracted from valid category:<label> tags.
+    // Unknown custom category labels remain visible as-is.
     inline std::string catalogTagTranslationKey(const std::string &tag) {
         size_t first = tag.find_first_not_of(" \t\r\n");
         if (first == std::string::npos) return tag;
@@ -71,15 +71,12 @@ namespace pplay::P2PlayListUi {
     inline std::vector<std::string> visibleCatalogTags(const std::vector<std::string> &tags) {
         std::map<std::string, std::string> unique;
         for (const auto &raw : tags) {
-            const size_t first = raw.find_first_not_of(" \t\r\n");
-            if (first == std::string::npos) continue;
-            const size_t last = raw.find_last_not_of(" \t\r\n");
-            std::string value = raw.substr(first, last - first + 1);
-            std::string folded = value;
+            std::string label;
+            if (!P2PlayCategoryTag::parseCategoryTag(raw, &label)) continue;
+            std::string folded = label;
             std::transform(folded.begin(), folded.end(), folded.begin(),
                            [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-            if (pplay::P2PlayIdentifierTag::isIdentifierTag(value)) continue;
-            unique.emplace(std::move(folded), std::move(value));
+            unique.emplace(std::move(folded), std::move(label));
         }
         std::vector<std::string> result;
         result.reserve(unique.size());
