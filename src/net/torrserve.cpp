@@ -43,6 +43,8 @@ namespace {
         std::string poster;
         std::string category;
         int64_t size = 0;
+        int connectedSeeders = -1;
+        double downloadSpeed = -1.0;
         std::vector<TorrentFile> files;
     };
 
@@ -434,6 +436,26 @@ namespace {
             }
             if (item.contains("torrent_size") && item["torrent_size"].is_number()) {
                 torrent.size = item["torrent_size"].get<int64_t>();
+            }
+            // MatriX exposes TorrentStatus alongside the torrent record; Silo adapters
+            // may nest the same status object. Accept either wire shape without probing.
+            const nlohmann::json *status = &item;
+            for (const char *key : {"status", "Status"}) {
+                auto found = item.find(key);
+                if (found != item.end() && found->is_object()) {
+                    status = &*found;
+                    break;
+                }
+            }
+            auto seeders = status->find("connected_seeders");
+            if (seeders == status->end()) seeders = status->find("ConnectedSeeders");
+            if (seeders != status->end() && seeders->is_number_integer()) {
+                torrent.connectedSeeders = seeders->get<int>();
+            }
+            auto speed = status->find("download_speed");
+            if (speed == status->end()) speed = status->find("DownloadSpeed");
+            if (speed != status->end() && speed->is_number()) {
+                torrent.downloadSpeed = speed->get<double>();
             }
             pplay::Utility::log(pplay::Utility::LogLevel::Trace,
                                 "TorrServer: torrent " + torrent.title + ", hash=" + torrent.hash);
@@ -1281,6 +1303,26 @@ namespace pplay::TorrServe {
         return files;
     }
 
+    bool getPlaybackStats(const std::string &path, int timeout, PlaybackStats *stats, std::string *error) {
+        if (stats == nullptr || error == nullptr) return false;
+        *stats = PlaybackStats{};
+        error->clear();
+        bool ok = false;
+        fetchTorrents(apiRoot(path), std::max(1, timeout), &ok);
+        if (!ok) {
+            *error = "TorrServer status is not available";
+            return false;
+        }
+        Info info;
+        if (!getInfo(path, info) || info.fileIndex < 0) {
+            *error = "TorrServer file is not present in the current torrent listing";
+            return false;
+        }
+        stats->connectedSeeders = info.connectedSeeders;
+        stats->downloadBytesPerSecond = info.downloadSpeed;
+        return true;
+    }
+
     bool getTree(const std::string &path, int timeout, std::vector<c2d::Io::File> *files) {
         std::string root = rootOf(path);
         std::string httpRoot = apiRoot(path);
@@ -1707,6 +1749,8 @@ namespace pplay::TorrServe {
         info.poster = torrent->poster;
         info.category = torrent->category;
         info.torrentSize = torrent->size;
+        info.connectedSeeders = torrent->connectedSeeders;
+        info.downloadSpeed = torrent->downloadSpeed;
         info.fileCount = torrent->files.size();
         for (auto &f: torrent->files) {
             info.filesSize += f.length;
