@@ -304,7 +304,7 @@ void Player::processDeferredMenus() {
                 main, main->getMenuVideo()->getGlobalBounds(), pplay::tr("Select audio track"),
                 items, MENU_VIDEO_TYPE_AUD);
             externalAudioChoiceMenu->setCloseOnSelection(true);
-            externalAudioChoiceMenu->fromOsd = true;
+            externalAudioChoiceMenu->fromOsd = externalAudioChoiceFromOsd;
             externalAudioChoiceMenu->setLayer(3);
             main->add(externalAudioChoiceMenu);
             externalAudioChoiceMenu->setVisibility(Visibility::Visible, true);

@@ -100,7 +100,7 @@ void MenuVideoSubmenu::onOptionSelection(MenuItem *item) {
     }
     if (item->id == MENU_TRACK_ADD && (type == MENU_VIDEO_TYPE_AUD || type == MENU_VIDEO_TYPE_SUB)) {
         setVisibility(Visibility::Hidden, true);
-        main->getPlayer()->pickExternalTrack(type == MENU_VIDEO_TYPE_AUD);
+        main->getPlayer()->pickExternalTrack(type == MENU_VIDEO_TYPE_AUD, fromOsd);
         return;
     }
     if (item->position == MenuItem::Position::Top) {

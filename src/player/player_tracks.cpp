@@ -38,6 +38,8 @@ void Player::applyLanguages() {
 }
 
 void Player::startExternalTracks() {
+    // Auto-restored tracks open their disambiguation dialog over the video/OSD.
+    externalAudioChoiceFromOsd = true;
     // the user bindings first (remembered selection), then the files found
     externalAudioChoiceIds.clear();
     externalAudioChoicePending = false;
@@ -321,10 +323,11 @@ void Player::rememberSelection(bool audio, int trackId) {
     }
 }
 
-void Player::pickExternalTrack(bool audio) {
+void Player::pickExternalTrack(bool audio, bool fromOsd) {
     if (mpv->isStopped()) {
         return;
     }
+    if (audio) externalAudioChoiceFromOsd = fromOsd;
     std::string directory = pplay::Paths::extractDirPath(file.path);
     auto *io = pplay::Io::get();
     if (io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play) {

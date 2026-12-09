@@ -162,7 +162,7 @@ public:
     void setAudioNormalize(int mode);
 
     // "Add file..." of the audio / subtitles menus: pick a file in the filer
-    void pickExternalTrack(bool audio);
+    void pickExternalTrack(bool audio, bool fromOsd = false);
 
     // void showMessage(const std::string &message);
 
@@ -515,6 +515,7 @@ private:
     std::vector<pplay::ExternalTracks::Track> externalAll;
     std::string externalSelect[2]; // url to select once added (audio, subtitles)
     bool externalSelectVideo = false;
+    bool externalAudioChoiceFromOsd = false;
     bool externalAudioChoicePending = false;
     std::vector<int> externalAudioChoiceIds;
     c2d::C2DThread *externalThread = nullptr;
