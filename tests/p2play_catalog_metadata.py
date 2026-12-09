@@ -339,8 +339,16 @@ assert "catalogCategoriesPath(p2playDialogContext)" in add_actions
 assert "getDir(target)" in add_actions
 
 workflow = read(ROOT / ".github/workflows/main.yml")
-assert 'CORE_SHA="e30aedc9b071c1075516f8c391f8d2acabebb2e0"' in workflow
-assert "P2Play marks API and native joinable HTTP workers" in workflow
+assert 'CORE_SHA="9943ccfb548c6bae236d3559f2d0643ccb18e3fb"' in workflow
+assert "P2Play MediaMesh directory peer-hint diagnostics" in workflow
+
+list_status_view = section(client,
+                           'if (parts.size() == 3 && parts[1] == "list") {',
+                           "const bool meta = status.value")
+assert 'net.value("peer_hints", 0)' in list_status_view
+assert 'pplay::tr("Peer hints")' in list_status_view
+assert "peerHintSummary" in list_status_view
+print("PASS pending MediaMesh subscription displays directory peer-hint diagnostics")
 
 # Catalog category keys stay distinct in both the canonical English UI and Russian locale.
 def language_entries(path):
