@@ -59,24 +59,9 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     baseSize = Main::getSize();
     baseScaling = {baseSize.x / 1280.0f, baseSize.y / 720.0f};
 #ifdef __ANDROID__
-    const float manualLeftDp = std::max(0.0f, config->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat());
-    const float manualRightDp = std::max(0.0f, config->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat());
-    const bool manualMargins = manualLeftDp > 0.001f || manualRightDp > 0.001f;
-    auto *automaticSafeArea = config->getOption(OPT_ANDROID_SAFE_AREA);
-    if (manualMargins && automaticSafeArea->getInteger() != 0) {
-        automaticSafeArea->setType(c2d::config::Option::Type::Integer);
-        automaticSafeArea->setInteger(0);
-        config->save();
-    }
-
-    if (manualMargins) {
-        horizontalInsets = Platform::manualSideMargins(manualLeftDp, manualRightDp,
-                                                        baseSize.x, baseSize.y);
-        androidGlobalMarginsApplied = true;
-    } else if (automaticSafeArea->getInteger() != 0) {
-        horizontalInsets = Platform::safeSideInsets(baseSize.x, baseSize.y, true);
-        androidGlobalMarginsApplied = true;
-    }
+    // Use WindowInsets.displayCutout / rounded-corner safe insets automatically.
+    horizontalInsets = Platform::safeSideInsets(baseSize.x, baseSize.y, true);
+    androidGlobalMarginsApplied = horizontalInsets.x > 0.001f || horizontalInsets.y > 0.001f;
 
     const auto layout = pplay::SafeArea::horizontal(baseSize.x,
                                                      horizontalInsets.x, horizontalInsets.y);
@@ -86,8 +71,7 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     pplay::Utility::log(pplay::Utility::LogLevel::Info,
                         "Android: global horizontal margins left=" + std::to_string(horizontalInsets.x) +
                         " right=" + std::to_string(horizontalInsets.y) +
-                        (manualMargins ? " (manual)" :
-                         androidGlobalMarginsApplied ? " (display safe area)" : " (off)"));
+                        (androidGlobalMarginsApplied ? " (display cutout safe area)" : " (no side cutout insets)"));
     // The unused strips outside the shared UI/video viewport must be black.
     if (androidGlobalMarginsApplied) setClearColor(Color::Black);
 #endif
@@ -438,17 +422,6 @@ void Main::applyConfig() {
 #ifdef __LINUX__
     pplay::InputMap::setLinuxMouseTouchEmulation(
             config->getOption(OPT_LINUX_MOUSE_TOUCH_EMULATION)->getInteger() != 0);
-#endif
-#ifdef __ANDROID__
-    const bool manualMargins =
-            config->getOption(OPT_ANDROID_SAFE_MARGIN_LEFT)->getFloat() > 0.001f ||
-            config->getOption(OPT_ANDROID_SAFE_MARGIN_RIGHT)->getFloat() > 0.001f;
-    auto *automaticSafeArea = config->getOption(OPT_ANDROID_SAFE_AREA);
-    if (manualMargins && automaticSafeArea->getInteger() != 0) {
-        automaticSafeArea->setType(c2d::config::Option::Type::Integer);
-        automaticSafeArea->setInteger(0);
-        config->save();
-    }
 #endif
     pplay::Utility::setLogLevel((pplay::Utility::LogLevel) config->getOption(OPT_LOG_LEVEL)->getInteger());
     int codePage = config->getOption(OPT_TEXT_ENCODING)->getInteger();
