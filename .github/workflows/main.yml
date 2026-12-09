@@ -643,14 +643,28 @@ jobs:
     steps:
       - name: Create build environment
         run: |
-          apt-get update
-          apt-get install -y build-essential git cmake ninja-build nasm pkg-config patch curl file zip ca-certificates \
-            python3-pip python3-jinja2 \
-            zlib1g-dev libbz2-dev liblzma-dev libpng-dev libexpat1-dev libfontconfig-dev \
-            libfreetype-dev libbrotli-dev uuid-dev libssl-dev libgl-dev libglm-dev \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev \
-            libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libdrm-dev libgbm-dev \
+          apt_packages=(
+            build-essential git cmake ninja-build nasm pkg-config patch curl file zip ca-certificates
+            python3-pip python3-jinja2
+            zlib1g-dev libbz2-dev liblzma-dev libpng-dev libexpat1-dev libfontconfig-dev
+            libfreetype-dev libbrotli-dev uuid-dev libssl-dev libgl-dev libglm-dev
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev
+            libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libdrm-dev libgbm-dev
             libpulse-dev libasound2-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev
+          )
+          for attempt in 1 2 3; do
+            if apt-get update && apt-get install -y "${apt_packages[@]}"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Ubuntu package installation failed after $attempt attempts" >&2
+              exit 1
+            fi
+            echo "Ubuntu package mirror may be synchronizing; refreshing package indexes (attempt $((attempt + 1))/3)"
+            apt-get clean
+            rm -rf /var/lib/apt/lists/*
+            sleep "$((attempt * 5))"
+          done
           pip3 install meson==1.6.1
 
       - name: Checkout
@@ -784,7 +798,12 @@ jobs:
 
       - name: Build diagnostics summary
         if: always()
-        run: bash "$GITHUB_WORKSPACE/ci/summarize-diagnostics.sh" "pPlay Linux" "$GITHUB_WORKSPACE/job.log"
+        run: |
+          if [ -f "$GITHUB_WORKSPACE/ci/summarize-diagnostics.sh" ]; then
+            bash "$GITHUB_WORKSPACE/ci/summarize-diagnostics.sh" "pPlay Linux" "$GITHUB_WORKSPACE/job.log"
+          else
+            echo "Diagnostics summary skipped: repository checkout did not complete."
+          fi
   android:
     needs: resolve-p2play
     runs-on: ubuntu-24.04
