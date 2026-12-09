@@ -41,7 +41,6 @@ import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.util.Log;
-import android.util.DisplayMetrics;
 import android.view.WindowManager;
 import android.view.View;
 import android.view.WindowInsets;
@@ -802,14 +801,6 @@ public class PPlayActivity extends SDLActivity {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(attributes);
         }
-    }
-
-    public static String getDisplayDensity() {
-        DisplayMetrics metrics = new DisplayMetrics();
-        if (instance != null) {
-            instance.getWindowManager().getDefaultDisplay().getMetrics(metrics);
-        }
-        return Integer.toString(metrics.densityDpi > 0 ? metrics.densityDpi : 160);
     }
 
     public static String getDeviceName() {
