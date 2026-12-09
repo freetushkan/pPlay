@@ -659,9 +659,10 @@ assert "return doubleClick ? Action::Open : Action::Focus;" in activation
 assert "if (longPress) return Action::ContextMenu;" in activation
 service_helper = filer_source[filer_source.find("bool opensImmediately"):filer_source.find("Filer::Filer")]
 for helper in ("isServiceEntry", "isSearchPromptPath", "isSearchResultsPath",
-               "isTagBrowsePath", "isTorrentBrowsePath", "isContinueWatchingPath",
+               "isTagBrowsePath", "isTorrentBrowsePath",
                "isSearchResultPath", "libraryAction"):
     assert helper in service_helper
+assert "isContinueWatchingPath" not in service_helper
 assert "opensImmediately(selected)" in filer_source
 assert "opensImmediately(selection)" in filer_source
 
@@ -827,20 +828,25 @@ android_ui = read("src/app/safe_area.h")
 android_platform = read("src/app/platform.cpp")
 android_main = main
 android_activity = read("android/app/src/main/java/com/freetushkan/pplay/PPlayActivity.java")
-assert "OPT_ANDROID_SAFE_AREA" in read("src/app/pplay_config.h")
+config_header = read("src/app/pplay_config.h")
+assert "OPT_ANDROID_SAFE_AREA" not in config_header
+assert "OPT_ANDROID_SAFE_MARGIN_LEFT" not in config_header
+assert "OPT_ANDROID_SAFE_MARGIN_RIGHT" not in config_header
 menu_main = read("src/menus/menu_main.cpp")
-assert 'addSubmenu("Safe display area"' in menu_main
-assert 'MenuItem("Safe display area"' in menu_main
+assert 'addSubmenu("Safe display area"' not in menu_main
+assert 'MenuItem("Safe display area"' not in menu_main
 assert 'MenuItem("Touch mode"' in menu_main
-assert 'MenuItem("Left screen edge margin"' in menu_main
-assert 'MenuItem("Right screen edge margin"' in menu_main
+assert 'MenuItem("Left screen edge margin"' not in menu_main
+assert 'MenuItem("Right screen edge margin"' not in menu_main
 assert "SafeArea::horizontal" in android_main and "SafeArea::toLogicalX" in android_main
-assert "manualSideMargins" in android_main and "safeSideInsets(baseSize.x, baseSize.y" in android_main
-assert "if (manualMargins && automaticSafeArea->getInteger() != 0)" in android_main
-assert "androidGlobalMarginsApplied = true;" in android_main
+assert "manualSideMargins" not in android_main
+assert "Platform::safeSideInsets(baseSize.x, baseSize.y, true)" in android_main
+assert "androidGlobalMarginsApplied = horizontalInsets.x > 0.001f" in android_main
 assert "Main::setSize(layout.width, baseSize.y)" in android_main
 assert "Main::setPosition(layout.offsetX, 0.0f)" in android_main
 assert "getBaseSize()" in android_platform and "insets.x * scale" in android_platform
+assert "getDisplayTextEditorSafeInsets" in android_activity
+assert "getDisplayCutout()" in android_activity
 assert "safeSideInsets" in filer and "androidGlobalMarginsActive()" in filer
 player = read("src/player/player.cpp")
 assert "Player::Player(Main *_main) : Rectangle(_main->getSize())" in player
@@ -855,15 +861,17 @@ assert "SOFT_INPUT_ADJUST_RESIZE" in android_activity
 assert "Math.max(1, usableHeight - padding * 2)" in android_activity
 assert "edit.setSelection(0);" in android_activity
 assert "horizontal(float fullWidth" in android_ui
-print("PASS Android horizontal safe-area reflow, safe-area video viewport, pointer mapping and editor resize")
+print("PASS Android display-cutout insets are applied automatically; manual margin settings are removed")
 menu_impl = read("src/menus/menu.cpp")
 assert "belongs to the menu's scroll container" in menu_impl
 assert "scrollOffset - dy" in menu_impl
 
 input_map = read("src/app/input_map.cpp")
 text_input = read("src/ui/text_input.cpp")
-assert "void TextInput::requestKeyboard()" in text_input
-assert "input->requestKeyboard();" in shared_dialog_impl
+assert "bool TextInput::requestKeyboard()" in text_input
+assert "pplay::Keyboard::edit(placeholder, edited, false)" in text_input
+assert "input->requestKeyboard()" in shared_dialog_impl
+assert "onTextInputChange(&rows[inputIndex].item, input->text())" in shared_dialog_impl
 assert "SDL_StartTextInput();" in input_map
 
 status_bar = read("src/ui/status_bar.cpp")

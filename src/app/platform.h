@@ -45,7 +45,6 @@ namespace pplay::Platform {
     // Software keyboard top in Main logical coordinates; -1 hidden, -2 unavailable.
     float softwareKeyboardTop(float uiWidth, float uiHeight);
     c2d::Vector2f safeSideInsets(float uiWidth, float uiHeight, bool includeSystemInsets = true);
-    c2d::Vector2f manualSideMargins(float leftDp, float rightDp, float uiWidth, float uiHeight);
 
     // Open the Android system share sheet with a text payload.
     bool shareText(const std::string &title, const std::string &text);
