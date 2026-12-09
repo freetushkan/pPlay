@@ -124,7 +124,13 @@ void TextInput::setFocused(bool active) {
     } else {
         suggestionsVisible = historyEnabled && !suggestions.empty();
     }
+#if defined(__PS4__) || defined(__PS5__)
+    // Sony IME is opened explicitly from the selected field; SDL text input
+    // cannot prefill its native dialog.
+    if (!focused) pplay::InputMap::setInlineTextInput(false);
+#else
     pplay::InputMap::setInlineTextInput(focused);
+#endif
     if (fieldBackground != nullptr) {
         fieldBackground->setFillColor(focused ? Color(48, 58, 70) : Color(48, 52, 58));
     }
@@ -132,8 +138,19 @@ void TextInput::setFocused(bool active) {
     updateSuggestionSelection();
 }
 
-void TextInput::requestKeyboard() {
-    if (focused) pplay::InputMap::setInlineTextInput(true);
+bool TextInput::requestKeyboard() {
+    if (!focused) return false;
+#if defined(__PS4__) || defined(__PS5__)
+    std::string edited = value;
+    if (pplay::Keyboard::edit(placeholder, edited, false)) {
+        // setText accepts an empty result: clearing the entire native field is valid.
+        setText(edited);
+    }
+    return true;
+#else
+    pplay::InputMap::setInlineTextInput(true);
+    return false;
+#endif
 }
 
 void TextInput::clearSuggestionViews() {

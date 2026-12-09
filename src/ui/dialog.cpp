@@ -1259,7 +1259,9 @@ bool Dialog::onInput(Input::Player *players) {
                 pointerRow = -1;
                 pointerContent = false;
                 input->setCursorAt(dialogPoint);
-                input->requestKeyboard();
+                if (input->requestKeyboard()) {
+                    onTextInputChange(&rows[inputIndex].item, input->text());
+                }
                 return true;
             }
         }
@@ -1425,8 +1427,16 @@ bool Dialog::onInput(Input::Player *players) {
         const TextInput::Action action = rows[index].input->handleInput(
             keys, &consumed, &textChanged, &nextFocused);
         if (textChanged) onTextInputChange(item, rows[index].input->text());
-        if (action == TextInput::Action::Submit ||
-            action == TextInput::Action::SuggestionSelected) {
+        if (action == TextInput::Action::Submit) {
+#if defined(__PS4__) || defined(__PS5__)
+            rows[index].input->requestKeyboard();
+            onTextInputChange(item, rows[index].input->text());
+#else
+            onOptionSelection(item);
+#endif
+            return true;
+        }
+        if (action == TextInput::Action::SuggestionSelected) {
             onOptionSelection(item);
             return true;
         }

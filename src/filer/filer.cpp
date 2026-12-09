@@ -108,7 +108,6 @@ namespace {
                pplay::P2Play::isSearchResultsPath(file.path) ||
                pplay::P2Play::isTagBrowsePath(file.path) ||
                pplay::P2Play::isTorrentBrowsePath(file.path) ||
-               pplay::P2Play::isContinueWatchingPath(file.path) ||
                pplay::P2Play::isSearchResultPath(file.path) ||
                pplay::P2Play::libraryAction(file.path, &action);
     }

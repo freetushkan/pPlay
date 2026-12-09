@@ -880,8 +880,9 @@ namespace pplay::P2Play {
 
     bool isServiceEntry(const std::string &path) {
         const auto p = pathParts(path);
+        // History is a real virtual directory, not an immediate-action service row.
         return p.size() >= 2 && p[0] == ".p2play" &&
-            (p[1] == "action" || (p.size() == 2 && p[1] != "file"));
+            (p[1] == "action" || (p.size() == 2 && p[1] != "file" && p[1] != "progress"));
     }
 
     bool keepsDirectoryOrder(const std::string &path) {

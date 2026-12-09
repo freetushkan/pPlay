@@ -777,32 +777,6 @@ namespace pplay::Platform {
 #endif
     }
 
-    c2d::Vector2f manualSideMargins(float leftDp, float rightDp, float uiWidth, float uiHeight) {
-#ifdef __ANDROID__
-        SDL_Window *window = c2d_renderer != nullptr
-                ? ((c2d::SDL2Renderer *) c2d_renderer)->getWindow() : nullptr;
-        int drawableWidth = 0, drawableHeight = 0;
-        if (window != nullptr) SDL_GL_GetDrawableSize(window, &drawableWidth, &drawableHeight);
-        if (drawableWidth <= 0 || drawableHeight <= 0 || uiWidth <= 0.0f || uiHeight <= 0.0f) {
-            return {0.0f, 0.0f};
-        }
-        const float scale = std::min((float) drawableWidth / uiWidth,
-                                     (float) drawableHeight / uiHeight);
-        if (scale <= 0.0f) return {0.0f, 0.0f};
-        const std::string density = callActivity("getDisplayDensity", "()Ljava/lang/String;");
-        const float dpi = density.empty() ? 160.0f : std::max(1.0f, (float) std::atof(density.c_str()));
-        const float logicalPerDp = (dpi / 160.0f) / scale;
-        return {std::max(0.0f, leftDp) * logicalPerDp,
-                std::max(0.0f, rightDp) * logicalPerDp};
-#else
-        (void) leftDp;
-        (void) rightDp;
-        (void) uiWidth;
-        (void) uiHeight;
-        return {0.0f, 0.0f};
-#endif
-    }
-
     bool shareText(const std::string &title, const std::string &text) {
 #ifdef __ANDROID__
         auto *env = (JNIEnv *) SDL_AndroidGetJNIEnv();

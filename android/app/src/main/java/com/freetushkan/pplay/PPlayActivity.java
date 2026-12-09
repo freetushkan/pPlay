@@ -804,14 +804,6 @@ public class PPlayActivity extends SDLActivity {
         }
     }
 
-    public static String getDisplayDensity() {
-        DisplayMetrics metrics = new DisplayMetrics();
-        if (instance != null) {
-            instance.getWindowManager().getDefaultDisplay().getMetrics(metrics);
-        }
-        return Integer.toString(metrics.densityDpi > 0 ? metrics.densityDpi : 160);
-    }
-
     public static String getDeviceName() {
         return Build.MANUFACTURER + " " + Build.MODEL;
     }

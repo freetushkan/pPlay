@@ -42,8 +42,9 @@ public:
     void setSuggestions(const std::vector<std::string> &suggestions);
     void hideSuggestions();
     void setFocused(bool focused);
-    // Reopen a platform keyboard dismissed by the user without rebuilding suggestions.
-    void requestKeyboard();
+    // Open a platform keyboard with the current value; true means the platform
+    // handled the edit (including cancellation), false means SDL inline input is used.
+    bool requestKeyboard();
     bool isFocused() const { return focused; }
     bool isHistoryActive() const { return historyActive; }
 
