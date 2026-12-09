@@ -825,7 +825,7 @@ void Player::applyUiScale() {
     }
     if (miniatureExpandBack != nullptr) {
         const float side = std::round(76 * sc.y);
-        miniatureExpandBack->setSize({side, side});
+        miniatureExpandBack->setSize(side, side);
         miniatureExpandBack->setOutlineThickness(std::max(1.0f, std::round(2 * sc.y)));
     }
     if (miniatureExpandIcon != nullptr) {

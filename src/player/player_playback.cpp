@@ -7,6 +7,8 @@
 #include <cmath>
 #include <random>
 #include <cstdio>
+#include <exception>
+#include <utility>
 
 #include "main.h"
 #include "player.h"
