@@ -6,6 +6,27 @@
 #include <string>
 #include <vector>
 
+namespace pplay::P2PlayCategoryTag {
+
+    inline bool parseCategoryTag(const std::string &tag, std::string *out = nullptr) {
+        constexpr char prefix[] = "category:";
+        constexpr size_t prefixSize = sizeof(prefix) - 1;
+        if (tag.size() <= prefixSize || tag.size() > 128 ||
+            tag.compare(0, prefixSize, prefix) != 0) return false;
+        const size_t labelSize = tag.size() - prefixSize;
+        const char first = tag[prefixSize], last = tag.back();
+        if (first == ' ' || last == ' ' || first == '\t' || last == '\t' ||
+            first == '\r' || last == '\r' || first == '\n' || last == '\n') return false;
+        for (size_t i = prefixSize; i < tag.size(); ++i) {
+            const unsigned char ch = static_cast<unsigned char>(tag[i]);
+            if (ch < 0x20 || ch == 0x7f) return false;
+        }
+        if (out) *out = tag.substr(prefixSize, labelSize);
+        return true;
+    }
+
+} // namespace pplay::P2PlayCategoryTag
+
 namespace pplay::P2PlayIdentifierTag {
 
     struct Identifier {
@@ -56,38 +77,15 @@ namespace pplay::P2PlayIdentifierTag {
         return true;
     }
 
-    inline bool parseLegacyIdentifierTag(const std::string &tag, Identifier *out = nullptr) {
-        std::string folded = tag;
-        std::transform(folded.begin(), folded.end(), folded.begin(),
-                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-        std::string provider, value;
-        if (folded.rfind("imdb:", 0) == 0) {
-            provider = "imdb";
-            value = tag.substr(5);
-        } else if (folded.rfind("kp:", 0) == 0) {
-            provider = "kinopoisk";
-            value = tag.substr(3);
-        } else if (folded.rfind("kinopoisk:", 0) == 0) {
-            provider = "kinopoisk";
-            value = tag.substr(10);
-        } else {
-            return false;
-        }
-        const std::string canonical = "id:" + provider + ":" + value;
-        return parseIdentifierTag(canonical, out);
-    }
-
-    inline bool parseIdentifierTagOrLegacy(const std::string &tag, Identifier *out = nullptr) {
-        return parseIdentifierTag(tag, out) || parseLegacyIdentifierTag(tag, out);
-    }
-
     inline bool isIdentifierTag(const std::string &tag) noexcept {
-        return parseIdentifierTagOrLegacy(tag) || tag.rfind("id:", 0) == 0;
+        if (parseIdentifierTag(tag)) return true;
+        return tag.rfind("id:", 0) == 0;
     }
 
     inline std::string firstCategoryTag(const std::vector<std::string> &tags) {
         for (const auto &tag : tags) {
-            if (!isIdentifierTag(tag)) return tag;
+            std::string label;
+            if (P2PlayCategoryTag::parseCategoryTag(tag, &label)) return label;
         }
         return {};
     }
