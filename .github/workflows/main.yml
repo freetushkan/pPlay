@@ -750,6 +750,8 @@ jobs:
           /tmp/pplay-playback-stats-polling
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/playback_watchdog.cpp -o /tmp/pplay-playback-watchdog
           /tmp/pplay-playback-watchdog
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/subtitle_position.cpp -o /tmp/pplay-subtitle-position
+          /tmp/pplay-subtitle-position
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Isrc/net tests/p2play_activity.cpp -o /tmp/pplay-p2play-activity
           /tmp/pplay-p2play-activity
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/details_directory_type.cpp -o /tmp/pplay-details-directory-type

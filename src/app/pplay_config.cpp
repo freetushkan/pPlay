@@ -1098,7 +1098,7 @@ void PPLAYConfig::sanitize() {
     clamp(OPT_STANDBY_TIME, -1, 1440);
     clamp(OPT_OSD_HIDE_TIME, 0, 30);
     clamp(OPT_SLEEP_TIMER, -1, 1440);
-    clamp(OPT_SUB_POSITION, 0, 1);
+    clamp(OPT_SUB_POSITION, 0, 2160);
     clamp(OPT_SUB_FONT_SIZE, 20, 120);
     clamp(OPT_SAVE_KEEP_DAYS, 0, 3650);
     clamp(OPT_SAVE_MAX_GB, 0, 100000);

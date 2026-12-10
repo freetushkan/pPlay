@@ -10,6 +10,7 @@
 #include "main.h"
 #include "utility.h"
 #include "player_osd.h"
+#include "subtitle_position.h"
 #include "audio_view.h"
 #include "round_rect.h"
 #include "clip_rect.h"
@@ -664,17 +665,24 @@ void PlayerOSD::onUpdate() {
     full += (fullTarget - full) * k;
     if (std::fabs(shown - shownTarget) < 0.01f) shown = shownTarget;
     if (std::fabs(full - fullTarget) < 0.01f) full = fullTarget;
-    // Keep ASS script coordinates untouched; move plain subtitles above the OSD or to the top.
-    if (mpv->isAssSubtitle()) mpv->setSubPos(100.0);
-    else if (main->getConfig()->getOption(OPT_SUB_POSITION)->getInteger()) mpv->setSubPos(0.0);
-    else {
-        float lift=0;
-        if(!audioLayout && player->isFullscreen() && shown>0) {
-            float sc=main->getOsdScaling().y;
-            float top=titleY-titleClip->getSize().y/2+(1-full)*peekOffset+(1-shown)*12*sc;
-            lift=std::max(0.0f,main->getSize().y-top)*shown;
+    // ASS subtitles keep their script-defined position. Plain subtitles use a
+    // pixel offset from the bottom; the OSD adds only the portion that overlaps them.
+    if (mpv->isAssSubtitle()) {
+        mpv->setSubPos(100.0);
+    } else {
+        const float screenHeight = main->getSize().y;
+        const float offsetFromBottom =
+            static_cast<float>(main->getConfig()->getOption(OPT_SUB_POSITION)->getInteger());
+        float osdTop = screenHeight;
+        float osdVisibility = 0.0f;
+        if (!audioLayout && player->isFullscreen() && shown > 0.0f) {
+            const float sc = main->getOsdScaling().y;
+            osdTop = titleY - titleClip->getSize().y / 2.0f +
+                     (1.0f - full) * peekOffset + (1.0f - shown) * 12.0f * sc;
+            osdVisibility = shown;
         }
-        mpv->setSubPos(100.0-100.0*lift/main->getSize().y);
+        mpv->setSubPos(pplay::SubtitlePosition::fromBottomPixels(
+            offsetFromBottom, osdTop, osdVisibility, screenHeight));
     }
     focusX += (buttons[(size_t) index]->getPosition().x - focusX) * std::min(1.0f, dt * 16);
     focus->setPosition(focusX, buttons[(size_t) index]->getPosition().y);
