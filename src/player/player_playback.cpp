@@ -98,7 +98,7 @@ void Player::updatePlaybackStats() {
     // Keep diagnostics current while either the compact OSD or the detailed information
     // overlay is visible; when both are hidden, network polling stays idle.
     const bool osdVisible = osd != nullptr && osd->isShown();
-    if (!osdVisible && !isInfoVisible()) return;
+    if (!pplay::shouldPollPlaybackStats(osdVisible, isInfoVisible())) return;
     if (statsWorker != nullptr) return;
     if (statsLastRequestPath == path && statsRequestClockStarted &&
         statsRequestClock.getElapsedTime().asSeconds() < 2.0f) {

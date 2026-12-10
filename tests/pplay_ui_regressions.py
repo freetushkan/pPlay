@@ -122,7 +122,7 @@ assert "stats.cacheDetailsAvailable" in info_overlay
 assert 'pplay::tr("Global RAM cache")' in info_overlay
 assert 'pplay::tr("Stream readers")' in info_overlay
 assert "reader.start" in info_overlay and "reader.end" in info_overlay
-assert "if (!osdVisible && !isInfoVisible()) return;" in playback
+assert "pplay::shouldPollPlaybackStats(osdVisible, isInfoVisible())" in playback
 print("PASS P2Play cache details update while Info is visible and are omitted from the compact OSD")
 
 network_config = read("src/app/pplay_config.cpp")

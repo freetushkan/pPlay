@@ -5,7 +5,11 @@
 #include <string>
 #include <vector>
 
-namespace pplay {
+namespace pplay {\n
+constexpr bool shouldPollPlaybackStats(bool osdVisible, bool infoVisible) noexcept {
+    return osdVisible || infoVisible;
+}
+
 
 struct PlaybackCacheReader {
     std::string id;
