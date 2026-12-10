@@ -331,16 +331,16 @@ std::string Utility::sha256hash(const std::string &input) {
     mbedtls_sha256_context ctx;
     mbedtls_sha256_init(&ctx);
 #if MBEDTLS_VERSION_MAJOR >= 3
-    int result = mbedtls_sha256_starts(&ctx, 0);
-    if (result == 0) result = mbedtls_sha256_update(&ctx, reinterpret_cast<const unsigned char *>(input.data()), input.size());
-    if (result == 0) result = mbedtls_sha256_finish(&ctx, output);
+    int status = mbedtls_sha256_starts(&ctx, 0);
+    if (status == 0) status = mbedtls_sha256_update(&ctx, reinterpret_cast<const unsigned char *>(input.data()), input.size());
+    if (status == 0) status = mbedtls_sha256_finish(&ctx, output);
 #else
-    int result = mbedtls_sha256_starts_ret(&ctx, 0);
-    if (result == 0) result = mbedtls_sha256_update_ret(&ctx, reinterpret_cast<const unsigned char *>(input.data()), input.size());
-    if (result == 0) result = mbedtls_sha256_finish_ret(&ctx, output);
+    int status = mbedtls_sha256_starts_ret(&ctx, 0);
+    if (status == 0) status = mbedtls_sha256_update_ret(&ctx, reinterpret_cast<const unsigned char *>(input.data()), input.size());
+    if (status == 0) status = mbedtls_sha256_finish_ret(&ctx, output);
 #endif
     mbedtls_sha256_free(&ctx);
-    if (result != 0) return {};
+    if (status != 0) return {};
 #endif
     static const char digits[] = "0123456789abcdef";
     std::string result;
