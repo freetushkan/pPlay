@@ -267,6 +267,8 @@ void Filer::copyStateFrom(const Filer &other) {
     coverAlpha = other.coverAlpha;
     const bool detailsFocused = other.details->isFocused();
     const bool breadcrumbsFocused = other.crumbs->isFocused();
+    const int breadcrumbFocusIndex = other.crumbs->getFocusIndex();
+    const auto breadcrumbFocusOrigin = other.crumbs->getFocusOrigin();
     other.mutex->unlock();
 
     const int maxTop = std::max(0, (int) files.size() - item_max);
@@ -275,7 +277,10 @@ void Filer::copyStateFrom(const Filer &other) {
     auto coverIt = folderCovers.find(path);
     details->setFolderCover(coverIt == folderCovers.end() ? "" : coverIt->second);
     crumbs->setPath(path);
-    if (breadcrumbsFocused) crumbs->setFocused(true);
+    if (breadcrumbsFocused) {
+        crumbs->setFocused(true, breadcrumbFocusOrigin);
+        crumbs->setFocusIndex(breadcrumbFocusIndex);
+    }
     cover->setFillColor({COLOR_BG.r, COLOR_BG.g, COLOR_BG.b, (uint8_t) coverAlpha});
     cover->setVisibility(fadeDirection != 0 ? Visibility::Visible : Visibility::Hidden);
     setSelection(item_index);
@@ -797,12 +802,14 @@ bool Filer::onInput(c2d::Input::Player *players) {
 
     Action action = Action::None;
     if (details->isFocused()) {
-        if ((keys & Input::Up) && details->isAtTop() && crumbs->setFocused(true)) {
+        if ((keys & Input::Up) && details->isAtTop() &&
+            crumbs->setFocused(true, Breadcrumb::FocusOrigin::Details)) {
             return true;
         }
         action = details->onKeys(keys);
     } else if (keys & (Input::Up | Input::Down)) {
-        if ((keys & Input::Up) && item_index == 0 && crumbs->setFocused(true)) {
+        if ((keys & Input::Up) && item_index == 0 &&
+            crumbs->setFocused(true, Breadcrumb::FocusOrigin::Filer)) {
             return true;
         }
         if (filesSize > 0) {

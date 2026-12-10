@@ -30,8 +30,12 @@ public:
     bool isMenuButtonAt(const c2d::Vector2f &position) const;
     bool pathAt(const c2d::Vector2f &position, std::string *target) const;
 
+    enum class FocusOrigin { Filer, Details };
     bool isFocused() const { return focused; }
-    bool setFocused(bool value);
+    bool setFocused(bool value, FocusOrigin origin = FocusOrigin::Filer);
+    int getFocusIndex() const { return focusIndex; }
+    FocusOrigin getFocusOrigin() const { return focusOrigin; }
+    void setFocusIndex(int index);
     void moveFocus(int direction);
     bool isMenuFocused() const;
     bool focusedPath(std::string *target) const;
@@ -67,6 +71,7 @@ private:
     bool menuShown = false;
     bool focused = false;
     int focusIndex = -1;
+    FocusOrigin focusOrigin = FocusOrigin::Filer;
 };
 
 #endif //PPLAY_BREADCRUMB_H

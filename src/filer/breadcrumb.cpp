@@ -430,7 +430,8 @@ void Breadcrumb::setPath(const std::string &path, bool force) {
         }
     }
     last->setVisibility(shown.empty() ? Visibility::Hidden : Visibility::Visible);
-    if (focused) focusIndex = pplay::BreadcrumbFocus::initialIndex(focusableCount());
+    if (focused) focusIndex = pplay::BreadcrumbFocus::initialIndex(
+        focusableCount(), focusOrigin == FocusOrigin::Details);
     updateFocusBorders();
 }
 
@@ -477,7 +478,7 @@ int Breadcrumb::focusableCount() const {
     return crumbs + (menuShown ? 1 : 0);
 }
 
-bool Breadcrumb::setFocused(bool value) {
+bool Breadcrumb::setFocused(bool value, FocusOrigin origin) {
     if (!value) {
         focused = false;
         focusIndex = -1;
@@ -493,9 +494,17 @@ bool Breadcrumb::setFocused(bool value) {
         return false;
     }
     focused = true;
-    focusIndex = pplay::BreadcrumbFocus::initialIndex(count);
+    focusOrigin = origin;
+    focusIndex = pplay::BreadcrumbFocus::initialIndex(
+        count, focusOrigin == FocusOrigin::Details);
     updateFocusBorders();
     return true;
+}
+
+void Breadcrumb::setFocusIndex(int index) {
+    if (!focused) return;
+    focusIndex = std::max(0, std::min(focusableCount() - 1, index));
+    updateFocusBorders();
 }
 
 void Breadcrumb::moveFocus(int direction) {
