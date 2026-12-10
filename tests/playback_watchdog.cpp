@@ -87,6 +87,16 @@ int main() {
     result = sample(watchdog, -1.0, -1, true, false, true, 0.40, 14.0, 8.0);
     assert(result.valid && result.stalled && !result.buffering);
 
+    // Slow but continuous cache growth in small increments is still progress:
+    // don't declare a stall just because each individual sample adds less than 0.1 s.
+    watchdog.reset(0.0);
+    result = sample(watchdog, -1.0, -1, true, false, true, 0.0, 0.0, 8.0);
+    assert(result.buffering && !result.stalled);
+    for (int i = 1; i <= 7; ++i) {
+        result = sample(watchdog, -1.0, -1, true, false, true, i * 0.02, (double) i, 8.0);
+        assert(result.valid && !result.stalled);
+    }
+
     // demuxer-cache-duration can be unavailable (-1) at the first observation.
     // The first real 0 s sample must count as the start of cache progress, not a stall.
     watchdog.reset(0.0);
