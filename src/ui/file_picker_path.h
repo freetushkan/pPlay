@@ -18,11 +18,11 @@ inline std::string normalizeDirectory(const std::string &path) {
 
     const size_t scheme = path.find("://");
     if (scheme != std::string::npos) {
-        const size_t pathStart = path.find_first_of("/\\\\", scheme + 3);
+        const size_t pathStart = path.find_first_of("/\\", scheme + 3);
         if (pathStart == std::string::npos) return path + "/";
         prefix = path.substr(0, pathStart);
         rest = path.substr(pathStart);
-        std::replace(rest.begin(), rest.end(), '\\\\', '/');
+        std::replace(rest.begin(), rest.end(), '\\', '/');
         absolute = true;
     } else {
         const size_t volume = path.find(":/");

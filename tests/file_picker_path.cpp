@@ -17,7 +17,7 @@ int main() {
     // SMB separators and the server/share root remain stable while navigating up.
     assert(normalizeDirectory("smb://user@host/share/Shows/../Movies") ==
            "smb://user@host/share/Movies");
-    assert(normalizeDirectory("smb://user@host/share\\\\Shows\\\\..") ==
+    assert(normalizeDirectory("smb://user@host/share\\Shows\\..") ==
            "smb://user@host/share");
     assert(parentDirectory("smb://user@host/share/Movies") == "smb://user@host/share");
     assert(parentDirectory("smb://user@host/share") == "smb://user@host/");
