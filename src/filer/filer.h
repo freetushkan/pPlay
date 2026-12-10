@@ -43,7 +43,7 @@ public:
     void requestMediaProbe(const MediaFile &file);
     long mediaDuration(const std::string &path) const;
 
-    virtual bool getDir(const std::string &path, bool showWaitOverlay = true);
+    virtual bool getDir(const std::string &path, bool showWaitOverlay = false);
 
     virtual std::string getPath();
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard the blocking wait overlay around synchronous P2Play search/tag catalog reads."""
+"""Guard P2Play wait-overlay behavior during network switches, startup and shutdown."""
 
 from pathlib import Path
 
@@ -17,7 +17,7 @@ main_h = read("src/main.h")
 main = read("src/main.cpp")
 overlay_h = read("src/ui/wait_overlay.h")
 overlay = read("src/ui/wait_overlay.cpp")
-filer = read("src/filer/filer_dir.cpp")
+filer_dir = read("src/filer/filer_dir.cpp")
 menu_button = read("src/menus/menu_button.h")
 menu = read("src/menus/menu.cpp")
 p2play = read("src/net/p2play.cpp")
@@ -63,23 +63,21 @@ assert "icon->setPosition(rowLeft + iconSize / 2.0f, center.y);" in overlay
 assert "messageText->setPosition(rowLeft + iconSize + iconGap + textWidth / 2.0f, center.y);" in overlay
 print("PASS wait overlay keeps the spinner immediately left of a jointly centered message")
 
-get_dir = filer[filer.find("bool Filer::getDir("):]
+get_dir = filer_dir[filer_dir.find("bool Filer::getDir("):]
 show_at = get_dir.find("main->showWaitOverlay")
 lock_at = get_dir.find("mutex->lock();", show_at)
 hide_at = get_dir.find("main->hideWaitOverlay")
 assert show_at >= 0 and lock_at >= 0 and show_at < lock_at
 assert hide_at > lock_at
-# Ordinary library refresh/startup, torrent directories and History must not
-# enter the blocking overlay path. The root is fetched during Main construction,
-# before the renderer's first frame.
-assert "isLibraryListingPath(p)" not in get_dir
-assert "isLibraryDirectoryPath(p)" not in get_dir
-assert "isContinueWatchingPath(p)" not in get_dir
+# The path-specific slow catalog reads need an overlay only when Main::show
+# explicitly requests one for a module switch. Normal directory entry/exit must
+# inherit Filer::getDir's false default.
+assert "if (showWaitOverlay && waitForP2PlayCatalog)" in get_dir
 assert "isSearchResultsPath(p)" in get_dir
 assert "isTorrentBrowsePath(p)" in get_dir
 assert "isTagBrowsePath(p)" in get_dir
 assert "isTagBrowsePath(path)" in get_dir
-print("PASS catalog search and tag browse open/exit are covered before Filer locks")
+print("PASS slow P2Play restore paths are covered only for explicit network-module switches")
 
 assert "inline bool isTagBrowsePath(" in list_ui
 assert "isAllRecordsPath(parts)" in list_ui and "isTagSearchPath(parts)" in list_ui
@@ -478,7 +476,7 @@ assert "path = p2playRestoreLocation(root, path);" in show_module
 print("PASS P2Play restore maps library files to torrent folders and rejects History/service paths")
 
 filer_h = read("src/filer/filer.h")
-filer = read("src/filer/filer.cpp")
+filer_source = read("src/filer/filer.cpp")
 filer_dir = read("src/filer/filer_dir.cpp")
 tracks = read("src/player/player_tracks.cpp")
 open_file_h = read("src/ui/open_file_dialog.h")
@@ -524,7 +522,7 @@ assert "addTorrentFile(contextPath, selectedPath" in add_file
 assert 'main->showMessage("P2Play", error' in add_file
 assert "refreshP2PlayLibrarySelect(contextPath, torrent.hash)" in add_file
 assert "startPick(" not in add_file
-assert "startPick(" not in filer_h + filer + filer_dir + tracks
+assert "startPick(" not in filer_h + filer_source + filer_dir + tracks
 assert "bool picking" not in filer_h and "pickExtensions" not in filer_h
 assert "details->setPicking(picking)" not in filer
 track_picker = tracks[tracks.find("void Player::pickExternalTrack"):]
@@ -851,9 +849,9 @@ assert "FEATURE_LEANBACK" in activity and "UI_MODE_TYPE_TELEVISION" in activity
 assert "static const bool touchDevice" in platform
 print("PASS slider swipe routing, keyboard reactivation and Android battery device policy")
 
-filer = read("src/filer/filer.cpp")
-assert "pointerClock.getElapsedTime().asMilliseconds() >= 500" not in filer
-assert "if (pointerDragging && std::fabs(totalDy) > verticalThreshold)" in filer
+filer_source = read("src/filer/filer.cpp")
+assert "pointerClock.getElapsedTime().asMilliseconds() >= 500" not in filer_source
+assert "if (pointerDragging && std::fabs(totalDy) > verticalThreshold)" in filer_source
 print("PASS file-list touch scrolling starts as soon as the drag threshold is crossed")
 
 # Linux mouse-touch emulation is intentionally opt-in and shares the normal
@@ -909,9 +907,9 @@ assert "showLast(false);" in main and "restoreSession(false);" in main
 assert "void Main::showLast(bool showWaitOverlay)" in main_modules
 assert "void Main::show(MenuType type, bool showWaitOverlay)" in main_modules
 assert "void Main::restoreSession(bool showWaitOverlay)" in main_modules
-assert "virtual bool getDir(const std::string &path, bool showWaitOverlay = true);" in filer_header
-assert "bool Filer::getDir(const std::string &p, bool showWaitOverlay)" in filer
-get_dir = filer[filer.find("bool Filer::getDir("):]
+assert "virtual bool getDir(const std::string &path, bool showWaitOverlay = false);" in filer_header
+assert "bool Filer::getDir(const std::string &p, bool showWaitOverlay)" in filer_dir
+get_dir = filer_dir[filer_dir.find("bool Filer::getDir("):]
 assert "showWaitOverlay && waitForP2PlayCatalog" in get_dir
 assert "filer->getDir(dirPath, showWaitOverlay)" in main_modules
 restore_start = main_modules.index("void Main::restoreSession(bool showWaitOverlay)")
@@ -919,7 +917,23 @@ restore_end = main_modules.index("\n}\n", restore_start)
 restore_body = main_modules[restore_start:restore_end]
 assert "filer->getDir(resumeDir, showWaitOverlay)" in restore_body
 assert "filer->getDir(listPath, showWaitOverlay)" in restore_body
-print("PASS startup P2Play restore suppresses the modal; explicit module navigation still enables it")
+assert "void show(MenuType type, bool showWaitOverlay = true);" in main_h
+menu_main = read("src/menus/menu_main.cpp")
+assert "main->show(Main::MenuType::Network);" in menu_main
+# Filer's ordinary folder traversal is intentionally non-modal; only Main::show
+# carries the explicit opt-in when the user selects another network module.
+enter_start = filer_dir.index("void Filer::enter(int index)")
+exit_start = filer_dir.index("void Filer::exit()", enter_start)
+enter_body = filer_dir[enter_start:exit_start]
+exit_end = filer_dir.index("std::string Filer::getError()", exit_start)
+exit_body = filer_dir[exit_start:exit_end]
+assert "getDir(file.path)" in enter_body
+assert "getDir(p)" in exit_body
+# Shutdown persists state and stops playback; it must not start a wait overlay.
+quit_start = main.index("void Main::quit()")
+quit_end = main.index("void Main::setCurrentModuleIndex", quit_start)
+assert "showWaitOverlay" not in main[quit_start:quit_end]
+print("PASS startup and shutdown stay non-modal; the explicit network switch alone opts into the P2Play overlay")
 
 # The default module restore branch must propagate the constructor opt-out too.
 assert "show(currentModuleIndex > 0 ? MenuType::Network : MenuType::Local, showWaitOverlay);" in main_modules
