@@ -482,8 +482,11 @@ void Player::updateWatchdog() {
     const double cache = mpv->getCacheDuration();
     const long frame = mpv->getFrameNumber();
     const bool video = mpv->hasMovingVideo();
-    // A cache pause is MPV's automatic buffering state, not a user pause.
-    userPaused = paused && !switchPaused && !cachePaused;
+    // Cache pauses and decoder switches are automatic. Preserve explicit pause intent
+    // while either internal state is active; otherwise track the actual pause property.
+    if (!switchPaused && !cachePaused) {
+        userPaused = paused;
+    }
 
     auto state = [&]() {
         char buf[192];

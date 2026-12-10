@@ -424,7 +424,8 @@ void Player::resetBrightness() {
 }
 
 void Player::togglePause() {
-    bool paused = mpv->isPaused() || mpv->isAtEnd();
+    // MPV's automatic cache pause is buffering, not a user pause.
+    bool paused = userPaused || (mpv->isPaused() && !mpv->isPausedForCache()) || mpv->isAtEnd();
     main->getStatus()->show("Info", paused ? "Resuming playback" : "Pausing playback");
     paused ? resume() : pause();
     osd->setPaused(!paused);

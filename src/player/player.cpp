@@ -370,6 +370,7 @@ void Player::onLoadEvent() {
     mpv->saveVolume();
     if (loadPaused) {
         loadPaused = false;
+        userPaused = true;
     } else {
         resume();
     }
@@ -555,6 +556,7 @@ void Player::onUpdate() {
 }
 
 void Player::pause() {
+    userPaused = true;
     mpv->pause();
     if (keepsProgress(lastKnownPosition, lastKnownDuration)) {
         saveProgress(false);
@@ -570,6 +572,7 @@ void Player::pause() {
 }
 
 void Player::resume() {
+    userPaused = false;
     if (mpv->isAtEnd()) {
         // Keep the EOF latch until the observed eof-reached flag clears;
         // otherwise the next update could pause the just-restarted file again.
