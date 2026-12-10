@@ -33,8 +33,8 @@ namespace {
     const char *networkSuffixes[] = {"",         "_LAST",       "_NAME", "_TYPE",      "_USER",
                                      "_PASSWORD", "_TIMEOUT", "_TLS_VERIFY", "_SYNC", "_SMB_BUFFER", "_TOKEN",
                                      "_INSTANCE", "_EXTERNAL_URL", "_OWNER_PASSWORD", "_HTTP_PORT", "_LOOPBACK_ONLY",
-                                     "_BUFFER_MB"};
-    const int NETWORK_FIELDS = 17;
+                                     "_BUFFER_MB", "_OWNER_TOKEN"};
+    const int NETWORK_FIELDS = 18;
     // integers from this one, up to this one
     const int NETWORK_INTS = 6;
     const int NETWORK_INTS_END = 10;
@@ -53,10 +53,21 @@ namespace {
         return password;
     }
 
+    std::string randomOwnerToken() {
+        static const char hex[] = "0123456789abcdef";
+        std::random_device random;
+        std::uniform_int_distribution<int> nibble(0, 15);
+        std::string token;
+        token.reserve(64);
+        for (int i = 0; i < 64; ++i) token.push_back(hex[nibble(random)]);
+        return token;
+    }
+
     // the json keys of a network
     const char *networkKeys[] = {"url",      "last",    "name",       "type", "user",
                                  "password", "timeout", "tls_verify", "sync", "smb_buffer", "token",
-                                 "instance", "external_url", "owner_password", "http_port", "loopback_only", "buffer_mb"};
+                                 "instance", "external_url", "owner_password", "http_port", "loopback_only", "buffer_mb",
+                                 "owner_token"};
 
     // names kept for the program life: pointers given out (a deque does not move them)
     const char *networkOptionName(int index, int suffix) {
@@ -184,6 +195,8 @@ namespace {
             case 14: // embedded HTTP listener port
             case 15: // restrict the embedded listener to localhost
                 return type == NetworkType::P2Play || type == NetworkType::P2PlayEmbedded;
+            case 17: // stable API token and data directory of the built-in owner
+                return type == NetworkType::P2Play && instance == "Built-in";
             default:
                 return true;
         }
@@ -258,8 +271,16 @@ const char *PPLAYConfig::networkLoopbackOption(int index) {
     return networkOptionName(index, 15);
 }
 
+const char *PPLAYConfig::networkOwnerTokenOption(int index) {
+    return networkOptionName(index, 17);
+}
+
 std::string PPLAYConfig::generateOwnerPassword() {
     return randomOwnerPassword();
+}
+
+std::string PPLAYConfig::generateOwnerToken() {
+    return randomOwnerToken();
 }
 
 // the user and password of an url (scheme://user[:password]@host...): smb "domain.user" as "domain\user"
@@ -580,6 +601,7 @@ void PPLAYConfig::allocateNetworks(int count) {
         addOption({networkInstanceOption(networkSlots), "External"});
         addOption({networkExternalUrlOption(networkSlots), ""});
         addOption({networkOwnerPasswordOption(networkSlots), ""});
+        addOption({networkOwnerTokenOption(networkSlots), ""});
         for (int s = NETWORK_INTS; s < NETWORK_INTS_END; s++) {
             addOption({networkOptionName(networkSlots, s), (int) 0});
         }
@@ -615,6 +637,7 @@ void PPLAYConfig::clearNetwork(int index) {
     getOption(networkInstanceOption(index))->setString("Built-in");
     getOption(networkExternalUrlOption(index))->setString("");
     getOption(networkOwnerPasswordOption(index))->setString(randomOwnerPassword());
+    getOption(networkOwnerTokenOption(index))->setString(randomOwnerToken());
     for (int s = NETWORK_INTS; s < NETWORK_INTS_END; s++) {
         getOption(networkOptionName(index, s))->setInteger(networkDefault(s));
     }
@@ -785,7 +808,7 @@ bool PPLAYConfig::save() {
         const auto type = pplay::Io::parseNetworkType(getOption(networkTypeOption(i))->getString());
         const std::string url = getOption(networkOption(i))->getString();
         const std::string instance = getOption(networkInstanceOption(i))->getString();
-        for (int s: {2, 3, 0, 4, 5, 10, 11, 12, 13, 14, 15, 6, 7, 8, 9, 16, 1}) {
+        for (int s: {2, 3, 0, 4, 5, 10, 11, 12, 13, 17, 14, 15, 6, 7, 8, 9, 16, 1}) {
             if (!networkFieldApplies(s, type, url, instance)) {
                 continue;
             }

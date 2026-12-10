@@ -31,6 +31,7 @@
 #include <ps5/klog.h>
 #else
 #include <mbedtls/md5.h>
+#include <mbedtls/sha256.h>
 #include <mbedtls/version.h>
 #endif
 #include <cstdio>
@@ -317,6 +318,38 @@ std::string Utility::md5hash(const std::string &input) {
         ss << std::hex << std::setw(2) << std::setfill('0') << (int) output[i];
     }
     return ss.str();
+}
+
+std::string Utility::sha256hash(const std::string &input) {
+    unsigned char output[32] = {};
+#ifdef __PS5__
+    unsigned int length = 0;
+    if (EVP_Digest(input.data(), input.size(), output, &length, EVP_sha256(), nullptr) != 1 || length != 32) {
+        return {};
+    }
+#else
+    mbedtls_sha256_context ctx;
+    mbedtls_sha256_init(&ctx);
+#if MBEDTLS_VERSION_MAJOR >= 3
+    int result = mbedtls_sha256_starts(&ctx, 0);
+    if (result == 0) result = mbedtls_sha256_update(&ctx, reinterpret_cast<const unsigned char *>(input.data()), input.size());
+    if (result == 0) result = mbedtls_sha256_finish(&ctx, output);
+#else
+    int result = mbedtls_sha256_starts_ret(&ctx, 0);
+    if (result == 0) result = mbedtls_sha256_update_ret(&ctx, reinterpret_cast<const unsigned char *>(input.data()), input.size());
+    if (result == 0) result = mbedtls_sha256_finish_ret(&ctx, output);
+#endif
+    mbedtls_sha256_free(&ctx);
+    if (result != 0) return {};
+#endif
+    static const char digits[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(64);
+    for (unsigned char byte : output) {
+        result.push_back(digits[byte >> 4]);
+        result.push_back(digits[byte & 15]);
+    }
+    return result;
 }
 
 bool Utility::deleteFile(const std::string &path) {

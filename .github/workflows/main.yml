@@ -66,6 +66,9 @@ jobs:
           elif [[ "$SOURCE_BRANCH" == "feat/typed-category-tags-consumer" ]]; then
             CORE_SHA="3dae86488ce8eadccae20da631e9dedb949a73fa"
             CORE_SOURCE="P2Play strict typed tags and History endpoint"
+          elif [[ "$SOURCE_BRANCH" == "feat/player-osd-network-stats" ]]; then
+            CORE_SHA="8bd1ce913e628758c3ff3d918478f98614ae3d89"
+            CORE_SOURCE="P2Play v1 API with embedded owner-token identity patch"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
             CORE_SOURCE="latest P2Play/master"

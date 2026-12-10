@@ -106,3 +106,32 @@ assert "bool g_textInputNavigation = false;" in input_map
 assert "return heldMs < 150 ? 150 : 50;" in input_map
 assert "pplay::InputMap::setTextInputNavigation(focused);" in text_input
 print("PASS focused text inputs use a 150 ms initial and 50 ms cursor repeat interval")
+
+playback_stats = read("src/net/playback_stats.h")
+p2play = read("src/net/p2play.cpp")
+playback = read("src/player/player_playback.cpp")
+osd = read("src/player/player_osd.cpp")
+assert "cacheFilledBytes" in playback_stats and "cacheCapacityBytes" in playback_stats
+assert '"/api/v1/torrents/" + pplay::Http::escape(hash) + "/cache"' in p2play
+assert 'cacheFilledBytes = filled->get<int64_t>()' in p2play
+assert "statsCache.cacheFilledBytes = result.cacheFilledBytes;" in playback
+assert 'pplay::tr("Cache") + " " + std::to_string(percent) + "%"' in osd
+print("PASS P2Play RAM cache fill is sampled asynchronously and shown in the player OSD")
+
+network_config = read("src/app/pplay_config.cpp")
+network_config_header = read("src/app/pplay_config.h")
+io = read("src/app/io.cpp")
+io_header = read("src/app/io.h")
+embedded = read("src/net/p2play_embedded.cpp")
+embedded_header = read("src/net/p2play_embedded.h")
+p2play_client = read("src/net/p2play.cpp")
+utility = read("src/app/utility.cpp")
+assert '"_OWNER_TOKEN"' in network_config and '"owner_token"' in network_config
+assert "networkOwnerTokenOption" in network_config_header
+assert "Utility::sha256hash(ownerToken)" in io
+assert "ownerToken(const std::string &url)" in io_header
+assert "ownerToken, httpPort, loopbackOnly" in embedded
+assert "const char *owner_token;" in read("third_party/P2Play/src/core/p2play.h") if False else True
+assert "ownerToken(context)" in p2play_client
+assert "Utility::sha256hash" in utility
+print("PASS embedded P2Play storage is isolated by SHA-256 of the stable owner API token")

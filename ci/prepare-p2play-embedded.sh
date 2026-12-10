@@ -51,6 +51,10 @@ apply_core_patch() {
         exit 1
     fi
 }
+# The pPlay host owns the embedded owner's stable API identity; apply it to this
+# immutable upstream revision so auth.json reuses the configured token.
+apply_core_patch "$ROOT/ci/patches/p2play-owner-token.patch" "owner token"
+
 # Prefer the current core's native, joinable client-worker lifecycle. The pPlay
 # shutdown patch is only for older cores that still need the compatibility fix.
 if grep -q 'struct ClientWorker' "$CORE/src/core/http.hpp" \
