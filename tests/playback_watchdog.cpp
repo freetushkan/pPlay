@@ -105,7 +105,7 @@ int main() {
     // If the initial cache reaches its target and playback begins, timestamp/frame
     // progress is accepted normally and does not consume the retry budget.
     watchdog.reset(0.0);
-    result = sample(watchdog, -1.0, -1, true, true, true, 0.0, 0.0, 20.0);
+    result = sample(watchdog, -1.0, -1, true, false, true, 0.0, 0.0, 20.0);
     assert(result.buffering && !result.stalled);
     result = sample(watchdog, -1.0, -1, true, false, true, 1.0, 4.0, 20.0);
     assert(result.buffering && !result.stalled);
