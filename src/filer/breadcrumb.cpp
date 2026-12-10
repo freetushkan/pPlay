@@ -308,7 +308,6 @@ Breadcrumb::Breadcrumb(Main *m, const FloatRect &rect) : Rectangle(rect), main(m
     }
 
     createBorder(focusBorder);
-    createBorder(currentBorder);
     createBorder(menuBorder);
 }
 
