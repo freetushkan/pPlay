@@ -89,7 +89,7 @@ breadcrumb_header = read("src/filer/breadcrumb.h")
 round_rect = read("src/ui/round_rect.cpp")
 round_rect_header = read("src/ui/round_rect.h")
 focus_start = breadcrumb.index("void Breadcrumb::updateFocusBorders()")
-focus_end = breadcrumb.index("\\n}\\n", focus_start)
+focus_end = breadcrumb.index("\n}\n", focus_start)
 focus_update = breadcrumb[focus_start:focus_end]
 assert "currentBorder" not in breadcrumb + breadcrumb_header
 assert "if (!focused || focusIndex < 0) return;" in focus_update
