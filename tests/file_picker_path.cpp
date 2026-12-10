@@ -23,6 +23,8 @@ int main() {
     assert(parentDirectory("smb://user@host/share") == "smb://user@host/");
 
     // Console volume roots are not traversed above their mount.
+    assert(pplay::FilePickerPath::rootDirectory("ux0:/video") == "ux0:/");
+    assert(pplay::FilePickerPath::rootDirectory("/media/video") == "/");
     assert(normalizeDirectory("ux0:/video/../music") == "ux0:/music");
     assert(parentDirectory("ux0:/video") == "ux0:/");
 

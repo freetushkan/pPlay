@@ -67,6 +67,14 @@ inline std::string normalizeDirectory(const std::string &path) {
     return normalized;
 }
 
+inline std::string rootDirectory(const std::string &path) {
+    const std::string current = normalizeDirectory(path);
+    const size_t volume = current.find(":/");
+    if (volume != std::string::npos) return current.substr(0, volume + 2);
+    if (!current.empty() && current.front() == '/') return "/";
+    return ".";
+}
+
 inline std::string parentDirectory(const std::string &path) {
     const std::string current = normalizeDirectory(path);
     std::string root;

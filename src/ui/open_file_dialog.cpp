@@ -63,7 +63,7 @@ void OpenFileDialog::open(const std::string &directory, const std::vector<std::s
         browseRoot = io->getNetworkRoot(currentPath);
         if (browseRoot.empty()) browseRoot = currentPath;
     } else {
-        browseRoot = "/";
+        browseRoot = pplay::FilePickerPath::rootDirectory(currentPath);
     }
     browseRoot = pplay::FilePickerPath::normalizeDirectory(browseRoot);
     navigate(currentPath);
