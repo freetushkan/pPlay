@@ -133,7 +133,8 @@ public:
     bool editText(const std::string &title, std::string &text);
 
     void openFile(const std::vector<std::string> &extensions, const std::string &directory,
-                  std::function<void(const std::string &)> onSelection);
+                  std::function<void(const std::string &)> onSelection,
+                  std::function<bool(const std::string &)> includeFile = {});
 
     StatusBox *getStatus();
 

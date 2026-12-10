@@ -53,6 +53,21 @@ assert "externalAudioChoiceMenu" in menus
 assert "setCloseOnSelection(bool enabled)" in submenu_h
 assert "if (closeOnSelection && type == MENU_VIDEO_TYPE_AUD" in submenu
 
+open_picker_h = read("src/ui/open_file_dialog.h")
+open_picker = read("src/ui/open_file_dialog.cpp")
+main_h = read("src/main.h")
+main_cpp = read("src/main.cpp")
+assert "using FileFilter = std::function<bool(const std::string &)>;" in open_picker_h
+assert "FileFilter includeFile = {}" in open_picker_h
+assert "if (includeFile && !includeFile(file.path)) continue;" in open_picker
+assert "std::function<bool(const std::string &)> includeFile = {}" in main_h
+assert "std::move(includeFile)" in main_cpp
+assert "io->originalPath(path)" in tracks
+assert "addExcluded(file.path)" in tracks
+assert "for (const auto &track : externalBindings)" in tracks
+assert "for (const auto &track : externalAll)" in tracks
+assert "return std::find(excludedAudioPaths.begin(), excludedAudioPaths.end(), key)" in tracks
+
 filer = read("src/filer/filer.cpp")
 assert "keys & (Input::A | Input::X)" in filer
 assert "void Player::updateMiniatureControls()" in player

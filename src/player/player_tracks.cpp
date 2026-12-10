@@ -16,6 +16,14 @@
 
 using namespace c2d;
 
+namespace {
+    std::string externalTrackPathKey(const std::string &path) {
+        auto *io = pplay::Io::get();
+        const std::string original = io != nullptr ? io->originalPath(path) : path;
+        return pplay::Paths::normalizePath(pplay::Paths::normalizeSmbPathSeparators(original));
+    }
+}
+
 void Player::applyLanguages() {
     if (!mpv->isAvailable()) {
         return;
@@ -333,6 +341,34 @@ void Player::pickExternalTrack(bool audio, bool fromOsd) {
     if (io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play) {
         directory = pplay::P2Play::directoryForRestore(file.path);
     }
+
+    std::function<bool(const std::string &)> includeFile;
+    if (audio) {
+        std::vector<std::string> excludedAudioPaths;
+        auto addExcluded = [&excludedAudioPaths](const std::string &path) {
+            const std::string key = externalTrackPathKey(path);
+            if (!key.empty() && std::find(excludedAudioPaths.begin(), excludedAudioPaths.end(), key)
+                                    == excludedAudioPaths.end()) {
+                excludedAudioPaths.push_back(key);
+            }
+        };
+        // The current video's own audio streams are already available in mpv.
+        addExcluded(file.path);
+        // Don't offer manually bound files again, even if they are no longer selected.
+        for (const auto &track : externalBindings) {
+            if (track.audio) addExcluded(track.path);
+        }
+        // Auto-discovered external audio files have already been attached as well.
+        for (const auto &track : externalAll) {
+            if (track.audio) addExcluded(track.path);
+        }
+        includeFile = [excludedAudioPaths = std::move(excludedAudioPaths)](const std::string &path) {
+            const std::string key = externalTrackPathKey(path);
+            return std::find(excludedAudioPaths.begin(), excludedAudioPaths.end(), key)
+                   == excludedAudioPaths.end();
+        };
+    }
+
     main->openFile(
             audio ? pplay::ExternalTracks::audioTrackExtensions() : pplay::ExternalTracks::subtitleExtensions(),
             directory, [this, audio](const std::string &pickedPath) {
@@ -364,7 +400,7 @@ void Player::pickExternalTrack(bool audio, bool fromOsd) {
                 } else {
                     addExternalTrack(track);
                 }
-            });
+            }, std::move(includeFile));
 }
 
 void Player::setVideoStream(int streamId) {

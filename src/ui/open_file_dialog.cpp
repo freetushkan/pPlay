@@ -60,9 +60,10 @@ namespace {
 OpenFileDialog::OpenFileDialog(Main *owner, const FloatRect &rect) : Dialog(owner, rect) {}
 
 void OpenFileDialog::open(const std::string &directory, const std::vector<std::string> &fileExtensions,
-                          Handler callback) {
+                          Handler callback, FileFilter filePredicate) {
     extensions = fileExtensions;
     handler = std::move(callback);
+    includeFile = std::move(filePredicate);
     setDismissible(true);
     currentPath = pickerNormalizeDirectory(directory);
     if (currentPath.empty()) currentPath = "/";
@@ -124,7 +125,10 @@ void OpenFileDialog::navigate(const std::string &directory) {
             if (file.type != Io::Type::Directory && file.type != Io::Type::File) continue;
             // Keep virtual directories navigable, but never expose service/action
             // entries as selectable files in an extension-restricted picker.
-            if (file.type == Io::Type::File && !pickerMatchesExtension(file.name, extensions)) continue;
+            if (file.type == Io::Type::File) {
+                if (!pickerMatchesExtension(file.name, extensions)) continue;
+                if (includeFile && !includeFile(file.path)) continue;
+            }
             ++visibleFiles;
             DialogItem item;
             item.name = file.type == Io::Type::Directory ? "open-directory" : "open-file";

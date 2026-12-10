@@ -982,9 +982,10 @@ StatusBox *Main::getStatus() {
 }
 
 void Main::openFile(const std::vector<std::string> &extensions, const std::string &directory,
-                    std::function<void(const std::string &)> onSelection) {
+                    std::function<void(const std::string &)> onSelection,
+                    std::function<bool(const std::string &)> includeFile) {
     if (openFileDialog != nullptr) {
-        openFileDialog->open(directory, extensions, std::move(onSelection));
+        openFileDialog->open(directory, extensions, std::move(onSelection), std::move(includeFile));
     }
 }
 
