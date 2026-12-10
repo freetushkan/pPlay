@@ -30,12 +30,13 @@ else:
 PY
 
 # The SDK's libc++ <cmath> expects the C math declarations to be available.
-# CircleShape.cpp uses <cmath> directly, so include the C standard header before it
-# rather than relying on leaked host C++ headers.
+# Both SFML shape translation units include <cmath> directly; make that dependency
+# explicit instead of relying on unrelated headers to happen to include stdlib.h first.
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-circle_shape="$root/libcross2d/source/skeleton/sfml/CircleShape.cpp"
-if [[ -f "$circle_shape" ]]; then
-    sudo python3 - "$circle_shape" <<'PY'
+for source in Shape.cpp CircleShape.cpp; do
+    source_file="$root/libcross2d/source/skeleton/sfml/$source"
+    if [[ -f "$source_file" ]]; then
+        python3 - "$source_file" <<'PY'
 from pathlib import Path
 import sys
 
@@ -45,11 +46,12 @@ old = "#include <cmath>"
 new = "#include <stdlib.h>\n#include <cmath>"
 
 if new in text:
-    print("CircleShape already includes stdlib.h before cmath")
+    print(f"{path.name} already includes stdlib.h before cmath")
 elif text.count(old) == 1:
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
-    print("Added the direct C math declarations required by the OpenOrbis libc++ cmath header")
+    print(f"Added the direct C math declarations required by OpenOrbis libc++ in {path.name}")
 else:
-    raise SystemExit("Unexpected CircleShape include block; refusing an unsafe edit")
+    raise SystemExit(f"Unexpected {path.name} include block; refusing an unsafe edit")
 PY
-fi
+    fi
+done

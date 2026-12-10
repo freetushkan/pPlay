@@ -401,6 +401,15 @@ jobs:
           cd cmake-build
           make pplay_ps4_release -j$(nproc)
 
+      - name: Upload PS4 build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pPlay-PS4-build-log
+          path: job.log
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
