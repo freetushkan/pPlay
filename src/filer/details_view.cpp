@@ -749,7 +749,7 @@ void DetailsView::setFocused(bool value) {
     }
     focused = value;
     main->getFiler()->setDetailsPanelFocus(value);
-    // A docked miniature stays opposite the active side panel; free placement is untouched.
+    // Temporarily move every miniature left for the expanded panel and restore its previous position.
     main->getPlayer()->alignMiniatureWithPanel(focused);
     // marks changed meanwhile: listed again
     if (focused && file.type == Io::Type::Directory && !Filer::isPlaceholder(file) && file.name != ".." &&

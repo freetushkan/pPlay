@@ -138,7 +138,7 @@ public:
     void moveMiniature(float dx, float dy, bool animate = true);
     void snapMiniatureToNearestEdge();
     void updateMiniatureControls();
-    // detailsFocused=true puts a docked miniature on the opposite (left) edge.
+    // Temporarily move the miniature left while Details is expanded; restore its saved position on collapse.
     void alignMiniatureWithPanel(bool detailsFocused);
 
     // the saved copy of the file played (no network)
