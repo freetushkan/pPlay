@@ -115,8 +115,15 @@ assert "cacheFilledBytes" in playback_stats and "cacheCapacityBytes" in playback
 assert '"/api/v1/torrents/" + pplay::Http::escape(hash) + "/cache"' in p2play
 assert 'cacheFilledBytes = filled->get<int64_t>()' in p2play
 assert "statsCache.cacheFilledBytes = result.cacheFilledBytes;" in playback
-assert 'pplay::tr("Cache") + " " + std::to_string(percent) + "%"' in osd
-print("PASS P2Play RAM cache fill is sampled asynchronously and shown in the player OSD")
+assert 'if (!player->isP2PlayPlayback() && stats.cacheFilledBytes >= 0 && stats.cacheCapacityBytes > 0)' in osd
+info_overlay = read("src/player/player_controls.cpp")
+assert "if (isP2PlayPlayback())" in info_overlay
+assert "stats.cacheDetailsAvailable" in info_overlay
+assert 'pplay::tr("Global RAM cache")' in info_overlay
+assert 'pplay::tr("Stream readers")' in info_overlay
+assert "reader.start" in info_overlay and "reader.end" in info_overlay
+assert "if (!osdVisible && !isInfoVisible()) return;" in playback
+print("PASS P2Play cache details update while Info is visible and are omitted from the compact OSD")
 
 network_config = read("src/app/pplay_config.cpp")
 network_config_header = read("src/app/pplay_config.h")

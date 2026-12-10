@@ -4,6 +4,7 @@
 
 #include "open_file_dialog.h"
 
+#include "file_picker_path.h"
 #include "io.h"
 #include "main.h"
 #include "paths.h"
@@ -12,17 +13,6 @@
 using namespace c2d;
 
 namespace {
-    std::string pickerNormalizeDirectory(const std::string &path) {
-        std::string normalized = pplay::Paths::normalizePath(path);
-        if (normalized.empty()) return "/";
-        const size_t scheme = normalized.find("://");
-        const size_t volume = normalized.find(":/");
-        const size_t rootLength = scheme != std::string::npos ? scheme + 3
-                                  : volume != std::string::npos ? volume + 2 : 1;
-        while (normalized.size() > rootLength && normalized.back() == '/') normalized.pop_back();
-        return normalized;
-    }
-
     bool pickerMatchesExtension(const std::string &name,
                                  const std::vector<std::string> &extensions) {
         if (extensions.empty()) return true;
@@ -65,7 +55,7 @@ void OpenFileDialog::open(const std::string &directory, const std::vector<std::s
     handler = std::move(callback);
     includeFile = std::move(filePredicate);
     setDismissible(true);
-    currentPath = pickerNormalizeDirectory(directory);
+    currentPath = pplay::FilePickerPath::normalizeDirectory(directory);
     if (currentPath.empty()) currentPath = "/";
 
     auto *io = pplay::Io::get();
@@ -75,13 +65,13 @@ void OpenFileDialog::open(const std::string &directory, const std::vector<std::s
     } else {
         browseRoot = "/";
     }
-    browseRoot = pickerNormalizeDirectory(browseRoot);
+    browseRoot = pplay::FilePickerPath::normalizeDirectory(browseRoot);
     navigate(currentPath);
 }
 
 void OpenFileDialog::navigate(const std::string &directory) {
     auto *io = pplay::Io::get();
-    currentPath = pickerNormalizeDirectory(directory);
+    currentPath = pplay::FilePickerPath::normalizeDirectory(directory);
     std::vector<DialogItem> items;
 
     if (io == nullptr) {
@@ -108,16 +98,14 @@ void OpenFileDialog::navigate(const std::string &directory) {
             items.push_back(std::move(status));
         }
 
-        if (currentPath != browseRoot) {
-            const std::string parent = pickerNormalizeDirectory(currentPath + "/..");
-            if (parent != currentPath) {
-                DialogItem up;
-                up.name = "open-directory";
-                up.label = "..";
-                up.payload = parent;
-                up.id = static_cast<int>(items.size()) + 1;
-                items.push_back(std::move(up));
-            }
+        const std::string parent = pplay::FilePickerPath::parentDirectory(currentPath);
+        if (parent != currentPath && pplay::FilePickerPath::isWithinRoot(parent, browseRoot)) {
+            DialogItem up;
+            up.name = "open-directory";
+            up.label = "..";
+            up.payload = parent;
+            up.id = static_cast<int>(items.size()) + 1;
+            items.push_back(std::move(up));
         }
 
         size_t visibleFiles = 0;

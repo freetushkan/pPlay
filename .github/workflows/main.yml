@@ -744,6 +744,8 @@ jobs:
 
       - name: Run playback, network-path and input regression tests
         run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/ui tests/file_picker_path.cpp -o /tmp/pplay-file-picker-path
+          /tmp/pplay-file-picker-path
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/playback_watchdog.cpp -o /tmp/pplay-playback-watchdog
           /tmp/pplay-playback-watchdog
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Isrc/net tests/p2play_activity.cpp -o /tmp/pplay-p2play-activity

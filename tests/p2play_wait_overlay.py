@@ -2,6 +2,7 @@
 """Guard P2Play wait-overlay behavior during network switches, startup and shutdown."""
 
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -500,9 +501,15 @@ assert "pplay::ExternalTracks::fromPath(audio, pickedPath, file.path)" in tracks
 add_dialog_start = dialog_workflow.find("void Filer::openP2PlayAddDialog(")
 add_dialog_end = dialog_workflow.find("void Filer::searchP2PlayCatalog()", add_dialog_start)
 add_dialog = dialog_workflow[add_dialog_start:add_dialog_end]
-assert 'p2playDialogRow("add-link", pplay::tr("Magnet or torrent URL"))' in add_dialog
-assert 'p2playDialogRow("add-file", pplay::tr("Local .torrent file"))' in add_dialog
+link_row = re.search(
+    r'p2playDialogRow\("add-link",\s*pplay::tr\("Magnet or torrent URL"\),\s*\{\},\s*true,\s*Position::Body,\s*\{\},\s*0,\s*(\d+)\)',
+    add_dialog)
+file_row = re.search(
+    r'p2playDialogRow\("add-file",\s*pplay::tr\("Local \.torrent file"\),\s*\{\},\s*true,\s*Position::Body,\s*\{\},\s*0,\s*(\d+)\)',
+    add_dialog)
+assert link_row and file_row and link_row.group(1) == file_row.group(1) != "0"
 assert 'p2playDialogRow("add-cancel", pplay::tr("Cancel")' in add_dialog
+print("PASS P2Play Add dialog groups magnet/URL and local .torrent import on one row")
 
 add_link_start = dialog_workflow.find("void Filer::addP2PlayLink(")
 add_link_end = dialog_workflow.find("void Filer::addP2PlayFile(", add_link_start)
