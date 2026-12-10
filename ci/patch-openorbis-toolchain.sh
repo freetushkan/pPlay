@@ -28,3 +28,28 @@ elif text.count(old) == 1:
 else:
     raise SystemExit("Unexpected OpenOrbis C++ include configuration; refusing an unsafe edit")
 PY
+
+# The SDK's libc++ <cmath> expects the C math declarations to be available.
+# CircleShape.cpp uses <cmath> directly, so include the C standard header before it
+# rather than relying on leaked host C++ headers.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+circle_shape="$root/libcross2d/source/skeleton/sfml/CircleShape.cpp"
+if [[ -f "$circle_shape" ]]; then
+    sudo python3 - "$circle_shape" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+old = "#include <cmath>"
+new = "#include <stdlib.h>\n#include <cmath>"
+
+if new in text:
+    print("CircleShape already includes stdlib.h before cmath")
+elif text.count(old) == 1:
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    print("Added the direct C math declarations required by the OpenOrbis libc++ cmath header")
+else:
+    raise SystemExit("Unexpected CircleShape include block; refusing an unsafe edit")
+PY
+fi
