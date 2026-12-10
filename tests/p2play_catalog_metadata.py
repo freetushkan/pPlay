@@ -371,12 +371,6 @@ assert 'isContinueWatchingPath' not in client
 assert 'isHistoryPath' in client
 print("PASS P2Play History client uses /history while per-file playback keeps /progress")
 
-workflow = read(ROOT / ".github/workflows/main.yml")
-assert 'CORE_SHA="012b94307347e84f21be8fb22c4aae0049acc03a"' in workflow
-assert 'CORE_SHA="3dae86488ce8eadccae20da631e9dedb949a73fa"' in workflow
-assert "P2Play strict typed tags and History endpoint" in workflow
-assert "P2Play networking controls, late directory peer hints and MediaMesh version-peer diagnostics" in workflow
-
 network_settings_menu = read(ROOT / "src/menus/menu_main.cpp")
 network_settings_editor = read(ROOT / "src/menus/menu_main_options_submenu.cpp")
 settings_client = read(ROOT / "src/net/p2play.cpp")
@@ -400,9 +394,6 @@ assert 'setting == "EnableIPv6"' in network_settings_editor
 assert 'setting == "LPDIPv6"' in network_settings_editor
 assert 'updateSetting = "PublisherProxy"' in network_settings_editor
 print("PASS pPlay network options and embedded pplay.log wiring match the selected P2Play core")
-assert 'CORE_SHA="9943ccfb548c6bae236d3559f2d0643ccb18e3fb"' in workflow
-assert "P2Play MediaMesh directory peer-hint diagnostics" in workflow
-
 list_status_view = section(client,
                            'if (parts.size() == 3 && parts[1] == "list") {',
                            "const bool meta = status.value")

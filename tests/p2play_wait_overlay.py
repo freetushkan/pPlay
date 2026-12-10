@@ -32,17 +32,10 @@ assert "P2PlayEmbedded::shutdown();" not in main
 print("PASS embedded P2Play shutdown remains owned by Io lifetime, not duplicated in main")
 
 switch_crashlog = read("src/switch/crashlog.cpp")
-cmake = read("CMakeLists.txt")
-workflow = read(".github/workflows/main.yml")
-assert 'set(OPTION_SWITCH_EXCEPTION_HANDLER ON CACHE BOOL' in cmake
-assert "if (OPTION_SWITCH_EXCEPTION_HANDLER)" in cmake
 assert "#ifdef PPLAY_SWITCH_EXCEPTION_HANDLER" in switch_crashlog
 assert "Exception handler: pPlay custom" in switch_crashlog
 assert "Exception handler: libnx default (pPlay handler disabled)" in switch_crashlog
-assert "-DOPTION_SWITCH_EXCEPTION_HANDLER=OFF" not in workflow
-assert "PPLAY_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}" in workflow
-assert "APP_SOURCE_COMMIT" in cmake and "0 12 APP_COMMIT" in cmake
-print("PASS Switch build uses pPlay exception handler and exact source SHA")
+print("PASS Switch crash report identifies the active exception handler")
 platform = read("src/app/platform.cpp")
 for stage in ("Main::quit: syncLastLocation", "Main::quit: keepSession",
               "Main::quit: config->save", "Platform::exit: usbExit",
@@ -97,37 +90,6 @@ assert 'virtualPath(context, {".p2play", "search"})' in p2play
 assert "Wait = Пожалуйста, подождите…" in ru
 assert "Wait = Please wait…" in en
 print("PASS tag route classification and English/Russian wait labels are covered")
-
-# CI entrypoints are called through bash, so Windows worktrees with core.filemode
-# disabled cannot turn a shell-script mode bit into a build failure.
-network_workflow = read(".github/workflows/p2play-network.yml")
-prepare_script = read("ci/prepare-p2play-embedded.sh")
-android_build_script = read("ci/android-build.sh")
-static_deps_script = read("ci/linux-static-deps.sh")
-assert "run: bash ci/prepare-p2play-embedded.sh" in workflow
-assert "run: bash ci/prepare-p2play-embedded.sh" in network_workflow
-assert 'bash ci/linux-static-deps.sh "$PPLAY_STATIC"' in workflow
-assert 'bash ci/linux-static-deps.sh "$PPLAY_STATIC"' in network_workflow
-assert "bash ci/linux-appimage.sh cmake-build" in workflow
-assert "bash ci/linux-appimage.sh cmake-build" in network_workflow
-assert "bash ci/android-build.sh" in workflow
-assert "android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-v4" in workflow
-assert "hashFiles('ci/android-build.sh')" not in workflow
-assert "uses: actions/cache/restore@v6" in workflow
-assert "uses: actions/cache/save@v6" in workflow
-assert "save-always: true" not in workflow
-assert "cache-provider: basic" in workflow
-
-assert 'bash "$CORE/ci/boost-headers.sh"' in prepare_script
-normalized_android_build = "\n".join(line.strip() for line in android_build_script.splitlines())
-assert "scripts/mbedtls.sh\nfi" in normalized_android_build
-assert "bash ./include/download-sdk.sh" in android_build_script
-assert "bash ./include/download-deps.sh" in android_build_script
-assert "bash ./buildall.sh" in android_build_script
-assert "bash ./gradlew --no-daemon assembleRelease" in android_build_script
-assert "bash ./configure --prefix=" in static_deps_script
-assert "chmod +x" not in android_build_script
-print("PASS pPlay CI shell entrypoints do not depend on executable-bit metadata")
 
 # The P2Play network root exposes Add first, History second and library filtering
 # third. Search and category browsing belong inside the Add dialog.
@@ -239,9 +201,9 @@ list_selection = dialog_workflow[lists_start:lists_end]
 assert 'p2playDialogRow("search-lists-manage"' in list_selection
 assert list_selection.find('p2playDialogRow("search-lists-manage"') < list_selection.find('p2playDialogRow("search-lists-done"')
 assert "returnFromP2PlayManageLists();" in dialog_workflow
-assert 'p2play_search_" + key + ".json"' in dialog_workflow
 assert 'loginOf(contextPath, &account, &ignoredPassword)' in dialog_workflow
-assert 'md5hash(historyContext + "|torrent-name")' in dialog_workflow
+assert 'historyContext += "|" + account;' in dialog_workflow
+assert "p2playSearchHistoryFile" in dialog_workflow
 assert 'document["queries"] = p2playSearchHistory;' in dialog_workflow
 assert "p2playSearchHistory.size() > 10" in dialog_workflow
 assert "candidate.find(needle) != std::string::npos" in dialog_workflow

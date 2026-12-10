@@ -41,8 +41,34 @@ namespace pplay {
         Result update(const Sample &sample, double now, double stallSeconds) {
             Result result;
             if (sample.time < 0.0) {
+                // With cache-pause-initial, mpv can be buffering before it exposes a
+                // playback timestamp. Track this state separately so a dead source
+                // cannot leave the initial spinner up forever.
+                if (!sample.cachePaused) {
+                    initialCachePause = false;
+                    return result;
+                }
+                result.valid = true;
+                result.buffering = true;
+                if (!initialCachePause) {
+                    initialCachePause = true;
+                    watchCache = sample.cache;
+                    stallSince = now;
+                    return result;
+                }
+                if (sample.cache > watchCache + 0.1) {
+                    watchCache = sample.cache;
+                    stallSince = now;
+                    return result;
+                }
+                if (now - stallSince >= stallSeconds) {
+                    result.buffering = false;
+                    result.stalled = true;
+                    stallSince = now;
+                }
                 return result;
             }
+            initialCachePause = false;
             result.valid = true;
 
             // The first valid observation must establish both baselines. Do not treat
@@ -114,6 +140,7 @@ namespace pplay {
 
     private:
         bool hasBaseline = false;
+        bool initialCachePause = false;
         double watchTime = -1.0;
         long watchFrame = -1;
         bool watchTimeProgress = false;

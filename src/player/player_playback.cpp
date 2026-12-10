@@ -477,9 +477,6 @@ void Player::writeServerProgress(bool wait) {
 
 void Player::updateWatchdog() {
     const double time = mpv->getTime();
-    if (time < 0) {
-        return;
-    }
     const bool paused = mpv->isPaused();
     const bool cachePaused = mpv->isPausedForCache();
     const double cache = mpv->getCacheDuration();
@@ -524,8 +521,9 @@ void Player::updateWatchdog() {
         return;
     }
     if (sample.stalled) {
-        pplay::Utility::log(pplay::Utility::LogLevel::Info, "Player: stalled, " + state());
-        if (!scheduleReload("stalled " + std::to_string((int) stallSec) + " s", true)) {
+        const std::string reason = time < 0.0 ? "initial buffering stalled " : "stalled ";
+        pplay::Utility::log(pplay::Utility::LogLevel::Info, "Player: " + reason + state());
+        if (!scheduleReload(reason + std::to_string((int) stallSec) + " s", true)) {
             pplay::Utility::log(pplay::Utility::LogLevel::Info, "Player: stalled, no retry left");
             stalledStop = true;
             stop();

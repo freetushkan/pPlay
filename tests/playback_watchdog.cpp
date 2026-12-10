@@ -64,6 +64,33 @@ int main() {
     result = sample(watchdog, 60.0, 600, true, false, true, 0.2, 4.1, 3.0);
     assert(result.stalled);
 
+    // Initial buffering may have no playback timestamp yet. Cache growth keeps the
+    // startup watchdog alive, but a source that stops filling must eventually recover
+    // through the normal reload path instead of showing an endless buffering spinner.
+    watchdog.reset(0.0);
+    result = sample(watchdog, -1.0, -1, true, true, true, 0.0, 0.0, 8.0);
+    assert(result.valid && result.buffering && !result.stalled);
+    result = sample(watchdog, -1.0, -1, true, true, true, 0.25, 3.0, 8.0);
+    assert(result.valid && result.buffering && !result.stalled);
+    result = sample(watchdog, -1.0, -1, true, true, true, 0.40, 6.0, 8.0);
+    assert(result.valid && result.buffering && !result.stalled);
+    result = sample(watchdog, -1.0, -1, true, true, true, 0.40, 13.9, 8.0);
+    assert(result.valid && result.buffering && !result.stalled);
+    result = sample(watchdog, -1.0, -1, true, true, true, 0.40, 14.0, 8.0);
+    assert(result.valid && result.stalled && !result.buffering);
+
+    // If the initial cache reaches its target and playback begins, timestamp/frame
+    // progress is accepted normally and does not consume the retry budget.
+    watchdog.reset(0.0);
+    result = sample(watchdog, -1.0, -1, true, true, true, 0.0, 0.0, 20.0);
+    assert(result.buffering && !result.stalled);
+    result = sample(watchdog, -1.0, -1, true, true, true, 1.0, 4.0, 20.0);
+    assert(result.buffering && !result.stalled);
+    result = sample(watchdog, 0.1, 1, true, false, false, 1.0, 5.0, 20.0);
+    assert(result.valid && !result.stalled);
+    result = sample(watchdog, 0.2, 2, true, false, false, 1.0, 5.2, 20.0);
+    assert(result.timeMoved && result.recovered && !result.stalled);
+
     // Long uninterrupted playback must not spend retry budget or report a false stall.
     watchdog.reset(0.0);
     sample(watchdog, 0.0, 0, true, false, false, 0.0, 0.0, 20.0);
