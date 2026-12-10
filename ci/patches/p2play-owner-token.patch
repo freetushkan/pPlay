@@ -1,19 +1,19 @@
 diff --git a/src/core/p2play.h b/src/core/p2play.h
 --- a/src/core/p2play.h
 +++ b/src/core/p2play.h
-@@ -23,8 +23,10 @@
-     p2play_log_fn log;      /* may be NULL */
-     void *log_user;
-     /* Optional: override the fixed owner's password on each embedded start. */
--    const char *owner_password;
--    p2play_http_get_fn http_get;
-+    const char *owner_password;
-+    /* Optional: stable API token for the embedded owner's account. */
-+    const char *owner_token;
-+    p2play_http_get_fn http_get;
+@@ -28,8 +28,10 @@
      void *http_user;
      const char *http_prefix; /* optional URL path prefix, e.g. "/media/p2play" */
      int loopback_only;       /* nonzero: bind the HTTP listener to 127.0.0.1 only */
+-    const char *log_path;    /* optional path to the host's active log file */
+-} p2play_config;
++    const char *log_path;    /* optional path to the host's active log file */
++    /* Optional: stable API token for the embedded owner's account. */
++    const char *owner_token;
++} p2play_config;
+ 
+ /* 0 on success; one core per process */
+ int p2play_start(const p2play_config *config);
 diff --git a/src/core/capi.cpp b/src/core/capi.cpp
 --- a/src/core/capi.cpp
 +++ b/src/core/capi.cpp
@@ -39,20 +39,18 @@ diff --git a/src/core/capi.cpp b/src/core/capi.cpp
 diff --git a/src/core/core.hpp b/src/core/core.hpp
 --- a/src/core/core.hpp
 +++ b/src/core/core.hpp
-@@ -40,9 +40,10 @@
-         bool httpLoopbackOnly = false; // embedded hosts can keep the Web UI/API on localhost
-         std::string httpPrefix;     // optional URL path prefix, e.g. /media/p2play
+@@ -42,8 +42,9 @@
          bool console = false;       // fewer connections, UPnP/NAT-PMP disabled, IPv4 by default
--        std::string platform;       // shown by /echo
--        std::string ownerPassword;
+         std::string platform;       // shown by /echo
+         std::string ownerPassword;
 -        std::function<void(const std::string &)> log;
-+        std::string platform;       // shown by /echo
-+        std::string ownerPassword;
-+        std::string ownerToken;      // embedded host: stable API identity of the owner
+-        std::function<int(const std::string &, const std::string &, size_t, std::string &, std::string &, std::string &, std::string &)> httpGet;
 +        std::function<void(const std::string &)> log;
-         std::function<int(const std::string &, const std::string &, size_t, std::string &, std::string &, std::string &, std::string &)> httpGet;
++        std::function<int(const std::string &, const std::string &, size_t, std::string &, std::string &, std::string &, std::string &)> httpGet;
++        std::string ownerToken;      // embedded host: stable API identity of the owner
      };
  
+     // P2Play's settings (BTSets) the core uses; the others are kept and given back
 diff --git a/src/core/auth.hpp b/src/core/auth.hpp
 --- a/src/core/auth.hpp
 +++ b/src/core/auth.hpp
