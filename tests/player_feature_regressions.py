@@ -35,6 +35,7 @@ assert "std::isfinite(result.downloadBytesPerSecond)" in player_playback
 assert "statsCache = result;" not in player_playback
 assert "void Player::updateBufferingStatus()" in player_playback
 assert "mpv->isPausedForCache()" in player_playback
+assert "userPaused = paused && !switchPaused && !cachePaused;" in player_playback
 assert 'getString("paused-for-cache") == "yes"' not in player_playback
 assert 'show("Wait", "Buffering", true)' in player_playback
 assert 'hideIfMessage("Buffering")' in player_playback

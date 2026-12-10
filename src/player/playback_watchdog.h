@@ -28,6 +28,7 @@ namespace pplay {
 
         void reset(double now) {
             hasBaseline = false;
+            initialCachePause = false;
             watchTime = -1.0;
             watchFrame = -1;
             watchTimeProgress = false;

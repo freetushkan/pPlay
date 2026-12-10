@@ -79,6 +79,11 @@ int main() {
     result = sample(watchdog, -1.0, -1, true, true, true, 0.40, 14.0, 8.0);
     assert(result.valid && result.stalled && !result.buffering);
 
+    // Resetting for a new file must not carry the previous startup buffer state.
+    watchdog.reset(0.0);
+    result = sample(watchdog, -1.0, -1, true, true, true, 0.0, 0.0, 20.0);
+    assert(result.buffering && !result.stalled);
+
     // If the initial cache reaches its target and playback begins, timestamp/frame
     // progress is accepted normally and does not consume the retry budget.
     watchdog.reset(0.0);
