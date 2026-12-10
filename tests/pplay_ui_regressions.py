@@ -58,6 +58,7 @@ config = read("src/app/pplay_config.h") + read("src/app/pplay_config.cpp")
 platform = read("src/app/platform.cpp") + read("src/app/platform.h")
 menu = read("src/menus/menu_main.cpp")
 activity = read("android/app/src/main/java/com/freetushkan/pplay/PPlayActivity.java")
+status_box = read("src/ui/status_box.cpp")
 assert "Platform::safeSideInsets(baseSize.x, baseSize.y, true)" in main
 assert "manualSideMargins" not in main + platform
 assert "OPT_ANDROID_SAFE_MARGIN_LEFT" not in config
@@ -72,6 +73,10 @@ assert "Platform::interfaceScales()" in main
 assert "AndroidDpiScale::forDpi(dpi)" in platform
 print("PASS Android layout always uses WindowInsets cutout/rounded-corner insets; manual margins are gone")
 print("PASS Android density JNI lookup feeds independent main, OSD and menu scale curves")
+assert "OPT_SHOW_MENU_BUTTON" in status_box
+assert "std::round(42 * sc.y)" in status_box
+assert "float left = std::round(22 * sc.x) + menuButtonInset;" in status_box
+print("PASS main-screen StatusBox content leaves the breadcrumb menu button clear")
 assert "#elif defined(__SWITCH__)" in main
 assert 'config->getOption(OPT_UI_SCALE)->setFloat(1.4f);' in main
 assert 'config->getOption(OPT_OSD_SCALE)->setFloat(1.2f);' in main

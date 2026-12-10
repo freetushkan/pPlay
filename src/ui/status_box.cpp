@@ -180,7 +180,12 @@ void StatusBox::onUpdate() {
 
     float centerY = getSize().y / 2;
     float iconSize = std::round(22 * sc.y);
-    float left = std::round(22 * sc.x);
+    // Keep the notification chip clear of the hamburger reserved at the left
+    // edge of the breadcrumb row. The player covers the breadcrumb strip.
+    const float menuButtonInset = !player &&
+            main->getConfig()->getOption(OPT_SHOW_MENU_BUTTON)->getInteger() != 0
+            ? std::round(42 * sc.y) : 0.0f;
+    float left = std::round(22 * sc.x) + menuButtonInset;
     float padding = std::round(14 * sc.x);
     float currentX = left + padding;
 
