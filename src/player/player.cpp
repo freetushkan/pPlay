@@ -156,6 +156,12 @@ bool Player::hasNetworkPlaybackStats() const {
     return type == pplay::Io::DeviceType::TorrServe || type == pplay::Io::DeviceType::P2Play;
 }
 
+bool Player::isP2PlayPlayback() const {
+    if (isSavedCopy() || file.path.empty()) return false;
+    auto *io = pplay::Io::get();
+    return io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play;
+}
+
 pplay::PlaybackStats Player::getNetworkPlaybackStats() const {
     return statsCacheKey == file.path ? statsCache : pplay::PlaybackStats{};
 }

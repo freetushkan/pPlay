@@ -1,7 +1,17 @@
 #ifndef PPLAY_PLAYBACK_STATS_H
 #define PPLAY_PLAYBACK_STATS_H
 
+#include <cstdint>
+#include <string>
+#include <vector>
+
 namespace pplay {
+
+struct PlaybackCacheReader {
+    std::string id;
+    int64_t start = -1;
+    int64_t end = -1;
+};
 
 // Unknown values remain negative so the player can display a dash until a sample arrives.
 struct PlaybackStats {
@@ -9,6 +19,19 @@ struct PlaybackStats {
     double downloadBytesPerSecond = -1.0;
     int64_t cacheFilledBytes = -1;
     int64_t cacheCapacityBytes = -1;
+
+    // P2Play's detailed /cache diagnostics. They are optional for older external servers.
+    bool cacheDetailsAvailable = false;
+    bool cacheActive = false;
+    std::string cacheStorage;
+    int64_t cachePieceLength = -1;
+    int64_t cachePieceCount = -1;
+    bool globalCacheStatsAvailable = false;
+    int64_t globalCacheBytes = -1;
+    int64_t globalCacheCapacityBytes = -1;
+    int64_t globalCachePieces = -1;
+    int64_t globalCacheEvicted = -1;
+    std::vector<PlaybackCacheReader> cacheReaders;
 };
 
 } // namespace pplay

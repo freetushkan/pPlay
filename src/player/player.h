@@ -217,6 +217,7 @@ public:
     void onPicturesFailed();
 
     bool hasNetworkPlaybackStats() const;
+    bool isP2PlayPlayback() const;
     pplay::PlaybackStats getNetworkPlaybackStats() const;
 
     const std::string &getTitle() const;

@@ -56,6 +56,19 @@ void Player::updatePlaybackStats() {
             if (result.cacheCapacityBytes > 0) {
                 statsCache.cacheCapacityBytes = result.cacheCapacityBytes;
             }
+            if (result.cacheDetailsAvailable) {
+                statsCache.cacheDetailsAvailable = true;
+                statsCache.cacheActive = result.cacheActive;
+                statsCache.cacheStorage = result.cacheStorage;
+                statsCache.cachePieceLength = result.cachePieceLength;
+                statsCache.cachePieceCount = result.cachePieceCount;
+                statsCache.globalCacheStatsAvailable = result.globalCacheStatsAvailable;
+                statsCache.globalCacheBytes = result.globalCacheBytes;
+                statsCache.globalCacheCapacityBytes = result.globalCacheCapacityBytes;
+                statsCache.globalCachePieces = result.globalCachePieces;
+                statsCache.globalCacheEvicted = result.globalCacheEvicted;
+                statsCache.cacheReaders = result.cacheReaders;
+            }
             if (osd != nullptr) osd->refreshNetworkStats();
         }
     }
@@ -80,9 +93,10 @@ void Player::updatePlaybackStats() {
         return;
     }
 
-    // OSD-hidden time is intentionally idle: an in-flight call may finish, but no
-    // follow-up request is queued until the OSD is shown again.
-    if (osd == nullptr || !osd->isShown()) return;
+    // Keep diagnostics current while either the compact OSD or the detailed information
+    // overlay is visible; when both are hidden, network polling stays idle.
+    const bool osdVisible = osd != nullptr && osd->isShown();
+    if (!osdVisible && !isInfoVisible()) return;
     if (statsWorker != nullptr) return;
     if (statsLastRequestPath == path && statsRequestClockStarted &&
         statsRequestClock.getElapsedTime().asSeconds() < 2.0f) {

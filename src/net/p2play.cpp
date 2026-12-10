@@ -1795,6 +1795,59 @@ namespace pplay::P2Play {
             if (capacity != cache.end() && capacity->is_number_integer()) {
                 stats->cacheCapacityBytes = capacity->get<int64_t>();
             }
+            stats->cacheDetailsAvailable = true;
+            const auto active = cache.find("active");
+            if (active != cache.end() && active->is_boolean()) {
+                stats->cacheActive = active->get<bool>();
+            }
+            const auto storage = cache.find("storage");
+            if (storage != cache.end() && storage->is_string()) {
+                stats->cacheStorage = storage->get<std::string>();
+            }
+            const auto pieceLength = cache.find("piece_length");
+            if (pieceLength != cache.end() && pieceLength->is_number_integer()) {
+                stats->cachePieceLength = pieceLength->get<int64_t>();
+            }
+            const auto pieceCount = cache.find("piece_count");
+            if (pieceCount != cache.end() && pieceCount->is_number_integer()) {
+                stats->cachePieceCount = pieceCount->get<int64_t>();
+            }
+
+            const auto global = cache.find("global_cache");
+            if (global != cache.end() && global->is_object()) {
+                stats->globalCacheStatsAvailable = true;
+                const auto bytes = global->find("bytes");
+                if (bytes != global->end() && bytes->is_number_integer()) {
+                    stats->globalCacheBytes = bytes->get<int64_t>();
+                }
+                const auto globalCapacity = global->find("capacity");
+                if (globalCapacity != global->end() && globalCapacity->is_number_integer()) {
+                    stats->globalCacheCapacityBytes = globalCapacity->get<int64_t>();
+                }
+                const auto pieces = global->find("pieces");
+                if (pieces != global->end() && pieces->is_number_integer()) {
+                    stats->globalCachePieces = pieces->get<int64_t>();
+                }
+                const auto evicted = global->find("evicted");
+                if (evicted != global->end() && evicted->is_number_integer()) {
+                    stats->globalCacheEvicted = evicted->get<int64_t>();
+                }
+            }
+
+            const auto readers = cache.find("readers");
+            if (readers != cache.end() && readers->is_array()) {
+                for (const auto &entry : *readers) {
+                    if (!entry.is_object()) continue;
+                    PlaybackCacheReader reader;
+                    const auto id = entry.find("reader");
+                    if (id != entry.end() && id->is_string()) reader.id = id->get<std::string>();
+                    const auto start = entry.find("start");
+                    if (start != entry.end() && start->is_number_integer()) reader.start = start->get<int64_t>();
+                    const auto end = entry.find("end");
+                    if (end != entry.end() && end->is_number_integer()) reader.end = end->get<int64_t>();
+                    stats->cacheReaders.push_back(std::move(reader));
+                }
+            }
         }
         return true;
     }

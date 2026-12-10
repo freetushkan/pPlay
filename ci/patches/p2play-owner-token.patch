@@ -158,3 +158,16 @@ diff --git a/src/core/core.cpp b/src/core/core.cpp
          // socket, which the DHT cannot announce)
          if (m_settings.listenPort == 0) {
              // A listening port does not need cryptographic entropy. Keep first startup
+
+diff --git a/src/core/api_routes.cpp b/src/core/api_routes.cpp
+--- a/src/core/api_routes.cpp
++++ b/src/core/api_routes.cpp
+@@ -264,3 +264,7 @@
+         } else if (n == 4 && m == "POST" && action == "regenerate-token") {
++            // Embedded pPlay owns the stable owner token used to select its data directory.
++            if (id == Auth::kOwner && m_config.httpLoopbackOnly) {
++                error(res, 403, "the embedded owner's token is fixed");
++                return;
++            }
+             std::string token;
+             std::string err = m_auth.regenerateToken(user, id, token);
