@@ -98,7 +98,7 @@ void Player::updatePlaybackStats() {
 }
 
 void Player::updateBufferingStatus() {
-    const bool buffering = mpv != nullptr && !mpv->isStopped() && mpv->isPausedForCache();
+    const bool buffering = mpv != nullptr && !mpv->isStopped() && !userPaused && mpv->isPausedForCache();
     if (buffering == bufferingStatusActive) return;
     bufferingStatusActive = buffering;
     if (main == nullptr || main->getStatus() == nullptr) return;
