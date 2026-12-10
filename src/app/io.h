@@ -116,6 +116,8 @@ namespace pplay {
 
         // TS Silo: the token kept for the network of an url ("" if none)
         std::string siloToken(const std::string &url);
+        // Built-in P2Play: stable owner API token, never exposed in URLs or logs.
+        std::string ownerToken(const std::string &url);
 
         // the user and password set for the network of an url, whatever its type
         bool loginOf(const std::string &url, std::string *user, std::string *password);

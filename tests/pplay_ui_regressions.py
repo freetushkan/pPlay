@@ -131,7 +131,12 @@ assert "networkOwnerTokenOption" in network_config_header
 assert "Utility::sha256hash(ownerToken)" in io
 assert "ownerToken(const std::string &url)" in io_header
 assert "ownerToken, httpPort, loopbackOnly" in embedded
-assert "const char *owner_token;" in read("third_party/P2Play/src/core/p2play.h") if False else True
 assert "ownerToken(context)" in p2play_client
 assert "Utility::sha256hash" in utility
 print("PASS embedded P2Play storage is isolated by SHA-256 of the stable owner API token")
+
+owner_token_patch = read("ci/patches/p2play-owner-token.patch")
+assert "const char *owner_token;" in owner_token_patch
+assert "std::string Auth::setOwnerToken(const std::string &token)" in owner_token_patch
+assert "c.ownerToken = config->owner_token;" in owner_token_patch
+print("PASS embedded P2Play core receives the configured stable owner API token")

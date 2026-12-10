@@ -330,12 +330,22 @@ void Io::forgetNetworks() {
     if (config != nullptr && index > 0 && index <= config->getNetworkCount() &&
         parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(index))->getString()) == NetworkType::P2Play &&
         config->getOption(PPLAYConfig::networkInstanceOption(index))->getString() == "Built-in") {
-        const std::string dataDir = getDataPath() + "p2play_embedded/";
+        auto *ownerTokenOption = config->getOption(PPLAYConfig::networkOwnerTokenOption(index));
+        std::string ownerToken = ownerTokenOption->getString();
+        if (ownerToken.empty()) {
+            ownerToken = PPLAYConfig::generateOwnerToken();
+            ownerTokenOption->setString(ownerToken);
+            // Persist identity before the first core start so an interrupted first run
+            // cannot silently create a different library directory on the next launch.
+            config->save();
+        }
+        const std::string dataDir = getDataPath() + "p2play_embedded/" +
+                                    Utility::sha256hash(ownerToken) + "/";
         create(dataDir);
         const std::string password = config->getOption(PPLAYConfig::networkOwnerPasswordOption(index))->getString();
         const int httpPort = config->getOption(PPLAYConfig::networkPortOption(index))->getInteger();
         const bool loopbackOnly = config->getOption(PPLAYConfig::networkLoopbackOption(index))->getInteger() != 0;
-        P2PlayEmbedded::activate(dataDir, password, httpPort, loopbackOnly);
+        P2PlayEmbedded::activate(dataDir, password, ownerToken, httpPort, loopbackOnly);
     } else {
         P2PlayEmbedded::deactivate();
     }
@@ -420,6 +430,12 @@ Io::NetworkType Io::getNetworkType(const std::string &path) {
 std::string Io::siloToken(const std::string &url) {
     int index = findNetwork(url, true);
     return index > 0 ? config->getOption(PPLAYConfig::networkTokenOption(index))->getString() : std::string();
+}
+
+std::string Io::ownerToken(const std::string &url) {
+    int index = findNetwork(url, false);
+    if (index < 1 || !isEmbeddedNetwork(url)) return {};
+    return config->getOption(PPLAYConfig::networkOwnerTokenOption(index))->getString();
 }
 
 bool Io::loginOf(const std::string &url, std::string *user, std::string *password) {

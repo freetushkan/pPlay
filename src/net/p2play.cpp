@@ -134,7 +134,11 @@ namespace {
         if (passwordOut != nullptr) {
             *passwordOut = password;
         }
-        return root + '\n' + user;
+        const std::string ownerToken = pplay::Io::get() != nullptr
+            ? pplay::Io::get()->ownerToken(context) : std::string();
+        // Embedded networks share a loopback URL and owner name; the configured API
+        // token distinguishes their authentication sessions even with equal passwords.
+        return root + '\n' + user + (ownerToken.empty() ? std::string() : '\n' + ownerToken);
     }
 
     pplay::Http::Response sendRequest(const std::string &root, const std::string &context,

@@ -31,6 +31,7 @@ namespace pplay::P2PlayEmbedded {
         bool g_shuttingDown = false;
         std::string g_dataDir;
         std::string g_ownerPassword;
+        std::string g_ownerToken;
         std::atomic<int> g_httpPort{8660};
         bool g_loopbackOnly = true;
 
@@ -113,12 +114,13 @@ namespace pplay::P2PlayEmbedded {
         void startWorkerLocked() {
             const std::string dataDir = g_dataDir;
             const std::string password = g_ownerPassword;
+            const std::string ownerToken = g_ownerToken;
             const int httpPort = g_httpPort.load();
             const bool loopbackOnly = g_loopbackOnly;
             g_workerMode = WorkerMode::Starting;
             g_workerDone = false;
             g_workerSuccess = false;
-            g_worker = std::thread([dataDir, password, httpPort, loopbackOnly]() {
+            g_worker = std::thread([dataDir, password, ownerToken, httpPort, loopbackOnly]() {
                 const std::string platform = platformName();
                 p2play_config config{};
                 config.data_dir = dataDir.c_str();
@@ -130,6 +132,7 @@ namespace pplay::P2PlayEmbedded {
                 const std::string logPath = Utility::getLogPath();
                 config.log_path = logPath.c_str();
                 config.owner_password = password.c_str();
+                config.owner_token = ownerToken.c_str();
                 config.http_get = fetchPoster;
                 const auto startedAt = std::chrono::steady_clock::now();
                 Utility::log(Utility::LogLevel::Info, "P2Play: embedded core start requested");
@@ -163,20 +166,23 @@ namespace pplay::P2PlayEmbedded {
         }
     }
 
-    bool activate(const std::string &dataDir, const std::string &ownerPassword, int httpPort, bool loopbackOnly) {
+    bool activate(const std::string &dataDir, const std::string &ownerPassword,
+                  const std::string &ownerToken, int httpPort, bool loopbackOnly) {
         if (httpPort < 1 || httpPort > 65535) return false;
         bool stopAccepting = false;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             if (g_shuttingDown) return false;
             const bool changed = g_dataDir != dataDir || g_ownerPassword != ownerPassword ||
-                                 g_httpPort.load() != httpPort || g_loopbackOnly != loopbackOnly;
+                                 g_ownerToken != ownerToken || g_httpPort.load() != httpPort ||
+                                 g_loopbackOnly != loopbackOnly;
             const bool wasWanted = g_wanted;
             g_wanted = true;
 
             if (changed) {
                 g_dataDir = dataDir;
                 g_ownerPassword = ownerPassword;
+                g_ownerToken = ownerToken;
                 g_httpPort = httpPort;
                 g_loopbackOnly = loopbackOnly;
                 g_failed = false;

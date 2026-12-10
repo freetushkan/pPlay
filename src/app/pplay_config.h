@@ -186,7 +186,9 @@ public:
     static const char *networkOwnerPasswordOption(int index);
     static const char *networkPortOption(int index);
     static const char *networkLoopbackOption(int index);
+    static const char *networkOwnerTokenOption(int index);
     static std::string generateOwnerPassword();
+    static std::string generateOwnerToken();
 
     // True only when neither the current nor legacy settings file existed on startup.
     bool needsDpiScale() const { return firstRun; }
