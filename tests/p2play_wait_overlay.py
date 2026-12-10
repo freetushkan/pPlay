@@ -69,15 +69,15 @@ lock_at = get_dir.find("mutex->lock();", show_at)
 hide_at = get_dir.find("main->hideWaitOverlay")
 assert show_at >= 0 and lock_at >= 0 and show_at < lock_at
 assert hide_at > lock_at
-# The path-specific slow catalog reads need an overlay only when Main::show
-# explicitly requests one for a module switch. Normal directory entry/exit must
-# inherit Filer::getDir's false default.
+# Slow P2Play search/tag catalog operations intentionally keep the modal during
+# ordinary navigation as well as when a module is opened. Startup passes false
+# through Main::show/restoreSession, so the same paths stay non-modal at launch.
 assert "if (showWaitOverlay && waitForP2PlayCatalog)" in get_dir
 assert "isSearchResultsPath(p)" in get_dir
 assert "isTorrentBrowsePath(p)" in get_dir
 assert "isTagBrowsePath(p)" in get_dir
 assert "isTagBrowsePath(path)" in get_dir
-print("PASS slow P2Play restore paths are covered only for explicit network-module switches")
+print("PASS slow P2Play catalog navigation retains the blocking wait overlay")
 
 assert "inline bool isTagBrowsePath(" in list_ui
 assert "isAllRecordsPath(parts)" in list_ui and "isTagSearchPath(parts)" in list_ui
@@ -524,7 +524,7 @@ assert "refreshP2PlayLibrarySelect(contextPath, torrent.hash)" in add_file
 assert "startPick(" not in add_file
 assert "startPick(" not in filer_h + filer_source + filer_dir + tracks
 assert "bool picking" not in filer_h and "pickExtensions" not in filer_h
-assert "details->setPicking(picking)" not in filer
+assert "details->setPicking(picking)" not in filer_source
 track_picker = tracks[tracks.find("void Player::pickExternalTrack"):]
 track_picker = track_picker[:track_picker.find("\nvoid Player::", 5)]
 assert "setFullscreen(false)" not in track_picker and "setFullscreen(true)" not in track_picker
@@ -813,7 +813,7 @@ assert "Main::setPosition(layout.offsetX, 0.0f)" in android_main
 assert "getBaseSize()" in android_platform and "insets.x * scale" in android_platform
 assert "getDisplayTextEditorSafeInsets" in android_activity
 assert "getDisplayCutout()" in android_activity
-assert "safeSideInsets" in filer and "androidGlobalMarginsActive()" in filer
+assert "safeSideInsets" in filer_source and "androidGlobalMarginsActive()" in filer_source
 player = read("src/player/player.cpp")
 assert "Player::Player(Main *_main) : Rectangle(_main->getSize())" in player
 assert "Vector2f pos = main->getSize();" in player
@@ -907,7 +907,7 @@ assert "showLast(false);" in main and "restoreSession(false);" in main
 assert "void Main::showLast(bool showWaitOverlay)" in main_modules
 assert "void Main::show(MenuType type, bool showWaitOverlay)" in main_modules
 assert "void Main::restoreSession(bool showWaitOverlay)" in main_modules
-assert "virtual bool getDir(const std::string &path, bool showWaitOverlay = false);" in filer_header
+assert "virtual bool getDir(const std::string &path, bool showWaitOverlay = true);" in filer_header
 assert "bool Filer::getDir(const std::string &p, bool showWaitOverlay)" in filer_dir
 get_dir = filer_dir[filer_dir.find("bool Filer::getDir("):]
 assert "showWaitOverlay && waitForP2PlayCatalog" in get_dir
@@ -920,8 +920,8 @@ assert "filer->getDir(listPath, showWaitOverlay)" in restore_body
 assert "void show(MenuType type, bool showWaitOverlay = true);" in main_h
 menu_main = read("src/menus/menu_main.cpp")
 assert "main->show(Main::MenuType::Network);" in menu_main
-# Filer's ordinary folder traversal is intentionally non-modal; only Main::show
-# carries the explicit opt-in when the user selects another network module.
+# Directory entry/exit are intentionally allowed to show the modal for slow
+# P2Play routes. The default true is important here; only startup passes false.
 enter_start = filer_dir.index("void Filer::enter(int index)")
 exit_start = filer_dir.index("void Filer::exit()", enter_start)
 enter_body = filer_dir[enter_start:exit_start]
@@ -933,7 +933,7 @@ assert "getDir(p)" in exit_body
 quit_start = main.index("void Main::quit()")
 quit_end = main.index("void Main::setCurrentModuleIndex", quit_start)
 assert "showWaitOverlay" not in main[quit_start:quit_end]
-print("PASS startup and shutdown stay non-modal; the explicit network switch alone opts into the P2Play overlay")
+print("PASS P2Play long navigation and module switches show the modal; startup and shutdown do not")
 
 # The default module restore branch must propagate the constructor opt-out too.
 assert "show(currentModuleIndex > 0 ? MenuType::Network : MenuType::Local, showWaitOverlay);" in main_modules

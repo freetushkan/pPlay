@@ -82,9 +82,9 @@ bool Filer::getDir(const std::string &p, bool showWaitOverlay) {
     const auto requestedNetwork = pplay::Io::get()->getNetworkType(p);
     const bool p2playNetwork = requestedNetwork == pplay::Io::NetworkType::P2Play ||
                                requestedNetwork == pplay::Io::NetworkType::P2PlayEmbedded;
-    // Embedded startup may block in waitUntilEmbeddedReady(). The modal is requested
-    // only by Main::show during a network-module switch; ordinary Filer navigation uses
-    // the default false argument, and startup restoration explicitly passes false.
+    // Embedded startup may block in waitUntilEmbeddedReady(). Startup restoration
+    // explicitly passes false so the renderer can show its first frame; ordinary
+    // navigation and module switches keep the modal for slow P2Play catalog reads.
     const bool waitForEmbeddedStartup = p2playNetwork && pplay::Io::get() != nullptr &&
         pplay::Io::get()->isEmbeddedNetwork(p) && !pplay::Io::get()->embeddedReady();
     const bool waitForP2PlayCatalog = waitForEmbeddedStartup || (p2playNetwork &&
