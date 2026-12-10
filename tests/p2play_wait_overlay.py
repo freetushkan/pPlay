@@ -508,8 +508,10 @@ keep_session = modules[modules.find("void Main::keepSession()"):
                        modules.find("void Main::restoreSession()")]
 assert "p2playRestoreLocation(networkRoot, path)" in keep_session
 assert "setString(lastLocation)" in keep_session
-show_module = modules[modules.find("void Main::show(MenuType type)"):
-                      modules.find("void Main::openLink(")]
+show_start = modules.find("void Main::show(MenuType type, bool showWaitOverlay)")
+show_end = modules.find("void Main::openLink(", show_start)
+assert show_start >= 0 and show_end > show_start
+show_module = modules[show_start:show_end]
 assert "path = p2playRestoreLocation(root, path);" in show_module
 print("PASS P2Play restore maps library files to torrent folders and rejects History/service paths")
 
