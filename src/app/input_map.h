@@ -79,6 +79,9 @@ namespace pplay::InputMap {
     // The filer uses a faster repeat curve so physical controls follow the scroll-wheel cadence.
     void setFilerNavigation(bool active);
 
+    // Text editing uses a short key-repeat delay while a TextInput owns focus.
+    void setTextInputNavigation(bool active);
+
     // the keys being handled come from a held key (auto repeat), not a new press:
     // lists stop at their ends instead of wrapping
     void setRepeat(bool value);

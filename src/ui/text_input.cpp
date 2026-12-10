@@ -117,6 +117,7 @@ void TextInput::hideSuggestions() {
 void TextInput::setFocused(bool active) {
     if (focused == active) return;
     focused = active;
+    pplay::InputMap::setTextInputNavigation(focused);
     if (!focused) {
         historyActive = false;
         suggestionOffset = 0;

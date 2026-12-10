@@ -98,3 +98,11 @@ assert "new RoundRect({1.0f, 1.0f}, -1.0f, thickness)" in breadcrumb
 assert "float outlineThickness;" in round_rect_header
 assert "alpha *= 1.0f - innerAlpha;" in round_rect
 print("PASS breadcrumb frames are focus-only and use rounded outlines")
+
+input_map_header = read("src/app/input_map.h")
+input_map = read("src/app/input_map.cpp")
+assert "void setTextInputNavigation(bool active);" in input_map_header
+assert "bool g_textInputNavigation = false;" in input_map
+assert "return heldMs < 150 ? 150 : 50;" in input_map
+assert "pplay::InputMap::setTextInputNavigation(focused);" in text_input
+print("PASS focused text inputs use a 150 ms initial and 50 ms cursor repeat interval")
