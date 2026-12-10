@@ -589,7 +589,11 @@ void Breadcrumb::updateFocusBorders() {
         return;
     }
 
-    if (last->isVisible() && index == static_cast<int>(names.size()) - 1) {
+    int currentIndex = -1;
+    for (size_t i = 0; i < visibleTargets.size(); ++i) {
+        if (!visibleTargets[i].empty()) currentIndex = static_cast<int>(i);
+    }
+    if (last->isVisible() && index == currentIndex) {
         // The current directory keeps its white outer border; its focused state
         // is an inset accent border so both meanings remain visible.
         setBorder(focusBorders[index], currentRect, COLOR_ACCENT, true, 3.0f * sc);
