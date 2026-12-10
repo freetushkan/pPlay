@@ -87,6 +87,16 @@ int main() {
     result = sample(watchdog, -1.0, -1, true, false, true, 0.40, 14.0, 8.0);
     assert(result.valid && result.stalled && !result.buffering);
 
+    // demuxer-cache-duration can be unavailable (-1) at the first observation.
+    // The first real 0 s sample must count as the start of cache progress, not a stall.
+    watchdog.reset(0.0);
+    result = sample(watchdog, -1.0, -1, true, false, true, -1.0, 0.0, 8.0);
+    assert(result.valid && result.buffering && !result.stalled);
+    result = sample(watchdog, -1.0, -1, true, false, true, 0.0, 3.0, 8.0);
+    assert(result.valid && result.buffering && !result.stalled);
+    result = sample(watchdog, -1.0, -1, true, false, true, 0.2, 6.0, 8.0);
+    assert(result.valid && result.buffering && !result.stalled);
+
     // Resetting for a new file must not carry the previous startup buffer state.
     watchdog.reset(0.0);
     result = sample(watchdog, -1.0, -1, true, false, true, 0.0, 0.0, 20.0);
