@@ -57,6 +57,8 @@ void Player::updatePlaybackStats() {
                 statsCache.cacheCapacityBytes = result.cacheCapacityBytes;
             }
             if (result.cacheDetailsAvailable) {
+                // P2Play can report a real zero capacity when the cache is disabled.
+                statsCache.cacheCapacityBytes = result.cacheCapacityBytes;
                 statsCache.cacheDetailsAvailable = true;
                 statsCache.cacheActive = result.cacheActive;
                 statsCache.cacheStorage = result.cacheStorage;

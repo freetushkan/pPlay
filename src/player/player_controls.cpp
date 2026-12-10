@@ -399,7 +399,8 @@ void Player::updateInfo() {
                 out << "\n    ";
                 if (!reader.id.empty()) out << reader.id << " ";
                 if (reader.start >= 0 || reader.end >= 0) {
-                    out << "[" << formatBytes(reader.start) << " – " << formatBytes(reader.end) << "]";
+                    out << "[pieces " << (reader.start >= 0 ? std::to_string(reader.start) : "—")
+                        << "–" << (reader.end >= 0 ? std::to_string(reader.end) : "—") << "]";
                 } else {
                     out << "—";
                 }
