@@ -75,12 +75,19 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     // The unused strips outside the shared UI/video viewport must be black.
     if (androidGlobalMarginsApplied) setClearColor(Color::Black);
 #endif
-#ifdef __ANDROID__
+#if defined(__ANDROID__)
     if (config->needsDpiScale()) {
         const Platform::InterfaceScales dpiScales = Platform::interfaceScales();
         config->getOption(OPT_UI_SCALE)->setFloat(dpiScales.main);
         config->getOption(OPT_OSD_SCALE)->setFloat(dpiScales.osd);
         config->getOption(OPT_MENU_SCALE)->setFloat(dpiScales.menu);
+        config->save();
+    }
+#elif defined(__SWITCH__)
+    if (config->needsDpiScale()) {
+        config->getOption(OPT_UI_SCALE)->setFloat(1.4f);
+        config->getOption(OPT_OSD_SCALE)->setFloat(1.2f);
+        config->getOption(OPT_MENU_SCALE)->setFloat(1.1f);
         config->save();
     }
 #endif

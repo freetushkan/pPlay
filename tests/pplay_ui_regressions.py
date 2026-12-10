@@ -72,3 +72,9 @@ assert "Platform::interfaceScales()" in main
 assert "AndroidDpiScale::forDpi(dpi)" in platform
 print("PASS Android layout always uses WindowInsets cutout/rounded-corner insets; manual margins are gone")
 print("PASS Android density JNI lookup feeds independent main, OSD and menu scale curves")
+assert "#elif defined(__SWITCH__)" in main
+assert 'config->getOption(OPT_UI_SCALE)->setFloat(1.4f);' in main
+assert 'config->getOption(OPT_OSD_SCALE)->setFloat(1.2f);' in main
+assert 'config->getOption(OPT_MENU_SCALE)->setFloat(1.1f);' in main
+assert "if (config->needsDpiScale())" in main
+print("PASS Switch first-run defaults set main=1.4, OSD=1.2 and menu=1.1")

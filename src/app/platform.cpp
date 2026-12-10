@@ -12,7 +12,6 @@
 
 #include "main.h"
 #include "platform.h"
-#include "android_dpi_scale.h"
 #include "desktop_window.h"
 #include "utility.h"
 
@@ -636,18 +635,19 @@ namespace pplay::Platform {
     }
 #endif
 
-    InterfaceScales interfaceScales() {
+    float interfaceScale() {
 #ifdef __ANDROID__
         const std::string density = callActivity("getDisplayDensity", "()Ljava/lang/String;");
         if (!density.empty()) {
             const float dpi = (float) std::atof(density.c_str());
             if (dpi > 0.0f) {
-                const auto scales = pplay::AndroidDpiScale::forDpi(dpi);
-                return {scales.main, scales.osd, scales.menu};
+                // Relative to the Android mdpi baseline; clamp extremes so TVs and
+                // unusually dense phones remain within a usable range.
+                return std::max(1.0f, std::min(1.5f, dpi / 240.0f));
             }
         }
 #endif
-        return {};
+        return 1.0f;
     }
 
     bool isAndroidTouchDevice() {
