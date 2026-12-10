@@ -27,18 +27,6 @@
 
 using namespace c2d;
 
-#ifdef __ANDROID__
-namespace {
-    void notifyDisplayMarginsRestart(Main *main, const std::string &option) {
-        if (option == OPT_ANDROID_SAFE_AREA ||
-            option == OPT_ANDROID_SAFE_MARGIN_LEFT ||
-            option == OPT_ANDROID_SAFE_MARGIN_RIGHT) {
-            main->getStatus()->show("Info", "Restart pPlay to apply display margins");
-        }
-    }
-}
-#endif
-
 MenuMainOptionsSubmenu::MenuMainOptionsSubmenu(Main *main, const c2d::FloatRect &rect, const std::string &_title,
                                                const std::vector<MenuItem> &items, const std::string &optionName,
                                                ValueType valueType, MenuType menuType, float minValue, float maxValue,
@@ -227,9 +215,6 @@ void MenuMainOptionsSubmenu::finishSliderChange() {
         syncEmbeddedPort(main->getConfig(), option_name);
         main->getConfig()->save();
         main->applyConfig();
-#ifdef __ANDROID__
-        notifyDisplayMarginsRestart(main, option_name);
-#endif
         restartEmbeddedService(option_name);
         return;
     }
@@ -299,9 +284,6 @@ bool MenuMainOptionsSubmenu::resetSliderToDefault() {
     syncEmbeddedPort(main->getConfig(), option_name);
     main->getConfig()->save();
     main->applyConfig();
-#ifdef __ANDROID__
-    notifyDisplayMarginsRestart(main, option_name);
-#endif
     restartEmbeddedService(option_name);
     refresh();
     return true;
@@ -1048,9 +1030,6 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             pplay::Utility::log(pplay::Utility::LogLevel::Info, "Options: " + option_name + " changed from " + oldValue
                                                                         + " to " + formatValue(getCurrentValue()));
             main->applyConfig();
-#ifdef __ANDROID__
-            notifyDisplayMarginsRestart(main, option_name);
-#endif
             restartEmbeddedService(option_name);
             refresh();
         }
@@ -1078,9 +1057,6 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                                 "Options: " + option_name + " changed from " + oldValue + " to " + option->getString());
         }
         main->applyConfig();
-#ifdef __ANDROID__
-        notifyDisplayMarginsRestart(main, option_name);
-#endif
         restartEmbeddedService(option_name);
         refresh();
         return;
@@ -1127,7 +1103,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
     std::string newValue = item->data_str.empty() ? item->name : item->data_str;
 #ifdef __ANDROID__
     if (option_name == OPT_ANDROID_SHOW_KEY_HINTS ||
-        option_name == OPT_ANDROID_TOUCH_MODE || option_name == OPT_ANDROID_SAFE_AREA) {
+        option_name == OPT_ANDROID_TOUCH_MODE) {
         option->setType(c2d::config::Option::Type::Integer);
         option->setInteger(std::atoi(newValue.c_str()));
         if (option_name == OPT_ANDROID_SHOW_KEY_HINTS) {

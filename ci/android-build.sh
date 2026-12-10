@@ -1,4 +1,6 @@
 #!/bin/bash -e
+# The workflow invokes this file with `bash`, so enforce the shebang's fail-fast behavior here too.
+set -e
 #
 # pPlay for Android (arm64-v8a, armeabi-v7a, Android 6+): the native dependencies from
 # mpv-android's build scripts (ffmpeg with MediaCodec, mpv, libass...), SDL2 and libpng added
@@ -173,6 +175,10 @@ TOOLCHAIN
 		-DCMAKE_BUILD_TYPE=Release
 	PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" PKG_CONFIG_SYSROOT_DIR="$prefix" \
 		make -C "$build" pplay -j"$(nproc)"
+	if [[ ! -s "$build/libpplay.so" ]]; then
+		echo "Error: pPlay native library was not produced for $abi: $build/libpplay.so" >&2
+		exit 1
+	fi
 
 	# the libraries of the APK stripped (kept whole in symbols/ for the crash logs)
 	jni="$ROOT/android/app/src/main/jniLibs/$abi"
@@ -183,6 +189,10 @@ TOOLCHAIN
 		"$NDK_BIN/llvm-strip" --strip-unneeded -o "$jni/$name" "$ROOT/symbols/$abi/$name"
 	done
 	cp "$NDK_SYSROOT/usr/lib/$triple/libc++_shared.so" "$jni/"
+	if [[ ! -s "$jni/libpplay.so" ]]; then
+		echo "Error: libpplay.so is missing from Android JNI packaging for $abi" >&2
+		exit 1
+	fi
 
 	# all the needed libraries there, or the system ones
 	system=" libc.so libm.so libdl.so liblog.so libandroid.so libGLESv1_CM.so libGLESv2.so libGLESv3.so libEGL.so "
