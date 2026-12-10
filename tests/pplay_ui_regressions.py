@@ -67,4 +67,8 @@ assert "Left screen edge margin" not in menu
 assert "Right screen edge margin" not in menu
 assert "getDisplayCutout()" in activity
 assert "getSafeInsetLeft()" in activity and "getSafeInsetRight()" in activity
+assert "public static String getDisplayDensity()" in activity
+assert "Platform::interfaceScales()" in main
+assert "AndroidDpiScale::forDpi(dpi)" in platform
 print("PASS Android layout always uses WindowInsets cutout/rounded-corner insets; manual margins are gone")
+print("PASS Android density JNI lookup feeds independent main, OSD and menu scale curves")

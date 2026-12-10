@@ -77,12 +77,10 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
 #endif
 #ifdef __ANDROID__
     if (config->needsDpiScale()) {
-        const float dpiScale = Platform::interfaceScale();
-        config->getOption(OPT_UI_SCALE)->setFloat(dpiScale);
-        config->getOption(OPT_OSD_SCALE)->setFloat(dpiScale);
-        // Keep the menu density in step with the interface while respecting its
-        // existing 0.8..1.5 range.
-        config->getOption(OPT_MENU_SCALE)->setFloat(std::max(0.8f, std::min(1.5f, dpiScale)));
+        const Platform::InterfaceScales dpiScales = Platform::interfaceScales();
+        config->getOption(OPT_UI_SCALE)->setFloat(dpiScales.main);
+        config->getOption(OPT_OSD_SCALE)->setFloat(dpiScales.osd);
+        config->getOption(OPT_MENU_SCALE)->setFloat(dpiScales.menu);
         config->save();
     }
 #endif
