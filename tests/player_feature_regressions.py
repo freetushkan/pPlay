@@ -13,6 +13,7 @@ def read(path: str) -> str:
 player = read("src/player/player.cpp")
 player_header = read("src/player/player.h")
 player_playback = read("src/player/player_playback.cpp")
+player_controls = read("src/player/player_controls.cpp")
 osd = read("src/player/player_osd.cpp")
 osd_header = read("src/player/player_osd.h")
 torrserve_h = read("src/net/torrserve.h")
@@ -33,8 +34,17 @@ assert "if (result.connectedSeeders >= 0)" in player_playback
 assert "std::isfinite(result.downloadBytesPerSecond)" in player_playback
 assert "statsCache = result;" not in player_playback
 assert "void Player::updateBufferingStatus()" in player_playback
-assert 'getString("paused-for-cache") == "yes"' in player_playback
+assert "mpv->isPausedForCache()" in player_playback
+assert 'getString("paused-for-cache") == "yes"' not in player_playback
 assert 'show("Wait", "Buffering", true)' in player_playback
+assert 'hideIfMessage("Buffering")' in player_playback
+status_box_h = read("src/ui/status_box.h")
+status_box = read("src/ui/status_box.cpp")
+assert "void hideIfMessage(const std::string &message);" in status_box_h
+assert "currentMessage == pplay::tr(message)" in status_box
+assert 'getDouble("demuxer-cache-duration", -1)' in player_controls
+assert "std::isfinite(cacheDuration) && cacheDuration >= 0.0" in player_controls
+assert 'out << "—";' in player_controls
 assert "pplay::RateFormat::bytesPerSecond(stats.downloadBytesPerSecond)" in osd
 assert "fetchTorrents(apiRoot(path), std::max(1, timeout), &ok, true)" in torrserve
 assert "if (!forceRefresh && cacheFresh)" in torrserve
@@ -93,6 +103,7 @@ assert "keys & (Input::A | Input::X)" in filer
 assert "void Player::updateMiniatureControls()" in player
 assert "miniatureMoveArrows" in player and "miniatureCorners" in player
 assert "miniatureExpandBack" not in player and "miniatureExpandIcon" not in player
+assert "miniatureExpandBack" not in player_header and "miniatureExpandIcon" not in player_header
 assert "miniatureCorners" in player_header
 assert "Move miniature" in read("src/filer/details_view.cpp")
 assert "case Action::MoveMiniature:" in filer

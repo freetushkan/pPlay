@@ -98,15 +98,14 @@ void Player::updatePlaybackStats() {
 }
 
 void Player::updateBufferingStatus() {
-    const bool buffering = mpv != nullptr && !mpv->isStopped()
-                           && mpv->getString("paused-for-cache") == "yes";
+    const bool buffering = mpv != nullptr && !mpv->isStopped() && mpv->isPausedForCache();
     if (buffering == bufferingStatusActive) return;
     bufferingStatusActive = buffering;
     if (main == nullptr || main->getStatus() == nullptr) return;
     if (buffering) {
         main->getStatus()->show("Wait", "Buffering", true);
     } else {
-        main->getStatus()->hide();
+        main->getStatus()->hideIfMessage("Buffering");
     }
 }
 

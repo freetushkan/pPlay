@@ -813,21 +813,17 @@ void Player::applyUiScale() {
     info_text->setCharacterSize(main->getFontSize(Main::FontSize::Medium));
     info_text->setLineSpacingModifier((int) (4 * sc.y));
     info_text->setPosition(20 * sc.x, 60 * sc.y);
-    const unsigned int arrowSize = static_cast<unsigned int>(std::round(64 * sc.y));
-    for (auto *arrow : miniatureMoveArrows) {
-        if (arrow != nullptr) {
-            arrow->setCharacterSize(arrowSize);
-            arrow->setOutlineThickness(std::max(1.0f, std::round(4 * sc.y)));
+    const unsigned int arrowSize = static_cast<unsigned int>(std::round(40 * sc.y));
+    const unsigned int cornerSize = static_cast<unsigned int>(std::round(72 * sc.y));
+    for (size_t i = 0; i < 4; ++i) {
+        if (miniatureMoveArrows[i] != nullptr) {
+            miniatureMoveArrows[i]->setCharacterSize(arrowSize);
+            miniatureMoveArrows[i]->setOutlineThickness(std::max(1.0f, std::round(4 * sc.y)));
         }
-    }
-    if (miniatureExpandBack != nullptr) {
-        const float side = std::round(88 * sc.y);
-        miniatureExpandBack->setSize(side, side);
-        miniatureExpandBack->setOutlineThickness(std::max(1.0f, std::round(4 * sc.y)));
-    }
-    if (miniatureExpandIcon != nullptr) {
-        miniatureExpandIcon->setCharacterSize(static_cast<unsigned int>(std::round(88 * sc.y)));
-        miniatureExpandIcon->setOutlineThickness(std::max(1.0f, std::round(4 * sc.y)));
+        if (miniatureCorners[i] != nullptr) {
+            miniatureCorners[i]->setCharacterSize(cornerSize);
+            miniatureCorners[i]->setOutlineThickness(std::max(1.0f, std::round(3 * sc.y)));
+        }
     }
 }
 

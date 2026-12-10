@@ -120,7 +120,8 @@ void StatusBox::applyAlpha() {
 void StatusBox::show(const std::string &type, const std::string &message, bool inf, bool drawNow) {
 
     SDL_LockMutex(mutex);
-    messageText->setString(pplay::tr(message));
+    currentMessage = pplay::tr(message);
+    messageText->setString(currentMessage);
     error = type == "Error";
     bool spinning = inf || type == "Wait";
     icon->setVisibility(spinning ? Visibility::Visible : Visibility::Hidden);
@@ -140,6 +141,15 @@ void StatusBox::show(const std::string &type, const std::string &message, bool i
 void StatusBox::hide() {
     clock->restart();
     infinite = false;
+}
+
+void StatusBox::hideIfMessage(const std::string &message) {
+    SDL_LockMutex(mutex);
+    if (currentMessage == pplay::tr(message)) {
+        clock->restart();
+        infinite = false;
+    }
+    SDL_UnlockMutex(mutex);
 }
 
 void StatusBox::onUpdate() {

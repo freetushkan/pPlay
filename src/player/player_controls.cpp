@@ -347,8 +347,15 @@ void Player::updateInfo() {
     }
     out << pplay::tr("Subtitles") << ": " << trackInfo("sub") << "\n";
     out.precision(1);
-    out << pplay::tr("Cache") << ": " << std::max(0.0, mpv->getDouble("demuxer-cache-duration", 0)) << " s, "
-        << mpv->getCacheSpeed() / 1048576.0 << " MB/s, " << pplay::tr("Speed") << ": ";
+    // A failed/temporarily unavailable property read is not an empty cache.
+    const double cacheDuration = mpv->getDouble("demuxer-cache-duration", -1);
+    out << pplay::tr("Cache") << ": ";
+    if (std::isfinite(cacheDuration) && cacheDuration >= 0.0) {
+        out << cacheDuration << " s";
+    } else {
+        out << "—";
+    }
+    out << ", " << mpv->getCacheSpeed() / 1048576.0 << " MB/s, " << pplay::tr("Speed") << ": ";
     out.precision(2);
     out << mpv->getSpeed();
     info_text->setString(out.str());
