@@ -67,7 +67,7 @@ jobs:
             CORE_SHA="3dae86488ce8eadccae20da631e9dedb949a73fa"
             CORE_SOURCE="P2Play strict typed tags and History endpoint"
           elif [[ "$SOURCE_BRANCH" == "feat/player-osd-network-stats" ]]; then
-            CORE_SHA="bb3d562082a66046f845e9e5ba288019e7b94576"
+            CORE_SHA="5e6647e524bfb7e4fb076da0b5b70ad751486fc6"
             CORE_SOURCE="P2Play v1 API with embedded owner-token identity patch"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
@@ -276,8 +276,10 @@ jobs:
             alien rpm debhelper patch
           pip3 install meson glad2 --break-system-packages
 
-          # Match the package-owned prefix permissions and avoid repeated pacman warnings.
+          # Keep /opt package-compatible while leaving the CI dependency cache writable by the runner.
           sudo chmod 755 /opt
+          sudo mkdir -p /opt/compiled_libs
+          sudo chown "$(id -un):$(id -gn)" /opt/compiled_libs
           sudo tee -a /etc/pacman.conf > /dev/null <<TEXT
           [pacbrew]
           SigLevel = Optional TrustAll
@@ -446,6 +448,8 @@ jobs:
           wget -nv https://github.com/ps5-payload-dev/pacbrew-repo/releases/download/${PS5_SDK_VERSION}/ps5-payload-dev.tar.gz
           sudo tar -xzf ps5-payload-dev.tar.gz -C /
           sudo chmod 755 /opt
+          sudo mkdir -p /opt/compiled_libs
+          sudo chown "$(id -un):$(id -gn)" /opt/compiled_libs
           echo "PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk" >> $GITHUB_ENV
 
           # Setup pacman packages
