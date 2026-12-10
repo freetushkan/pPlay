@@ -321,22 +321,14 @@ void Mpv::setQualityPreset(int preset) {
 }
 
 void Mpv::setSubPos(double pos) {
-    pos = std::round(pos * 10) / 10;
-    if (!isAvailable() || pos == lastSubPos) {
+    // MPV's sub-pos is a floating-point percentage. Keep the fractional
+    // percentage so a one-pixel change remains distinct even on 4K output.
+    if (!isAvailable() || std::fabs(pos - lastSubPos) < 1e-7) {
         return;
     }
-    if (!subPosInt && mpv_set_property(handle, "sub-pos", MPV_FORMAT_DOUBLE, &pos) == MPV_ERROR_PROPERTY_FORMAT) {
-        subPosInt = true;
+    if (mpv_set_property(handle, "sub-pos", MPV_FORMAT_DOUBLE, &pos) >= 0) {
+        lastSubPos = pos;
     }
-    if (subPosInt) {
-        int64_t value = std::lround(pos);
-        if (value == std::lround(lastSubPos)) {
-            lastSubPos = pos;
-            return;
-        }
-        mpv_set_property(handle, "sub-pos", MPV_FORMAT_INT64, &value);
-    }
-    lastSubPos = pos;
 }
 
 void Mpv::setSubFontSize(int size) {

@@ -14,6 +14,11 @@ int main() {
     near(fromBottomPixels(100.0f, 700.0f, 0.0f, 1000.0f), 90.0f);
     near(fromBottomPixels(250.0f, 700.0f, 0.0f, 1000.0f), 75.0f);
 
+    // One pixel remains representable as a fractional sub-pos on 4K output.
+    const float positionAtZero = fromBottomPixels(0.0f, 2160.0f, 0.0f, 2160.0f);
+    const float positionAtOne = fromBottomPixels(1.0f, 2160.0f, 0.0f, 2160.0f);
+    near(positionAtZero - positionAtOne, 100.0f / 2160.0f);
+
     // The OSD lifts only when the subtitle's lower edge is inside its bounds.
     near(fromBottomPixels(200.0f, 700.0f, 1.0f, 1000.0f), 70.0f);
     near(fromBottomPixels(300.0f, 700.0f, 1.0f, 1000.0f), 70.0f);
