@@ -798,3 +798,5 @@ Enter a numeric IPv4 address and port = Введите числовой IPv4-а�
 SOCKS5 username = Имя пользователя SOCKS5
 SOCKS5 password = Пароль SOCKS5
 Public DHT bootstrap nodes (host:port,...; empty = built-in list) = Публичные узлы DHT (host:port,...; пусто — встроенный список)
+Move miniature = Переместить миниатюру
+MPV buffer = Буфер MPV

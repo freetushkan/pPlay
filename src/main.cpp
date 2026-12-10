@@ -173,8 +173,8 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
 
     pplay::Utility::log(pplay::Utility::LogLevel::Debug, "Main: ui created");
 
-    showLast();
-    restoreSession();
+    showLast(false);
+    restoreSession(false);
     // Initial focus only: subsequent menu openings preserve the menu's own focus.
     menu_main->selectId(currentModuleIndex);
 }
@@ -611,9 +611,16 @@ void Main::onUpdate() {
     bool held = oldKeys != 0 && heldMs >= REPEAT_DELAY / 2;
 
     player->updateFrame();
-    if (pplayIo->updateEmbedded() && currentModuleIndex > 0 &&
-        pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(currentModuleIndex))->getString()) ==
-                pplay::Io::NetworkType::P2PlayEmbedded) {
+    const bool embeddedChanged = pplayIo->updateEmbedded();
+    if (startupP2PlayRestorePending) {
+        if (embeddedChanged && pplayIo->embeddedReady()) {
+            startupP2PlayRestorePending = false;
+            show(MenuType::Network, false);
+            restoreSession(false);
+        }
+    } else if (embeddedChanged && currentModuleIndex > 0 &&
+               pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(currentModuleIndex))->getString()) ==
+                       pplay::Io::NetworkType::P2PlayEmbedded) {
         filer->refresh();
     }
 

@@ -28,7 +28,11 @@ assert "DeviceType::TorrServe" in stats_gate and "DeviceType::P2Play" in stats_g
 assert "osd == nullptr || !osd->isShown()" in player_playback
 assert "new pplay::Worker(playbackStatsThread, this)" in player_playback
 assert "getPlaybackStats(path, timeout" in player_playback
-assert "statsRequestClock.getElapsedTime().asSeconds() < 4.0f" in player_playback
+assert "statsRequestClock.getElapsedTime().asSeconds() < 2.0f" in player_playback
+assert "pplay::RateFormat::bytesPerSecond(stats.downloadBytesPerSecond)" in osd
+assert "fetchTorrents(apiRoot(path), std::max(1, timeout), &ok, true)" in torrserve
+assert "if (!forceRefresh && cacheFresh)" in torrserve
+assert "if (!forceRefresh && refreshedWhileWaiting)" in torrserve
 assert "connected_seeders" in p2play and "download_speed" in p2play
 assert "getPlaybackStats(const std::string &filePath" in p2play_h
 assert "connectedSeeders" in torrserve and "downloadSpeed" in torrserve
@@ -80,7 +84,28 @@ assert "return std::find(excludedAudioPaths.begin(), excludedAudioPaths.end(), k
 filer = read("src/filer/filer.cpp")
 assert "keys & (Input::A | Input::X)" in filer
 assert "void Player::updateMiniatureControls()" in player
-assert "miniatureMoveArrows" in player and "miniatureExpandBack" in player
+assert "miniatureMoveArrows" in player and "miniatureCorners" in player
+assert "miniatureExpandBack" not in player and "miniatureExpandIcon" not in player
+assert "miniatureCorners" in player_header
+assert "Move miniature" in read("src/filer/details_view.cpp")
+assert "case Action::MoveMiniature:" in filer
+assert "player->moveMiniature(-step, 0.0f)" in filer
+assert "player->moveMiniature(step, 0.0f)" in filer
+assert "player->moveMiniature(0.0f, -step)" in filer
+assert "player->moveMiniature(0.0f, step)" in filer
+assert "SDL_CONTROLLERTOUCHPADMOTION" in read("src/app/input_map.cpp")
+assert "setPanelRect" in read("src/filer/details_view.cpp")
+assert "detailsPanelFullWidth * 0.7f" in filer
+assert "detailsScrim->setFillColor" in filer
+assert "player->setFullscreen(true)" in filer
+io_source = read("src/app/io.cpp")
+mpv_source = read("src/player/mpv.cpp")
+network_menu = read("src/menus/menu_main.cpp")
+assert "return 6;" in io_source
+assert "std::max(5, megabytes)" in mpv_source
+assert '" buffer"' in network_menu
+assert "key + \" buffer\"" in network_menu
+assert "case 16: // MPV demux buffer for ordinary network streams" in read("src/app/pplay_config.cpp")
 assert "miniaturePosition.x = -inset" in player
 assert "miniaturePosition.x = minX + inset" in player
 

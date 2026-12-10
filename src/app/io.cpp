@@ -487,7 +487,9 @@ int Io::mpvBuffer(const std::string &url) {
     if (device == DeviceType::Smb || type == NetworkType::Smb || type == NetworkType::P2PlayEmbedded ||
         isEmbeddedNetwork(url) || c2d::Utility::startWith(url, "smb://") ||
         c2d::Utility::startWith(url, "smb2://")) {
-        return 10;
+        // SMB and the embedded P2Play engine have their own buffers. Keep MPV's
+        // demux cache small and intentionally hidden from the per-network setting.
+        return 6;
     }
     const int index = findNetwork(url, false);
     if (index > 0 && config != nullptr) {

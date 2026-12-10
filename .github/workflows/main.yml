@@ -850,15 +850,15 @@ jobs:
           git clone --depth 1 -b "$PNG_TAG" https://github.com/pnggroup/libpng.git "$RUNNER_TEMP/libpng"
           git clone --depth 1 -b "$GLM_TAG" https://github.com/g-truc/glm.git "$RUNNER_TEMP/glm"
 
-      - name: Cache Android native dependency prefix
-        uses: actions/cache@v6
+      - name: Restore Android native dependency prefix
+        id: android-native-prefix-cache
+        uses: actions/cache/restore@v6
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/mpv-android/buildscripts/prefix
-          # v3 is pinned to MPV_ANDROID_REV, SDL_TAG and PNG_TAG; bump only if
+          # v4 is pinned to MPV_ANDROID_REV, SDL_TAG and PNG_TAG; bump only if
           # cached native prefix contents or their build recipe change.
-          save-always: true
-          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-v3
+          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-v4
 
       - name: Restore embedded P2Play Boost headers cache
         id: p2play-boost-cache
@@ -889,6 +889,14 @@ jobs:
             export ANDROID_KEYSTORE="$RUNNER_TEMP/pplay.keystore"
           fi
           bash ci/android-build.sh "$RUNNER_TEMP/mpv-android" "$RUNNER_TEMP/SDL" "$RUNNER_TEMP/libpng" "$RUNNER_TEMP/glm"
+
+      - name: Save Android native dependency prefix
+        if: steps.android-native-prefix-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/mpv-android/buildscripts/prefix
+          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-v4
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

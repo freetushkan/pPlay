@@ -756,3 +756,5 @@ Enter a numeric IPv4 address and port = Enter a numeric IPv4 address and port
 SOCKS5 username = SOCKS5 username
 SOCKS5 password = SOCKS5 password
 Public DHT bootstrap nodes (host:port,...; empty = built-in list) = Public DHT bootstrap nodes (host:port,...; empty = built-in list)
+Move miniature = Move miniature
+MPV buffer = MPV buffer

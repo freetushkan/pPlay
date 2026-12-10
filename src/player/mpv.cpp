@@ -351,5 +351,5 @@ void Mpv::setCache(int megabytes) {
     }
     // The old seconds control never changed this fixed read-ahead horizon.
     mpv_set_property_string(handle, "cache-secs", std::to_string(CACHE_SECS_ALL).c_str());
-    mpv_set_property_string(handle, "demuxer-max-bytes", (std::to_string(std::max(10, megabytes)) + "MiB").c_str());
+    mpv_set_property_string(handle, "demuxer-max-bytes", (std::to_string(std::max(5, megabytes)) + "MiB").c_str());
 }

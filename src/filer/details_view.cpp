@@ -737,11 +737,18 @@ DetailsView::Action DetailsView::onPointerUp(const Vector2f &) {
     return Action::None;
 }
 
+void DetailsView::setPanelRect(const FloatRect &rect) {
+    setPosition(rect.left, rect.top);
+    setSize(rect.width, rect.height);
+    layout();
+}
+
 void DetailsView::setFocused(bool value) {
     if (focused == value) {
         return;
     }
     focused = value;
+    main->getFiler()->setDetailsPanelFocus(value);
     // A docked miniature stays opposite the active side panel; free placement is untouched.
     main->getPlayer()->alignMiniatureWithPanel(focused);
     // marks changed meanwhile: listed again
@@ -830,6 +837,7 @@ void DetailsView::updateHints() {
         }
         if (playing) {
             add(Input::X, "Player", Action::Player);
+            add(0, "Move miniature", Action::MoveMiniature);
         }
         add(Input::B, "Back", Action::Files);
         if (resettable) {
@@ -912,6 +920,7 @@ void DetailsView::updateHints() {
         add(Input::Left, "Menu", Action::Menu);
         if (playing) {
             add(Input::X, "Player", Action::Player);
+            add(0, "Move miniature", Action::MoveMiniature);
         }
         if (resettable) {
             add(Input::Y, "Reset progress", Action::Reset);

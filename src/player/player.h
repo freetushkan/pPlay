@@ -375,9 +375,8 @@ private:
 
     c2d::Text *info_text = nullptr;
     c2d::C2DClock infoClock;
-    c2d::RectangleShape *miniatureExpandBack = nullptr;
-    c2d::Text *miniatureExpandIcon = nullptr;
     c2d::Text *miniatureMoveArrows[4] = {nullptr, nullptr, nullptr, nullptr};
+    c2d::Text *miniatureCorners[4] = {nullptr, nullptr, nullptr, nullptr};
 
     MenuVideoSubmenu *menuVideoStreams = nullptr;
     MenuVideoSubmenu *menuAudioStreams = nullptr;

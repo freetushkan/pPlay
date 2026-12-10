@@ -18,6 +18,7 @@
 #include "input_map.h"
 #include "pointer_transform.h"
 #include "pplay_config.h"
+#include "format_rate.h"
 
 using namespace c2d;
 
@@ -466,7 +467,7 @@ void PlayerOSD::updateChips() {
         const std::string seeds = stats.connectedSeeders >= 0
             ? std::to_string(stats.connectedSeeders) : "—";
         const std::string download = stats.downloadBytesPerSecond >= 0
-            ? pplay::Utility::formatSize(static_cast<uint64_t>(stats.downloadBytesPerSecond)) + "/s" : "—";
+            ? pplay::RateFormat::bytesPerSecond(stats.downloadBytesPerSecond) : "—";
         labels.push_back(pplay::tr("Seeds") + " " + seeds + " · ↓ " + download);
     }
     double speed = mpv->getSpeed();

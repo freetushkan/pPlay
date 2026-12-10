@@ -932,3 +932,38 @@ assert 'Mouse touch emulation = Mouse touch emulation' in read("data/common/romf
 assert 'Mouse touch emulation = Эмуляция касаний мышью' in read("data/common/romfs/lang/ru.lang")
 assert 'Left mouse button follows the touch and swipe input route; right mouse button goes Back = Left mouse button follows the touch and swipe input route; right mouse button goes Back' in read("data/common/romfs/lang/en.lang")
 assert 'Left mouse button follows the touch and swipe input route; right mouse button goes Back = ЛКМ использует маршрут сенсорного ввода и свайпов, ПКМ выполняет команду «Назад»' in read("data/common/romfs/lang/ru.lang")
+
+
+# Constructor-time location/session restoration must not show a modal or flip
+# the renderer before its main loop starts. User-initiated module switches retain
+# the default true argument.
+main_modules = read("src/main_modules.cpp")
+filer_header = read("src/filer/filer.h")
+assert "showLast(false);" in main and "restoreSession(false);" in main
+assert "void Main::showLast(bool showWaitOverlay)" in main_modules
+assert "void Main::show(MenuType type, bool showWaitOverlay)" in main_modules
+assert "void Main::restoreSession(bool showWaitOverlay)" in main_modules
+assert "virtual bool getDir(const std::string &path, bool showWaitOverlay = true);" in filer_header
+assert "bool Filer::getDir(const std::string &p, bool showWaitOverlay)" in filer
+get_dir = filer[filer.find("bool Filer::getDir("):]
+assert "showWaitOverlay && waitForP2PlayCatalog" in get_dir
+assert "filer->getDir(dirPath, showWaitOverlay)" in main_modules
+restore_start = main_modules.index("void Main::restoreSession(bool showWaitOverlay)")
+restore_end = main_modules.index("\n}\n", restore_start)
+restore_body = main_modules[restore_start:restore_end]
+assert "filer->getDir(resumeDir, showWaitOverlay)" in restore_body
+assert "filer->getDir(listPath, showWaitOverlay)" in restore_body
+print("PASS startup P2Play restore suppresses the modal; explicit module navigation still enables it")
+
+# The default module restore branch must propagate the constructor opt-out too.
+assert "show(currentModuleIndex > 0 ? MenuType::Network : MenuType::Local, showWaitOverlay);" in main_modules
+
+
+# Built-in P2Play startup is deferred until the embedded worker is ready, so
+# construction and the first rendered frame never wait on the network engine.
+assert "startupP2PlayRestorePending = true;" in main_modules
+assert "if (startupP2PlayRestorePending && !showWaitOverlay) return;" in main_modules
+assert "const bool embeddedChanged = pplayIo->updateEmbedded();" in main
+assert "if (embeddedChanged && pplayIo->embeddedReady())" in main
+assert "show(MenuType::Network, false);" in main
+assert "restoreSession(false);" in main

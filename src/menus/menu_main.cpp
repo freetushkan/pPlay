@@ -427,7 +427,7 @@ void MenuMain::addNetworkMenus(int i, bool showEngineSettings, bool showUserMana
     parents[name] = "Networks";
     std::vector<MenuItem> items;
     for (const char *suffix: {" type", " instance", " name", " url", " user", " password", " owner password", " token",
-                              " port", " loopback", " timeout", " tls", " sync", " smb", " search", " users", " share", " up", " down", " delete"}) {
+                              " port", " loopback", " timeout", " tls", " sync", " buffer", " smb", " search", " users", " share", " up", " down", " delete"}) {
 #ifndef __SMB2__
         if (std::string(suffix) == " smb") continue;
 #endif
@@ -987,6 +987,8 @@ void MenuMain::updateNetworkLabels() {
                     button->item.label = pplay::tr("Certificate check");
                 } else if (button->item.name == key + " sync") {
                     button->item.label = pplay::tr("Synchronization");
+                } else if (button->item.name == key + " buffer") {
+                    button->item.label = pplay::tr("MPV buffer");
                 } else if (button->item.name == key + " smb") {
                     button->item.label = pplay::tr("SMB buffer");
                 } else if (button->item.name == key + " up") {

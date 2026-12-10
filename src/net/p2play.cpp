@@ -2230,7 +2230,8 @@ namespace pplay::P2Play {
                 std::string label = title;
                 if (!torrent.marks.empty()) label += "  [" + pplay::tr(torrent.marks) + "]";
                 files.push_back(directory(label,
-                    virtualPath(context, {".p2play", "library", torrent.hash, title})));
+                    virtualPath(context, {".p2play", "library", torrent.hash, title}),
+                    static_cast<uint64_t>(std::max<int64_t>(0, torrent.size))));
             }
             return files;
         }

@@ -589,7 +589,8 @@ namespace {
         return torrents;
     }
 
-    std::vector<Torrent> fetchTorrents(const std::string &root, int timeout, bool *ok);
+    std::vector<Torrent> fetchTorrents(const std::string &root, int timeout, bool *ok,
+                                          bool forceRefresh = false);
 
     bool refused(const std::string &root) {
         std::lock_guard<std::mutex> lock(g_cacheMutex);
@@ -605,11 +606,12 @@ namespace {
         return torrents;
     }
 
-    std::vector<Torrent> fetchTorrents(const std::string &root, int timeout, bool *ok) {
+    std::vector<Torrent> fetchTorrents(const std::string &root, int timeout, bool *ok, bool forceRefresh) {
         std::vector<Torrent> torrents;
         bool failed = false;
         *ok = false;
-        if (cachedTorrents(root, &torrents, &failed)) {
+        const bool cacheFresh = cachedTorrents(root, &torrents, &failed);
+        if (!forceRefresh && cacheFresh) {
             *ok = true;
             return torrents;
         }
@@ -626,8 +628,9 @@ namespace {
         struct FetchCounter {
             ~FetchCounter() { g_torrentsFetching.fetch_sub(1); }
         } fetchCounter;
-        // asked by another thread meanwhile
-        if (cachedTorrents(root, &torrents, &failed)) {
+        // Another thread may have refreshed while this caller waited for the fetch lock.
+        const bool refreshedWhileWaiting = cachedTorrents(root, &torrents, &failed);
+        if (!forceRefresh && refreshedWhileWaiting) {
             *ok = true;
             return torrents;
         }
@@ -1308,7 +1311,7 @@ namespace pplay::TorrServe {
         *stats = PlaybackStats{};
         error->clear();
         bool ok = false;
-        fetchTorrents(apiRoot(path), std::max(1, timeout), &ok);
+        fetchTorrents(apiRoot(path), std::max(1, timeout), &ok, true);
         if (!ok) {
             *error = "TorrServer status is not available";
             return false;

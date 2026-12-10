@@ -122,23 +122,33 @@ Filer::Filer(Main *m, const std::string &path, const c2d::FloatRect &rect) : Rec
     Filer::setSize(main->getSize().x, main->getScaling().y);
     Vector2f size;
     size = {rect.width, rect.height - (16 * m->getScaling().y)};
-    float panelWidth = size.x * 0.4f;
+    float panelWidth = size.x * 0.3f;
     listWidth = size.x - panelWidth;
+    detailsPanelBaseWidth = panelWidth;
+    detailsPanelWidth = panelWidth;
+    detailsPanelX = listWidth;
     const float inset = 8 * m->getScaling().y;
     float crumbHeight = std::round(44 * m->getScaling().y);
+    detailsPanelFullWidth = size.x;
+    detailsPanelHeight = size.y - crumbHeight;
+    detailsPanelCardHeight = rect.height - crumbHeight - inset;
+    detailsPanelCrumbHeight = crumbHeight;
+    detailsPanelInset = inset;
     auto *listCard = new RoundRect({listWidth - 2 * inset, rect.height - crumbHeight - inset},
                                       13 * m->getScaling().y);
     listCard->setPosition(inset, crumbHeight);
     listCard->setFillColor(COLOR_SURFACE);
     Filer::add(listCard);
 
-    auto *detailsCard = new RoundRect({panelWidth - 2 * inset, rect.height - crumbHeight - inset},
-                                      13 * m->getScaling().y);
+    detailsCard = new RoundRect({panelWidth - 2 * inset, rect.height - crumbHeight - inset},
+                                13 * m->getScaling().y);
     detailsCard->setPosition(listWidth + inset, crumbHeight);
     detailsCard->setFillColor(COLOR_SURFACE);
+    detailsCard->setLayer(10);
     Filer::add(detailsCard);
 
     details = new DetailsView(main, {listWidth, crumbHeight, panelWidth, size.y - crumbHeight});
+    details->setLayer(11);
     probe = new MediaProbe();
     Filer::add(details);
 
@@ -177,6 +187,13 @@ Filer::Filer(Main *m, const std::string &path, const c2d::FloatRect &rect) : Rec
         items.emplace_back(new FilerItem(main, {0, item_height * (float) (i - 1), rowWidth, item_height}));
         list->add(items.back());
     }
+
+    detailsScrim = new RectangleShape({listWidth, detailsPanelHeight});
+    detailsScrim->setPosition(0, crumbHeight);
+    detailsScrim->setFillColor(Color(0, 0, 0, 0));
+    detailsScrim->setVisibility(Visibility::Hidden, false);
+    detailsScrim->setLayer(5);
+    Filer::add(detailsScrim);
 
     cover = new RectangleShape({rect.width, rect.height});
     cover->setFillColor(COLOR_BG);
@@ -728,8 +745,12 @@ bool Filer::onInput(c2d::Input::Player *players) {
     }
 
     if (player->isMiniatureSelected()) {
-        // Position changes are pointer-only; controllers still select/open the player.
-        if (keys & (Input::A | Input::X)) player->setFullscreen(true);
+        const float step = std::max(16.0f, main->getSize().x * 0.015f);
+        if (keys & Input::Left) player->moveMiniature(-step, 0.0f);
+        else if (keys & Input::Right) player->moveMiniature(step, 0.0f);
+        else if (keys & Input::Up) player->moveMiniature(0.0f, -step);
+        else if (keys & Input::Down) player->moveMiniature(0.0f, step);
+        else if (keys & (Input::A | Input::X)) player->setFullscreen(true);
         else if (keys & Input::B) player->deselectMiniature();
         return true;
     }
@@ -863,7 +884,7 @@ void Filer::run(DetailsView::Action action) {
             } else if (pplay::Utility::isMedia(selection)) {
                 if (!player->getMpv()->isStopped()
                     && pplay::Saved::originalOf(player->getFile().path) == pplay::Saved::originalOf(selection.path)) {
-                    player->selectMiniature();
+                    player->setFullscreen(true);
                 } else if (pplay::Offline::isOffline(selection.path) && pplay::Saved::localCopy(selection.path).empty()) {
                     main->getStatus()->show("Error", pplay::tr("Offline: the file is not accessible"));
                 } else {
@@ -893,8 +914,11 @@ void Filer::run(DetailsView::Action action) {
             break;
         case Action::Player:
             if (!player->getMpv()->isStopped() && !player->isFullscreen()) {
-                // Keep Details focused: the selected miniature intercepts its own
-                // directional controls, and remains docked opposite this panel.
+                player->setFullscreen(true);
+            }
+            break;
+        case Action::MoveMiniature:
+            if (!player->getMpv()->isStopped() && !player->isFullscreen()) {
                 player->selectMiniature();
             }
             break;
@@ -1795,12 +1819,64 @@ void Filer::onUpdate() {
             highlight->setVisibility(Visibility::Visible, true);
         }
     }
+    updateDetailsPanel();
+
     // the panel focused: dimmed
     highlight->setFillColor(COLOR_HIGHLIGHT, details->isFocused() ? 25 : 60);
     highlight->setCursorColor(details->isFocused() ? COLOR_GRAY : COLOR_ACCENT);
     scrollBar->setFillColor(details->isFocused() ? Color(255, 255, 255, 60) : COLOR_ACCENT);
 
     C2DObject::onUpdate();
+}
+
+
+void Filer::setDetailsPanelFocus(bool focused) {
+    if (details == nullptr || detailsCard == nullptr || detailsScrim == nullptr) return;
+    const float targetWidth = focused ? detailsPanelFullWidth * 0.7f : detailsPanelBaseWidth;
+    const float targetX = focused ? detailsPanelFullWidth - targetWidth : listWidth;
+    const float targetAlpha = focused ? 108.0f : 0.0f;
+    if (!detailsPanelTweening && detailsPanelTargetFocused == focused) return;
+
+    updateDetailsPanel();
+    detailsPanelFromWidth = detailsPanelWidth;
+    detailsPanelFromX = detailsPanelX;
+    detailsPanelFromAlpha = detailsPanelScrimAlpha;
+    detailsPanelTargetWidth = targetWidth;
+    detailsPanelTargetX = targetX;
+    detailsPanelTargetAlpha = targetAlpha;
+    detailsPanelTargetFocused = focused;
+    detailsPanelTweenClock.restart();
+    detailsPanelTweening = true;
+}
+
+void Filer::updateDetailsPanel() {
+    if (details == nullptr || detailsCard == nullptr) return;
+    if (detailsPanelTweening) {
+        const float t = std::min(1.0f, detailsPanelTweenClock.getElapsedTime().asSeconds() / 0.30f);
+        const float eased = t * t * (3.0f - 2.0f * t);
+        detailsPanelWidth = detailsPanelFromWidth + (detailsPanelTargetWidth - detailsPanelFromWidth) * eased;
+        detailsPanelX = detailsPanelFromX + (detailsPanelTargetX - detailsPanelFromX) * eased;
+        detailsPanelScrimAlpha = detailsPanelFromAlpha + (detailsPanelTargetAlpha - detailsPanelFromAlpha) * eased;
+        if (t >= 1.0f) {
+            detailsPanelTweening = false;
+            detailsPanelWidth = detailsPanelTargetWidth;
+            detailsPanelX = detailsPanelTargetX;
+            detailsPanelScrimAlpha = detailsPanelTargetAlpha;
+        }
+    }
+
+    detailsCard->setPosition(detailsPanelX + detailsPanelInset, detailsPanelCrumbHeight);
+    detailsCard->setSize(std::max(1.0f, detailsPanelWidth - 2.0f * detailsPanelInset),
+                         std::max(1.0f, detailsPanelCardHeight));
+    if (std::fabs(detailsPanelAppliedWidth - detailsPanelWidth) > 0.25f ||
+        std::fabs(detailsPanelAppliedX - detailsPanelX) > 0.25f) {
+        details->setPanelRect({detailsPanelX, detailsPanelCrumbHeight, detailsPanelWidth, detailsPanelHeight});
+        detailsPanelAppliedWidth = detailsPanelWidth;
+        detailsPanelAppliedX = detailsPanelX;
+    }
+    detailsScrim->setSize(listWidth, std::max(1.0f, detailsPanelHeight));
+    detailsScrim->setFillColor(Color(0, 0, 0, static_cast<uint8_t>(std::lround(detailsPanelScrimAlpha))));
+    detailsScrim->setVisibility(detailsPanelScrimAlpha > 0.5f ? Visibility::Visible : Visibility::Hidden, false);
 }
 
 Filer::~Filer() {

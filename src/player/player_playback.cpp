@@ -72,7 +72,7 @@ void Player::updatePlaybackStats() {
     if (osd == nullptr || !osd->isShown()) return;
     if (statsWorker != nullptr) return;
     if (statsLastRequestPath == path && statsRequestClockStarted &&
-        statsRequestClock.getElapsedTime().asSeconds() < 4.0f) {
+        statsRequestClock.getElapsedTime().asSeconds() < 2.0f) {
         return;
     }
 

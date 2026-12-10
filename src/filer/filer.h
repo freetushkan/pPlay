@@ -29,6 +29,8 @@ class AddToPlaylistDialog;
 class FilerContextDialog;
 struct DialogItem;
 
+class RoundRect;
+
 class Filer : public c2d::Rectangle {
 
 public:
@@ -41,7 +43,7 @@ public:
     void requestMediaProbe(const MediaFile &file);
     long mediaDuration(const std::string &path) const;
 
-    virtual bool getDir(const std::string &path);
+    virtual bool getDir(const std::string &path, bool showWaitOverlay = true);
 
     virtual std::string getPath();
 
@@ -59,6 +61,7 @@ public:
     int getSelectionIndex() const { return item_index; }
 
     bool isDetailsFocused() const { return details != nullptr && details->isFocused(); }
+    void setDetailsPanelFocus(bool focused);
     bool isSelectionPressActive() const { return selectPress.active; }
     bool isSelectionPressConsumed() const { return selectPress.longPressTriggered; }
 
@@ -194,12 +197,25 @@ private:
 
     void placeItems();
     void scrollList(float delta);
+    void updateDetailsPanel();
     std::vector<MediaFile> files;
     // the listed directories pictures (PosterLoader urls)
     std::map<std::string, std::string> folderCovers;
     Highlight *highlight;
     c2d::RectangleShape *scrollBar = nullptr;
     DetailsView *details = nullptr;
+    RoundRect *detailsCard = nullptr;
+    c2d::RectangleShape *detailsScrim = nullptr;
+    float detailsPanelBaseWidth = 0.0f;
+    float detailsPanelFullWidth = 0.0f, detailsPanelHeight = 0.0f, detailsPanelCardHeight = 0.0f;
+    float detailsPanelCrumbHeight = 0.0f, detailsPanelInset = 0.0f;
+    float detailsPanelWidth = 0.0f, detailsPanelX = 0.0f;
+    float detailsPanelFromWidth = 0.0f, detailsPanelFromX = 0.0f;
+    float detailsPanelTargetWidth = 0.0f, detailsPanelTargetX = 0.0f;
+    float detailsPanelAppliedWidth = -1.0f, detailsPanelAppliedX = -1.0f;
+    float detailsPanelScrimAlpha = 0.0f, detailsPanelFromAlpha = 0.0f, detailsPanelTargetAlpha = 0.0f;
+    bool detailsPanelTargetFocused = false, detailsPanelTweening = false;
+    c2d::C2DClock detailsPanelTweenClock;
     FilerContextDialog *contextMenu = nullptr;
     AddToPlaylistDialog *addToPlaylistDialog = nullptr;
     MediaFile addToPlaylistFile;

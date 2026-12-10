@@ -43,6 +43,7 @@ public:
         Panel,
         Files,
         Player,
+        MoveMiniature,
         Reset,
         StartOver,
         Watched,
@@ -90,6 +91,7 @@ public:
     bool isFocused() const { return focused; }
 
     void setFocused(bool focused);
+    void setPanelRect(const c2d::FloatRect &rect);
 
     struct ContextAction {
         Action action = Action::None;

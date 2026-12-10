@@ -98,8 +98,10 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
     // Miniature movement affordances: four inward-pointing arrows and a central
     // maximize square. They are children of Player, so they scale with the preview.
     const float uiScale = main->getScaling().y;
-    const char *arrows[] = {"↖", "↗", "↙", "↘"};
-    const unsigned int arrowSize = static_cast<unsigned int>(std::round(64 * uiScale));
+    const char *arrows[] = {"↑", "→", "↓", "←"};
+    const char *corners[] = {"⌜", "⌝", "⌞", "⌟"};
+    const unsigned int arrowSize = static_cast<unsigned int>(std::round(40 * uiScale));
+    const unsigned int cornerSize = static_cast<unsigned int>(std::round(72 * uiScale));
     for (size_t i = 0; i < 4; ++i) {
         miniatureMoveArrows[i] = new Text(arrows[i], arrowSize, main->getFont());
         miniatureMoveArrows[i]->setOrigin(Origin::Center);
@@ -109,24 +111,16 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
         miniatureMoveArrows[i]->setVisibility(Visibility::Hidden, false);
         miniatureMoveArrows[i]->setLayer(4);
         add(miniatureMoveArrows[i]);
-    }
-    miniatureExpandBack = new RectangleShape({std::round(88 * uiScale), std::round(88 * uiScale)});
-    miniatureExpandBack->setOrigin(Origin::Center);
-    miniatureExpandBack->setFillColor(Color(0, 0, 0, 180));
-    miniatureExpandBack->setOutlineColor(COLOR_FONT);
-    miniatureExpandBack->setOutlineThickness(std::max(1.0f, std::round(4 * uiScale)));
-    miniatureExpandBack->setVisibility(Visibility::Hidden, false);
-    miniatureExpandBack->setLayer(4);
-    add(miniatureExpandBack);
 
-    miniatureExpandIcon = new Text("□", static_cast<unsigned int>(std::round(88 * uiScale)), main->getFont());
-    miniatureExpandIcon->setOrigin(Origin::Center);
-    miniatureExpandIcon->setFillColor(COLOR_FONT);
-    miniatureExpandIcon->setOutlineColor(COLOR_GRAY_DARK);
-    miniatureExpandIcon->setOutlineThickness(std::max(1.0f, std::round(4 * uiScale)));
-    miniatureExpandIcon->setVisibility(Visibility::Hidden, false);
-    miniatureExpandIcon->setLayer(5);
-    add(miniatureExpandIcon);
+        miniatureCorners[i] = new Text(corners[i], cornerSize, main->getFont());
+        miniatureCorners[i]->setOrigin(Origin::Center);
+        miniatureCorners[i]->setFillColor(COLOR_FONT);
+        miniatureCorners[i]->setOutlineColor(COLOR_GRAY_DARK);
+        miniatureCorners[i]->setOutlineThickness(std::max(1.0f, std::round(3 * uiScale)));
+        miniatureCorners[i]->setVisibility(Visibility::Hidden, false);
+        miniatureCorners[i]->setLayer(5);
+        add(miniatureCorners[i]);
+    }
 
     updateMiniatureControls();
 }
@@ -691,27 +685,28 @@ void Player::snapMiniatureToNearestEdge() {
 }
 
 void Player::updateMiniatureControls() {
-    if (miniatureExpandBack == nullptr || miniatureExpandIcon == nullptr) return;
     const Vector2f size = getSize();
-    const float xInset = std::max(20.0f, size.x * 0.13f);
-    const float yInset = std::max(20.0f, size.y * 0.16f);
-    const float left = xInset;
-    const float right = std::max(left, size.x - xInset);
-    const float top = yInset;
-    const float bottom = std::max(top, size.y - yInset);
-    const Vector2f positions[] = {
-        {left, top}, {right, top}, {left, bottom}, {right, bottom}
+    const float inset = 18.0f * main->getScaling().y;
+    const float outside = 26.0f * main->getScaling().y;
+    // The arrows sit beyond the four thumbnail edges; the corner glyphs form
+    // a viewfinder frame around the image instead of a maximize button over it.
+    const Vector2f arrowPositions[] = {
+        {size.x / 2.0f, -outside},
+        {size.x + outside, size.y / 2.0f},
+        {size.x / 2.0f, size.y + outside},
+        {-outside, size.y / 2.0f}
+    };
+    const Vector2f cornerPositions[] = {
+        {inset, inset}, {size.x - inset, inset},
+        {inset, size.y - inset}, {size.x - inset, size.y - inset}
     };
     const bool shown = miniatureSelected && !fullscreen && isVisible() && !mpv->isStopped();
     for (size_t i = 0; i < 4; ++i) {
-        miniatureMoveArrows[i]->setPosition(positions[i].x, positions[i].y);
+        miniatureMoveArrows[i]->setPosition(arrowPositions[i].x, arrowPositions[i].y);
         miniatureMoveArrows[i]->setVisibility(shown ? Visibility::Visible : Visibility::Hidden, false);
+        miniatureCorners[i]->setPosition(cornerPositions[i].x, cornerPositions[i].y);
+        miniatureCorners[i]->setVisibility(shown ? Visibility::Visible : Visibility::Hidden, false);
     }
-    const Vector2f center{size.x / 2.0f, size.y / 2.0f};
-    miniatureExpandBack->setPosition(center.x, center.y);
-    miniatureExpandIcon->setPosition(center.x, center.y);
-    miniatureExpandBack->setVisibility(shown ? Visibility::Visible : Visibility::Hidden, false);
-    miniatureExpandIcon->setVisibility(shown ? Visibility::Visible : Visibility::Hidden, false);
 }
 
 void Player::alignMiniatureWithPanel(bool detailsFocused) {
