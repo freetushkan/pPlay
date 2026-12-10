@@ -5,7 +5,8 @@
 #include <string>
 #include <vector>
 
-namespace pplay {\n
+namespace pplay {
+
 constexpr bool shouldPollPlaybackStats(bool osdVisible, bool infoVisible) noexcept {
     return osdVisible || infoVisible;
 }
