@@ -76,20 +76,20 @@ int main() {
     // startup watchdog alive, but a source that stops filling must eventually recover
     // through the normal reload path instead of showing an endless buffering spinner.
     watchdog.reset(0.0);
-    result = sample(watchdog, -1.0, -1, true, true, true, 0.0, 0.0, 8.0);
+    result = sample(watchdog, -1.0, -1, true, false, true, 0.0, 0.0, 8.0);
     assert(result.valid && result.buffering && !result.stalled);
-    result = sample(watchdog, -1.0, -1, true, true, true, 0.25, 3.0, 8.0);
+    result = sample(watchdog, -1.0, -1, true, false, true, 0.25, 3.0, 8.0);
     assert(result.valid && result.buffering && !result.stalled);
-    result = sample(watchdog, -1.0, -1, true, true, true, 0.40, 6.0, 8.0);
+    result = sample(watchdog, -1.0, -1, true, false, true, 0.40, 6.0, 8.0);
     assert(result.valid && result.buffering && !result.stalled);
-    result = sample(watchdog, -1.0, -1, true, true, true, 0.40, 13.9, 8.0);
+    result = sample(watchdog, -1.0, -1, true, false, true, 0.40, 13.9, 8.0);
     assert(result.valid && result.buffering && !result.stalled);
-    result = sample(watchdog, -1.0, -1, true, true, true, 0.40, 14.0, 8.0);
+    result = sample(watchdog, -1.0, -1, true, false, true, 0.40, 14.0, 8.0);
     assert(result.valid && result.stalled && !result.buffering);
 
     // Resetting for a new file must not carry the previous startup buffer state.
     watchdog.reset(0.0);
-    result = sample(watchdog, -1.0, -1, true, true, true, 0.0, 0.0, 20.0);
+    result = sample(watchdog, -1.0, -1, true, false, true, 0.0, 0.0, 20.0);
     assert(result.buffering && !result.stalled);
 
     // If the initial cache reaches its target and playback begins, timestamp/frame
@@ -97,7 +97,7 @@ int main() {
     watchdog.reset(0.0);
     result = sample(watchdog, -1.0, -1, true, true, true, 0.0, 0.0, 20.0);
     assert(result.buffering && !result.stalled);
-    result = sample(watchdog, -1.0, -1, true, true, true, 1.0, 4.0, 20.0);
+    result = sample(watchdog, -1.0, -1, true, false, true, 1.0, 4.0, 20.0);
     assert(result.buffering && !result.stalled);
     result = sample(watchdog, 0.1, 1, true, false, false, 1.0, 5.0, 20.0);
     assert(result.valid && !result.stalled);
