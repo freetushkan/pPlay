@@ -5,7 +5,6 @@
 #ifndef PPLAY_BREADCRUMB_H
 #define PPLAY_BREADCRUMB_H
 
-#include <array>
 #include <string>
 #include <vector>
 
@@ -49,9 +48,8 @@ private:
 
     // the shown names: the place (device / host), then the directories
     std::vector<Entry> split(const std::string &path) const;
-    using Border = std::array<c2d::RectangleShape *, 4>;
-    void createBorder(Border &border);
-    void setBorder(const Border &border, const c2d::FloatRect &rect,
+    void createBorder(RoundRect *&border);
+    void setBorder(RoundRect *border, const c2d::FloatRect &rect,
                    const c2d::Color &color, bool visible, float inset = 0.0f);
     void updateFocusBorders();
     int focusableCount() const;
@@ -65,9 +63,8 @@ private:
     RoundRect *menuButton = nullptr;
     std::vector<c2d::RectangleShape *> menuLines;
     std::vector<std::string> visibleTargets;
-    Border focusBorder{};
-    Border currentBorder{};
-    Border menuBorder{};
+    RoundRect *focusBorder = nullptr;
+    RoundRect *menuBorder = nullptr;
     bool menuShown = false;
     bool focused = false;
     int focusIndex = -1;

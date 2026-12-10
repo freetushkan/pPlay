@@ -528,19 +528,19 @@ bool Breadcrumb::focusedPath(std::string *target) const {
     return true;
 }
 
-void Breadcrumb::createBorder(Border &border) {
-    for (auto &edge : border) {
-        edge = new RectangleShape({1.0f, 1.0f});
-        edge->setOrigin(Origin::TopLeft);
-        edge->setVisibility(Visibility::Hidden, false);
-        Breadcrumb::add(edge);
-    }
+void Breadcrumb::createBorder(RoundRect *&border) {
+    const float thickness = std::max(1.0f, std::round(2.0f * main->getScaling().y));
+    border = new RoundRect({1.0f, 1.0f}, -1.0f, thickness);
+    border->setOrigin(Origin::TopLeft);
+    border->setVisibility(Visibility::Hidden, false);
+    Breadcrumb::add(border);
 }
 
-void Breadcrumb::setBorder(const Border &border, const FloatRect &rect,
+void Breadcrumb::setBorder(RoundRect *border, const FloatRect &rect,
                            const Color &color, bool visible, float inset) {
+    if (border == nullptr) return;
     if (!visible || rect.width <= 1.0f || rect.height <= 1.0f) {
-        for (auto *edge : border) edge->setVisibility(Visibility::Hidden, false);
+        border->setVisibility(Visibility::Hidden, false);
         return;
     }
 
@@ -548,38 +548,19 @@ void Breadcrumb::setBorder(const Border &border, const FloatRect &rect,
     const float top = rect.top + inset;
     const float width = std::max(1.0f, rect.width - inset * 2.0f);
     const float height = std::max(1.0f, rect.height - inset * 2.0f);
-    const float thickness = std::min(std::max(1.0f, std::round(2.0f * main->getScaling().y)),
-                                     std::max(1.0f, std::min(width, height) / 2.0f));
-    const FloatRect edges[] = {
-        {left, top, width, thickness},
-        {left, top + height - thickness, width, thickness},
-        {left, top, thickness, height},
-        {left + width - thickness, top, thickness, height}
-    };
-    for (size_t i = 0; i < border.size(); ++i) {
-        border[i]->setSize(edges[i].width, edges[i].height);
-        border[i]->setPosition(edges[i].left, edges[i].top);
-        border[i]->setFillColor(color);
-        border[i]->setVisibility(Visibility::Visible, false);
-    }
+    border->setSize(width, height);
+    border->setPosition(left, top);
+    border->setFillColor(color);
+    border->setVisibility(Visibility::Visible, false);
 }
 
 void Breadcrumb::updateFocusBorders() {
-    for (auto *edge : focusBorder) edge->setVisibility(Visibility::Hidden, false);
-    for (auto *edge : menuBorder) edge->setVisibility(Visibility::Hidden, false);
-    for (auto *edge : currentBorder) edge->setVisibility(Visibility::Hidden, false);
+    focusBorder->setVisibility(Visibility::Hidden, false);
+    menuBorder->setVisibility(Visibility::Hidden, false);
 
-    const float sc = main->getScaling().y;
-    const FloatRect currentRect = {
-        last->getPosition().x,
-        last->getPosition().y - last->getSize().y / 2.0f,
-        last->getSize().x,
-        last->getSize().y
-    };
-    setBorder(currentBorder, currentRect, Color(255, 255, 255, 255),
-              last->isVisible(), 0.0f);
-
+    // Breadcrumb frames are focus indicators, not permanent decoration.
     if (!focused || focusIndex < 0) return;
+
     if (isMenuFocused()) {
         const FloatRect menuRect = {menuButton->getPosition().x, menuButton->getPosition().y,
                                     menuButton->getSize().x, menuButton->getSize().y};
@@ -600,13 +581,17 @@ void Breadcrumb::updateFocusBorders() {
         if (!visibleTargets[i].empty()) currentIndex = static_cast<int>(i);
     }
     if (last->isVisible() && index == currentIndex) {
-        // The current directory keeps its white outer border; its focused state
-        // is an inset accent border so both meanings remain visible.
-        setBorder(focusBorder, currentRect, COLOR_ACCENT, true, 3.0f * sc);
+        const FloatRect currentRect = {
+            last->getPosition().x,
+            last->getPosition().y - last->getSize().y / 2.0f,
+            last->getSize().x,
+            last->getSize().y
+        };
+        setBorder(focusBorder, currentRect, COLOR_ACCENT, true, 0.0f);
     } else {
         const FloatRect textBounds = names[index]->getLocalBounds();
         const Vector2f position = names[index]->getPosition();
-        const float padX = 4.0f * sc, padY = 3.0f * sc;
+        const float padX = 4.0f * main->getScaling().y, padY = 3.0f * main->getScaling().y;
         const FloatRect focusRect = {
             position.x + textBounds.left - padX,
             position.y + textBounds.top - padY,

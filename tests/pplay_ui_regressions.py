@@ -83,3 +83,18 @@ assert 'config->getOption(OPT_OSD_SCALE)->setFloat(1.2f);' in main
 assert 'config->getOption(OPT_MENU_SCALE)->setFloat(1.1f);' in main
 assert "if (config->needsDpiScale())" in main
 print("PASS Switch first-run defaults set main=1.4, OSD=1.2 and menu=1.1")
+
+breadcrumb = read("src/filer/breadcrumb.cpp")
+breadcrumb_header = read("src/filer/breadcrumb.h")
+round_rect = read("src/ui/round_rect.cpp")
+round_rect_header = read("src/ui/round_rect.h")
+focus_start = breadcrumb.index("void Breadcrumb::updateFocusBorders()")
+focus_end = breadcrumb.index("\\n}\\n", focus_start)
+focus_update = breadcrumb[focus_start:focus_end]
+assert "currentBorder" not in breadcrumb + breadcrumb_header
+assert "if (!focused || focusIndex < 0) return;" in focus_update
+assert focus_update.index("if (!focused || focusIndex < 0) return;") < focus_update.index("setBorder(")
+assert "new RoundRect({1.0f, 1.0f}, -1.0f, thickness)" in breadcrumb
+assert "float outlineThickness;" in round_rect_header
+assert "alpha *= 1.0f - innerAlpha;" in round_rect
+print("PASS breadcrumb frames are focus-only and use rounded outlines")
