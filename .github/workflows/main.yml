@@ -67,7 +67,7 @@ jobs:
             CORE_SHA="3dae86488ce8eadccae20da631e9dedb949a73fa"
             CORE_SOURCE="P2Play strict typed tags and History endpoint"
           elif [[ "$SOURCE_BRANCH" == "feat/player-osd-network-stats" ]]; then
-            CORE_SHA="8bd1ce913e628758c3ff3d918478f98614ae3d89"
+            CORE_SHA="bb3d562082a66046f845e9e5ba288019e7b94576"
             CORE_SOURCE="P2Play v1 API with embedded owner-token identity patch"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
@@ -276,6 +276,8 @@ jobs:
             alien rpm debhelper patch
           pip3 install meson glad2 --break-system-packages
 
+          # Match the package-owned prefix permissions and avoid repeated pacman warnings.
+          sudo chmod 755 /opt
           sudo tee -a /etc/pacman.conf > /dev/null <<TEXT
           [pacbrew]
           SigLevel = Optional TrustAll
@@ -293,7 +295,8 @@ jobs:
           # Fix missing header
           sudo mkdir -p /opt/pacbrew/ps4/openorbis/include/sys
           echo '#include <endian.h>' | sudo tee /opt/pacbrew/ps4/openorbis/include/sys/endian.h > /dev/null
-
+          export OPENORBIS=/opt/pacbrew/ps4/openorbis
+          bash ci/patch-openorbis-toolchain.sh
 
       - name: Restore PS4 build dependency cache
         id: ps4-cache
@@ -394,7 +397,7 @@ jobs:
         run: |
           exec > >(tee -a job.log) 2>&1
           cd cmake-build
-          make pplay_ps4_release -j$(nproc) VERBOSE=1
+          make pplay_ps4_release -j$(nproc)
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -442,6 +445,7 @@ jobs:
           sudo mkdir -p /opt/ps5-payload-sdk
           wget -nv https://github.com/ps5-payload-dev/pacbrew-repo/releases/download/${PS5_SDK_VERSION}/ps5-payload-dev.tar.gz
           sudo tar -xzf ps5-payload-dev.tar.gz -C /
+          sudo chmod 755 /opt
           echo "PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk" >> $GITHUB_ENV
 
           # Setup pacman packages
@@ -530,7 +534,7 @@ jobs:
         run: |
           exec > >(tee -a job.log) 2>&1
           cd cmake-build
-          make pplay_ps5_release pplay_loader -j$(nproc) VERBOSE=1
+          make pplay_ps5_release pplay_loader -j$(nproc)
           # Preserve the exact unstripped payload ELF for crash.log address resolution.
           cp pplay.elf pplay.debug
           readelf -S pplay.debug | grep -q '\.debug_info'
@@ -580,6 +584,7 @@ jobs:
           sudo apt-get update || true
           sudo apt-get install -y pacman-package-manager libarchive-tools cmake make zstd
 
+          sudo chmod 755 /opt
           sudo tee -a /etc/pacman.conf > /dev/null <<TEXT
           [pacbrew]
           SigLevel = Optional TrustAll
@@ -600,6 +605,7 @@ jobs:
           exec > >(tee -a job.log) 2>&1
           set -eux
           export OPENORBIS=/opt/pacbrew/ps4/openorbis
+          bash ci/patch-openorbis-toolchain.sh
           VERSION_MAJOR=$(sed -n 's/^set(VERSION_MAJOR "\(.*\)")/\1/p' CMakeLists.txt)
           VERSION_MINOR=$(sed -n 's/^set(VERSION_MINOR "\(.*\)")/\1/p' CMakeLists.txt)
 
@@ -621,7 +627,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DPKG_DIR="${PKG_ROOT}" \
             -DPKG_VERSION="${VERSION_MAJOR}.${VERSION_MINOR}"
-          cmake --build build-launcher --verbose
+          cmake --build build-launcher
           cp build-launcher/*.pkg release/
           ls -lh release
 
