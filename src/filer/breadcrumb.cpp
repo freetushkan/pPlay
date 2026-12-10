@@ -307,8 +307,7 @@ Breadcrumb::Breadcrumb(Main *m, const FloatRect &rect) : Rectangle(rect), main(m
         arrows.push_back(arrow);
     }
 
-    focusBorders.resize(names.size());
-    for (auto &border : focusBorders) createBorder(border);
+    createBorder(focusBorder);
     createBorder(currentBorder);
     createBorder(menuBorder);
 }
@@ -557,9 +556,7 @@ void Breadcrumb::setBorder(const Border &border, const FloatRect &rect,
 }
 
 void Breadcrumb::updateFocusBorders() {
-    for (auto &border : focusBorders) {
-        for (auto *edge : border) edge->setVisibility(Visibility::Hidden, false);
-    }
+    for (auto *edge : focusBorder) edge->setVisibility(Visibility::Hidden, false);
     for (auto *edge : menuBorder) edge->setVisibility(Visibility::Hidden, false);
     for (auto *edge : currentBorder) edge->setVisibility(Visibility::Hidden, false);
 
@@ -596,7 +593,7 @@ void Breadcrumb::updateFocusBorders() {
     if (last->isVisible() && index == currentIndex) {
         // The current directory keeps its white outer border; its focused state
         // is an inset accent border so both meanings remain visible.
-        setBorder(focusBorders[index], currentRect, COLOR_ACCENT, true, 3.0f * sc);
+        setBorder(focusBorder, currentRect, COLOR_ACCENT, true, 3.0f * sc);
     } else {
         const FloatRect textBounds = names[index]->getLocalBounds();
         const Vector2f position = names[index]->getPosition();
@@ -607,6 +604,6 @@ void Breadcrumb::updateFocusBorders() {
             textBounds.width + padX * 2.0f,
             textBounds.height + padY * 2.0f
         };
-        setBorder(focusBorders[index], focusRect, COLOR_ACCENT, true, 0.0f);
+        setBorder(focusBorder, focusRect, COLOR_ACCENT, true, 0.0f);
     }
 }

@@ -61,7 +61,7 @@ private:
     RoundRect *menuButton = nullptr;
     std::vector<c2d::RectangleShape *> menuLines;
     std::vector<std::string> visibleTargets;
-    std::vector<Border> focusBorders;
+    Border focusBorder{};
     Border currentBorder{};
     Border menuBorder{};
     bool menuShown = false;
