@@ -608,7 +608,9 @@ workflow_add_file = read("src/filer/p2play_dialog_workflow.cpp")
 assert 'main->openFile({".torrent"}, home' in workflow_add_file
 torrent_add = workflow_add_file[workflow_add_file.find("void Filer::addP2PlayFile"):workflow_add_file.find("void Filer::showP2PlayCatalogRecord")]
 assert "startPick(" not in torrent_add and "closeP2PlayDialog();" not in torrent_add
-assert 'audioExtensions()' in tracks and 'subtitleExtensions()' in tracks
+external_tracks = read("src/media/external_tracks.cpp")
+assert "audioTrackExtensions()" in tracks and "subtitleExtensions()" in tracks
+assert "audioExtensions()" in external_tracks and "subtitleExtensions()" in external_tracks
 print("PASS P2Play .torrent and external-track picking use extension-filtered Open file")
 
 context_header = read("src/filer/context_menu_dialog.h")
