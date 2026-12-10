@@ -67,7 +67,7 @@ jobs:
             CORE_SHA="3dae86488ce8eadccae20da631e9dedb949a73fa"
             CORE_SOURCE="P2Play strict typed tags and History endpoint"
           elif [[ "$SOURCE_BRANCH" == "feat/player-osd-network-stats" ]]; then
-            CORE_SHA="2bd5ce5d3d4466a03cb0b565954a00245001904a"
+            CORE_SHA="c6f2b20d74ce4565bb17726f1ea352e791bfea17"
             CORE_SOURCE="P2Play v1 API with embedded owner-token identity patch"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
@@ -781,7 +781,7 @@ jobs:
           /tmp/pplay-details-cache
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer tests/details_poster_order.cpp -o /tmp/pplay-details-poster-order
           /tmp/pplay-details-poster-order
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer -Isrc/app -isystem libcross2d/include tests/filer_pointer_activation.cpp -o /tmp/pplay-filer-pointer-activation
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc -Isrc/filer -Isrc/app -isystem libcross2d/include tests/filer_pointer_activation.cpp -o /tmp/pplay-filer-pointer-activation
           /tmp/pplay-filer-pointer-activation
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/miniature_panel_dock.cpp -o /tmp/pplay-miniature-panel-dock
           /tmp/pplay-miniature-panel-dock

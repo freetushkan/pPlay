@@ -528,7 +528,7 @@ bool Breadcrumb::focusedPath(std::string *target) const {
 }
 
 void Breadcrumb::createBorder(RoundRect *&border) {
-    const float thickness = std::max(1.0f, std::round(2.0f * main->getScaling().y));
+    const float thickness = std::max(1.0f, static_cast<float>(std::round(2.0f * main->getScaling().y)));
     border = new RoundRect({1.0f, 1.0f}, -1.0f, thickness);
     border->setOrigin(Origin::TopLeft);
     border->setVisibility(Visibility::Hidden, false);

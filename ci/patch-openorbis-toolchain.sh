@@ -29,29 +29,28 @@ else:
     raise SystemExit("Unexpected OpenOrbis C++ include configuration; refusing an unsafe edit")
 PY
 
-# The SDK's libc++ <cmath> expects the C math declarations to be available.
-# Both SFML shape translation units include <cmath> directly; make that dependency
-# explicit instead of relying on unrelated headers to happen to include stdlib.h first.
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-for source in Shape.cpp CircleShape.cpp; do
-    source_file="$root/libcross2d/source/skeleton/sfml/$source"
-    if [[ -f "$source_file" ]]; then
-        python3 - "$source_file" <<'PY'
+
+# OpenOrbis libc++'s cmath imports ::abs after including math.h, but the
+# integer abs declaration is provided by stdlib.h. Include it in cmath itself
+# so direct and transitive consumers (including GLM) see the required declaration.
+cmath_header="$OPENORBIS/include/c++/v1/cmath"
+sudo python3 - "$cmath_header" <<'PY'
 from pathlib import Path
 import sys
 
 path = Path(sys.argv[1])
+if not path.is_file():
+    raise SystemExit(f"OpenOrbis libc++ cmath header not found: {path}")
+
 text = path.read_text(encoding="utf-8")
-old = "#include <cmath>"
-new = "#include <stdlib.h>\n#include <cmath>"
+old = "#include <math.h>"
+new = "#include <stdlib.h>\n#include <math.h>"
 
 if new in text:
-    print(f"{path.name} already includes stdlib.h before cmath")
+    print("OpenOrbis libc++ cmath already includes stdlib.h before math.h")
 elif text.count(old) == 1:
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
-    print(f"Added the direct C math declarations required by OpenOrbis libc++ in {path.name}")
+    print("Patched OpenOrbis libc++ cmath to include the declaration of global abs")
 else:
-    raise SystemExit(f"Unexpected {path.name} include block; refusing an unsafe edit")
+    raise SystemExit("Unexpected OpenOrbis libc++ cmath include block; refusing an unsafe edit")
 PY
-    fi
-done
