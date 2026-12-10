@@ -331,6 +331,26 @@ void Player::rememberSelection(bool audio, int trackId) {
     }
 }
 
+void Player::resetExternalAudioBindings() {
+    const size_t oldSize = externalBindings.size();
+    externalBindings.erase(
+            std::remove_if(externalBindings.begin(), externalBindings.end(),
+                           [](const pplay::ExternalTracks::Track &track) { return track.audio; }),
+            externalBindings.end());
+
+    externalSelect[0].clear();
+    externalSelectVideo = false;
+    externalCarry[0].clear();
+    externalAudioChoiceIds.clear();
+    externalAudioChoicePending = false;
+
+    if (externalBindings.size() != oldSize) {
+        pplay::ExternalTracks::save(playingKey, externalBindings);
+        pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                            "Player: reset external audio bindings for " + file.name);
+    }
+}
+
 void Player::pickExternalTrack(bool audio, bool fromOsd) {
     if (mpv->isStopped()) {
         return;

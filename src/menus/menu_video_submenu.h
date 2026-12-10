@@ -18,8 +18,9 @@
 #define MENU_VIDEO_TYPE_VISUALIZER 8
 // the value line of the speed / brightness menus
 #define MENU_ADJUST_VALUE 100
-// "Add file..." item of the audio / subtitles menus
+// "Add file..." and external audio binding reset items
 #define MENU_TRACK_ADD (-100)
+#define MENU_TRACK_RESET (-101)
 
 class MenuVideoSubmenu : public Menu {
 

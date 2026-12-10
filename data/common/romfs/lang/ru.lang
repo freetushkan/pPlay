@@ -209,6 +209,7 @@ Japanese = Японский
 Korean = Корейский
 Chinese = Китайский
 Add file = Добавить файл...
+Reset external audio bindings = Сбросить привязки внешнего аудио
 Choose an audio file = Выберите аудиофайл
 Choose a subtitles file = Выберите файл субтитров
 cancel = отмена

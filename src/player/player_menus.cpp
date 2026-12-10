@@ -110,6 +110,7 @@ void Player::buildTrackMenus() {
             items.emplace_back(trackItem(stream), "", MenuItem::Position::Top, stream.id);
         }
         items.emplace_back("Add file", "", MenuItem::Position::Top, MENU_TRACK_ADD);
+        items.emplace_back("Reset external audio bindings", "", MenuItem::Position::Top, MENU_TRACK_RESET);
         menuAudioStreams = new MenuVideoSubmenu(main, main->getMenuVideo()->getGlobalBounds(), "Audio", items,
                                                 MENU_VIDEO_TYPE_AUD);
         menuAudioStreams->setVisibility(audioVisible ? Visibility::Visible : Visibility::Hidden, false);

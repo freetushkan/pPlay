@@ -211,6 +211,7 @@ Japanese = Japanese
 Korean = Korean
 Chinese = Chinese
 Add file = Add file...
+Reset external audio bindings = Reset external audio bindings
 Choose an audio file = Choose an audio file
 Choose a subtitles file = Choose a subtitles file
 cancel = cancel

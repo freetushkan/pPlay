@@ -52,6 +52,15 @@ assert "setCloseOnSelection(true)" in menus
 assert "externalAudioChoiceMenu" in menus
 assert "setCloseOnSelection(bool enabled)" in submenu_h
 assert "if (closeOnSelection && type == MENU_VIDEO_TYPE_AUD" in submenu
+assert 'items.emplace_back("Add file", "", MenuItem::Position::Top, MENU_TRACK_ADD);' in menus
+assert 'items.emplace_back("Reset external audio bindings", "", MenuItem::Position::Top, MENU_TRACK_RESET);' in menus
+assert "if (type == MENU_VIDEO_TYPE_AUD && item->id == MENU_TRACK_RESET)" in submenu
+assert "void Player::resetExternalAudioBindings()" in tracks
+assert "[](const pplay::ExternalTracks::Track &track) { return track.audio; }" in tracks
+assert "ExternalTracks::save(playingKey, externalBindings)" in tracks
+assert "externalCarry[0].clear()" in tracks
+assert "Reset external audio bindings =" in read("data/common/romfs/lang/en.lang")
+assert "Reset external audio bindings =" in read("data/common/romfs/lang/ru.lang")
 
 open_picker_h = read("src/ui/open_file_dialog.h")
 open_picker = read("src/ui/open_file_dialog.cpp")

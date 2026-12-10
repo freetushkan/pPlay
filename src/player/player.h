@@ -164,6 +164,9 @@ public:
     // "Add file..." of the audio / subtitles menus: pick a file in the filer
     void pickExternalTrack(bool audio, bool fromOsd = false);
 
+    // Remove all saved external audio bindings for the current video.
+    void resetExternalAudioBindings();
+
     // void showMessage(const std::string &message);
 
     // the player menu or one of its submenus
