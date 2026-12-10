@@ -347,79 +347,51 @@ void Player::updateInfo() {
     }
     out << pplay::tr("Subtitles") << ": " << trackInfo("sub") << "\n";
 
-    if (isP2PlayPlayback()) {
-        const pplay::PlaybackStats stats = getNetworkPlaybackStats();
-        if (stats.cacheDetailsAvailable) {
-            auto formatBytes = [](int64_t value) {
-                if (value < 0) return std::string("—");
-                double amount = static_cast<double>(value);
-                const char *units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
-                size_t unit = 0;
-                while (amount >= 1024.0 && unit + 1 < sizeof(units) / sizeof(units[0])) {
-                    amount /= 1024.0;
-                    ++unit;
-                }
-                std::ostringstream formatted;
-                formatted.precision(unit == 0 ? 0 : 1);
-                formatted << amount << " " << units[unit];
-                return formatted.str();
-            };
+    const pplay::PlaybackStats playbackStats =
+        isP2PlayPlayback() ? getNetworkPlaybackStats() : pplay::PlaybackStats{};
+    auto formatBytes = [](int64_t value) {
+        if (value < 0) return std::string("—");
+        double amount = static_cast<double>(value);
+        const char *units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+        size_t unit = 0;
+        while (amount >= 1024.0 && unit + 1 < sizeof(units) / sizeof(units[0])) {
+            amount /= 1024.0;
+            ++unit;
+        }
+        std::ostringstream formatted;
+        formatted.precision(unit == 0 ? 0 : 1);
+        formatted << amount << " " << units[unit];
+        return formatted.str();
+    };
 
-            out << "\n" << pplay::tr("P2Play cache") << ": "
-                << (stats.cacheActive ? pplay::tr("active") : pplay::tr("inactive"));
-            if (!stats.cacheStorage.empty()) {
-                out << ", " << (stats.cacheStorage == "ram" ? "RAM" :
-                                stats.cacheStorage == "disk" ? pplay::tr("disk") : stats.cacheStorage);
-            }
-            out << "\n  " << pplay::tr("Filled") << ": "
-                << formatBytes(stats.cacheFilledBytes) << " / "
-                << formatBytes(stats.cacheCapacityBytes);
-            if (stats.cacheCapacityBytes > 0 && stats.cacheFilledBytes >= 0) {
-                out.precision(1);
-                out << " (" << (100.0 * static_cast<double>(stats.cacheFilledBytes) /
-                                static_cast<double>(stats.cacheCapacityBytes)) << "%)";
-            }
-
-            if (stats.cachePieceLength >= 0 || stats.cachePieceCount >= 0) {
-                out << "\n  " << pplay::tr("Torrent pieces") << ": "
-                    << (stats.cachePieceCount >= 0 ? std::to_string(stats.cachePieceCount) : "—")
-                    << " × " << formatBytes(stats.cachePieceLength);
-            }
-            if (stats.globalCacheStatsAvailable) {
-                out << "\n  " << pplay::tr("Global RAM cache") << ": "
-                    << formatBytes(stats.globalCacheBytes) << " / "
-                    << formatBytes(stats.globalCacheCapacityBytes)
-                    << ", " << pplay::tr("pieces") << ": "
-                    << (stats.globalCachePieces >= 0 ? std::to_string(stats.globalCachePieces) : "—")
-                    << ", " << pplay::tr("evicted") << ": "
-                    << (stats.globalCacheEvicted >= 0 ? std::to_string(stats.globalCacheEvicted) : "—");
-            }
-            out << "\n  " << pplay::tr("Stream readers") << ": " << stats.cacheReaders.size();
-            for (const auto &reader : stats.cacheReaders) {
-                out << "\n    ";
-                if (!reader.id.empty()) out << reader.id << " ";
-                if (reader.start >= 0 || reader.end >= 0) {
-                    out << "[pieces " << (reader.start >= 0 ? std::to_string(reader.start) : "—")
-                        << "–" << (reader.end >= 0 ? std::to_string(reader.end) : "—") << "]";
-                } else {
-                    out << "—";
-                }
-            }
+    // P2Play exposes the current torrent cache fill in bytes. Other sources use
+    // MPV's demuxer cache duration. Keep all three playback figures together.
+    out.precision(1);
+    out << pplay::tr("Cache") << ": ";
+    if (playbackStats.cacheDetailsAvailable && playbackStats.cacheFilledBytes >= 0 &&
+        playbackStats.cacheCapacityBytes > 0) {
+        out << formatBytes(playbackStats.cacheFilledBytes) << " / "
+            << formatBytes(playbackStats.cacheCapacityBytes) << " ("
+            << std::lround(100.0 * static_cast<double>(playbackStats.cacheFilledBytes) /
+                           static_cast<double>(playbackStats.cacheCapacityBytes)) << "%)";
+        if (!playbackStats.cacheStorage.empty()) {
+            out << " · " << (playbackStats.cacheStorage == "ram" ? "RAM" :
+                             playbackStats.cacheStorage == "disk" ? pplay::tr("disk") :
+                                                                     playbackStats.cacheStorage);
+        }
+    } else {
+        const double cacheDuration = mpv->getDouble("demuxer-cache-duration", -1);
+        if (std::isfinite(cacheDuration) && cacheDuration >= 0.0) {
+            out << cacheDuration << " s";
+        } else {
+            out << "—";
         }
     }
-
-    out.precision(1);
-    // A failed/temporarily unavailable property read is not an empty cache.
-    const double cacheDuration = mpv->getDouble("demuxer-cache-duration", -1);
-    out << pplay::tr("Cache") << ": ";
-    if (std::isfinite(cacheDuration) && cacheDuration >= 0.0) {
-        out << cacheDuration << " s";
-    } else {
-        out << "—";
-    }
-    out << ", " << mpv->getCacheSpeed() / 1048576.0 << " MB/s, " << pplay::tr("Speed") << ": ";
+    out << ", " << pplay::tr("Read speed") << ": "
+        << mpv->getCacheSpeed() / 1048576.0 << " MB/s, "
+        << pplay::tr("Playback speed") << ": ";
     out.precision(2);
-    out << mpv->getSpeed();
+    out << mpv->getSpeed() << "x\n";
     info_text->setString(out.str());
 }
 

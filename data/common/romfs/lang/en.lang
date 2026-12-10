@@ -770,3 +770,7 @@ Global RAM cache = Global RAM cache
 pieces = pieces
 evicted = evicted
 Stream readers = Stream readers
+
+# Playback information overlay
+Read speed = Read speed
+Playback speed = Playback speed

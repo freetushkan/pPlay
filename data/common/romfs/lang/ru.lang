@@ -812,3 +812,7 @@ Global RAM cache = Общий кэш ОЗУ
 pieces = частей
 evicted = вытеснено
 Stream readers = Потоки чтения
+
+# Playback information overlay
+Read speed = Скорость чтения
+Playback speed = Скорость воспроизведения
