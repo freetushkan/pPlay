@@ -7,6 +7,8 @@ namespace pplay {
 struct PlaybackStats {
     int connectedSeeders = -1;
     double downloadBytesPerSecond = -1.0;
+    int64_t cacheFilledBytes = -1;
+    int64_t cacheCapacityBytes = -1;
 };
 
 } // namespace pplay

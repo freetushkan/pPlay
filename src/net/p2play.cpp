@@ -1776,6 +1776,22 @@ namespace pplay::P2Play {
         if (speed != details.end() && speed->is_number()) {
             stats->downloadBytesPerSecond = speed->get<double>();
         }
+
+        // Cache diagnostics are independent of torrent status: keep the playback
+        // stats even when an older external server does not expose this endpoint.
+        json cache;
+        std::string cacheError;
+        if (apiJson(root, context, "/api/v1/torrents/" + pplay::Http::escape(hash) + "/cache",
+                    "GET", noBody(), timeout, &cache, &cacheError) && cache.is_object()) {
+            const auto filled = cache.find("filled");
+            const auto capacity = cache.find("capacity");
+            if (filled != cache.end() && filled->is_number_integer()) {
+                stats->cacheFilledBytes = filled->get<int64_t>();
+            }
+            if (capacity != cache.end() && capacity->is_number_integer()) {
+                stats->cacheCapacityBytes = capacity->get<int64_t>();
+            }
+        }
         return true;
     }
 

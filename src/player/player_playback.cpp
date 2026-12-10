@@ -50,6 +50,12 @@ void Player::updatePlaybackStats() {
             if (std::isfinite(result.downloadBytesPerSecond) && result.downloadBytesPerSecond >= 0.0) {
                 statsCache.downloadBytesPerSecond = result.downloadBytesPerSecond;
             }
+            if (result.cacheFilledBytes >= 0) {
+                statsCache.cacheFilledBytes = result.cacheFilledBytes;
+            }
+            if (result.cacheCapacityBytes > 0) {
+                statsCache.cacheCapacityBytes = result.cacheCapacityBytes;
+            }
             if (osd != nullptr) osd->refreshNetworkStats();
         }
     }

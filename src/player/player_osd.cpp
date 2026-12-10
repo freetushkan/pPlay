@@ -469,6 +469,12 @@ void PlayerOSD::updateChips() {
         const std::string download = stats.downloadBytesPerSecond >= 0
             ? pplay::RateFormat::bytesPerSecond(stats.downloadBytesPerSecond) : "—";
         labels.push_back(pplay::tr("Seeds") + " " + seeds + " · ↓ " + download);
+        if (stats.cacheFilledBytes >= 0 && stats.cacheCapacityBytes > 0) {
+            const int percent = std::max(0, std::min(100, static_cast<int>(
+                std::lround(100.0 * static_cast<double>(stats.cacheFilledBytes) /
+                            static_cast<double>(stats.cacheCapacityBytes)))));
+            labels.push_back(pplay::tr("Cache") + " " + std::to_string(percent) + "%");
+        }
     }
     double speed = mpv->getSpeed();
     if (speed > 0 && std::fabs(speed - 1.0) > 0.001) {
