@@ -505,8 +505,9 @@ void Player::updateWatchdog() {
     const int timeout = pplay::Io::get()->networkTimeout(file.path);
     const double stallSec = playbackStarted ? (double) std::max(timeout * 2, 20)
                                              : (double) std::max(timeout * 10, 300);
+    const bool pauseRequested = userPaused || switchPaused;
     const auto sample = playbackWatchdog.update(
-            {time, frame, video, paused, cachePaused, cache},
+            {time, frame, video, pauseRequested, cachePaused, cache},
             watchClock.getElapsedTime().asSeconds(), stallSec);
     if (sample.timeMoved) {
         lastTime = sample.position;

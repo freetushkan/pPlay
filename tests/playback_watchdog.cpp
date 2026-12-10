@@ -53,6 +53,14 @@ int main() {
     result = sample(watchdog, 50.0, 500, true, true, false, 1.0, 120.0);
     assert(result.paused && !result.stalled);
 
+    // An explicit user pause remains intentional even if MPV is also reporting
+    // that the cache is empty; it must not be interpreted as a stalled stream.
+    watchdog.reset(0.0);
+    result = sample(watchdog, -1.0, -1, true, true, true, 0.0, 0.0, 3.0);
+    assert(result.paused && !result.buffering && !result.stalled);
+    result = sample(watchdog, -1.0, -1, true, true, true, 0.0, 30.0, 3.0);
+    assert(result.paused && !result.stalled);
+
     // Buffer growth postpones a stall, but a full/unchanged buffer eventually
     // stops postponing it; cache activity is not a permanent keep-alive.
     watchdog.reset(0.0);
@@ -109,7 +117,7 @@ int main() {
     // resumes is recognized within the same watchdog window.
     watchdog.reset(0.0);
     sample(watchdog, 80.0, 800, true, false, false, 0.5, 0.0, 20.0);
-    result = sample(watchdog, 80.0, 800, true, true, true, 0.5, 10.0, 20.0);
+    result = sample(watchdog, 80.0, 800, true, false, true, 0.5, 10.0, 20.0);
     assert(!result.stalled && !result.recovered);
     result = sample(watchdog, 80.2, 801, true, false, false, 0.5, 10.2, 20.0);
     assert(result.timeMoved && result.recovered && !result.stalled);

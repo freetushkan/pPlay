@@ -11,7 +11,7 @@ namespace pplay {
             double time;
             long frame;
             bool video;
-            bool paused;
+            bool paused; // User or decoder-switch pause; excludes MPV's automatic cache pause.
             bool cachePaused;
             double cache;
         };
@@ -41,6 +41,11 @@ namespace pplay {
 
         Result update(const Sample &sample, double now, double stallSeconds) {
             Result result;
+            if (sample.paused) {
+                result.paused = true;
+                stallSince = now;
+                return result;
+            }
             if (sample.time < 0.0) {
                 // With cache-pause-initial, mpv can be buffering before it exposes a
                 // playback timestamp. Track this state separately so a dead source
@@ -114,12 +119,6 @@ namespace pplay {
                 watchCache = sample.cache;
                 stallSince = now;
                 result.recovered = true;
-                return result;
-            }
-
-            if (sample.paused && !sample.cachePaused) {
-                stallSince = now;
-                result.paused = true;
                 return result;
             }
 
