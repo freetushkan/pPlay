@@ -454,6 +454,7 @@ void Player::onUpdate() {
     updateScrub();
     updateExternalTracks();
     updatePlaybackStats();
+    updateBufferingStatus();
     updateMiniatureControls();
     updateDecoding();
     if (volumeDirty && volumeClock.getElapsedTime().asSeconds() >= 2) {

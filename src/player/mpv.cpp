@@ -89,6 +89,10 @@ Mpv::Mpv(const std::string &configPath, bool initRender) {
 
     mpv_set_option_string(handle, "audio-normalize-downmix", "yes");
     mpv_set_option_string(handle, "cache-pause", "yes");
+    // The default wait is only one second; wait for a useful reserve before resuming.
+    mpv_set_option_string(handle, "cache-pause-wait", "5");
+    // Apply the same reserve after opening a stream and after seeks.
+    mpv_set_option_string(handle, "cache-pause-initial", "yes");
     mpv_set_option_string(handle, "cache-secs", std::to_string(CACHE_SECS_ALL).c_str());
     mpv_set_option_string(handle, "stream-lavf-o", "reconnect_on_network_error=1");
 #if defined(__PS4__) || defined(__PS5__)
@@ -351,5 +355,5 @@ void Mpv::setCache(int megabytes) {
     }
     // The old seconds control never changed this fixed read-ahead horizon.
     mpv_set_property_string(handle, "cache-secs", std::to_string(CACHE_SECS_ALL).c_str());
-    mpv_set_property_string(handle, "demuxer-max-bytes", (std::to_string(std::max(5, megabytes)) + "MiB").c_str());
+    mpv_set_property_string(handle, "demuxer-max-bytes", (std::to_string(std::max(10, megabytes)) + "MiB").c_str());
 }

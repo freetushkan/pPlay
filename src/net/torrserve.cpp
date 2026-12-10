@@ -970,8 +970,6 @@ namespace {
         g_viewedGeneration++;
     }
 
-    std::vector<Torrent> fetchTorrents(const std::string &root, int timeout, bool *ok);
-
     // TS Silo: from the torrents list (asked again when stale)
     std::map<int, double> fetchSiloViewed(const std::string &root, const std::string &hash) {
         bool shown;

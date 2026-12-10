@@ -42,7 +42,14 @@ void Player::updatePlaybackStats() {
             statsResultOk = false;
         }
         if (ok && resultPath == file.path && statsCacheKey == file.path) {
-            statsCache = result;
+            // TorrServer/P2Play may omit one status field for a poll. Update only
+            // fields present in this sample so a transient omission doesn't blank OSD.
+            if (result.connectedSeeders >= 0) {
+                statsCache.connectedSeeders = result.connectedSeeders;
+            }
+            if (std::isfinite(result.downloadBytesPerSecond) && result.downloadBytesPerSecond >= 0.0) {
+                statsCache.downloadBytesPerSecond = result.downloadBytesPerSecond;
+            }
             if (osd != nullptr) osd->refreshNetworkStats();
         }
     }
@@ -87,6 +94,19 @@ void Player::updatePlaybackStats() {
         statsDone.store(true);
         pplay::Utility::log(pplay::Utility::LogLevel::Error,
                             "Player: could not start OSD stats request: " + std::string(exception.what()));
+    }
+}
+
+void Player::updateBufferingStatus() {
+    const bool buffering = mpv != nullptr && !mpv->isStopped()
+                           && mpv->getString("paused-for-cache") == "yes";
+    if (buffering == bufferingStatusActive) return;
+    bufferingStatusActive = buffering;
+    if (main == nullptr || main->getStatus() == nullptr) return;
+    if (buffering) {
+        main->getStatus()->show("Wait", "Buffering", true);
+    } else {
+        main->getStatus()->hide();
     }
 }
 

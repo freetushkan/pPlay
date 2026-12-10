@@ -342,6 +342,7 @@ private:
     void updateDecoding();
 
     void updatePlaybackStats();
+    void updateBufferingStatus();
     static int playbackStatsThread(void *data);
 
     // player_controls.cpp: playback information (Start toggles it)
@@ -542,6 +543,7 @@ private:
     std::string statsRequestPath, statsResultPath, statsCacheKey, statsLastRequestPath;
     pplay::PlaybackStats statsResult, statsCache;
     bool statsResultOk = false;
+    bool bufferingStatusActive = false;
     c2d::C2DClock statsRequestClock;
     bool statsRequestClockStarted = false;
     void writeServerProgress(bool wait);

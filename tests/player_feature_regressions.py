@@ -29,10 +29,17 @@ assert "osd == nullptr || !osd->isShown()" in player_playback
 assert "new pplay::Worker(playbackStatsThread, this)" in player_playback
 assert "getPlaybackStats(path, timeout" in player_playback
 assert "statsRequestClock.getElapsedTime().asSeconds() < 2.0f" in player_playback
+assert "if (result.connectedSeeders >= 0)" in player_playback
+assert "std::isfinite(result.downloadBytesPerSecond)" in player_playback
+assert "statsCache = result;" not in player_playback
+assert "void Player::updateBufferingStatus()" in player_playback
+assert 'getString("paused-for-cache") == "yes"' in player_playback
+assert 'show("Wait", "Buffering", true)' in player_playback
 assert "pplay::RateFormat::bytesPerSecond(stats.downloadBytesPerSecond)" in osd
 assert "fetchTorrents(apiRoot(path), std::max(1, timeout), &ok, true)" in torrserve
 assert "if (!forceRefresh && cacheFresh)" in torrserve
 assert "if (!forceRefresh && refreshedWhileWaiting)" in torrserve
+assert "std::vector<Torrent> fetchTorrents(const std::string &root, int timeout, bool *ok);" not in torrserve
 assert "connected_seeders" in p2play and "download_speed" in p2play
 assert "getPlaybackStats(const std::string &filePath" in p2play_h
 assert "connectedSeeders" in torrserve and "downloadSpeed" in torrserve
@@ -101,8 +108,11 @@ assert "player->setFullscreen(true)" in filer
 io_source = read("src/app/io.cpp")
 mpv_source = read("src/player/mpv.cpp")
 network_menu = read("src/menus/menu_main.cpp")
-assert "return 6;" in io_source
-assert "std::max(5, megabytes)" in mpv_source
+assert "return 10;" in io_source
+assert "std::max(10, megabytes)" in mpv_source
+assert '"cache-pause-wait", "5"' in mpv_source
+assert '"cache-pause-initial", "yes"' in mpv_source
+assert "updateBufferingStatus();" in player
 assert '" buffer"' in network_menu
 assert "key + \" buffer\"" in network_menu
 assert "case 16: // MPV demux buffer for ordinary network streams" in read("src/app/pplay_config.cpp")

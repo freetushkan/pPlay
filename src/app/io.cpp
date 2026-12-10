@@ -489,7 +489,7 @@ int Io::mpvBuffer(const std::string &url) {
         c2d::Utility::startWith(url, "smb2://")) {
         // SMB and the embedded P2Play engine have their own buffers. Keep MPV's
         // demux cache small and intentionally hidden from the per-network setting.
-        return 6;
+        return 10;
     }
     const int index = findNetwork(url, false);
     if (index > 0 && config != nullptr) {
