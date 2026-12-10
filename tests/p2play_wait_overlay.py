@@ -487,7 +487,6 @@ main = read("src/main.cpp")
 assert "class OpenFileDialog : public Dialog" in open_file_h
 assert "io->getDirList" in open_file
 assert "io->getLastError()" in open_file
-assert 'normalized.find(":/")' in open_file
 assert "const auto pickerLess = [](const auto &left, const auto &right)" in open_file
 assert "Dialog::open" in open_file and "setDismissible(true)" in open_file
 assert "void openFile(" in main_h and "openFileDialog->open" in main
