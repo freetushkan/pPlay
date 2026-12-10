@@ -18,6 +18,8 @@ int main() {
     near(fromBottomPixels(200.0f, 700.0f, 1.0f, 1000.0f), 70.0f);
     near(fromBottomPixels(300.0f, 700.0f, 1.0f, 1000.0f), 70.0f);
     near(fromBottomPixels(400.0f, 700.0f, 1.0f, 1000.0f), 60.0f);
+    // A subtitle in the middle stays exactly there when the OSD is lower down.
+    near(fromBottomPixels(500.0f, 700.0f, 1.0f, 1000.0f), 50.0f);
     near(fromBottomPixels(200.0f, 700.0f, 0.5f, 1000.0f), 75.0f);
 
     // Neither a large saved offset nor the OSD can move subtitles beyond the top.
