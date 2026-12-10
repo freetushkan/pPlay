@@ -590,12 +590,15 @@ void Breadcrumb::updateFocusBorders() {
     } else {
         const FloatRect textBounds = names[index]->getLocalBounds();
         const Vector2f position = names[index]->getPosition();
-        const float padX = 4.0f * main->getScaling().y, padY = 3.0f * main->getScaling().y;
+        const float padX = 4.0f * main->getScaling().y;
+        // Match the current-directory pill's frame height and vertical center.
+        // Text glyph bounds vary by label/font metrics and otherwise make the
+        // intermediate crumb frame visibly shorter and lower than its neighbors.
         const FloatRect focusRect = {
             position.x + textBounds.left - padX,
-            position.y + textBounds.top - padY,
+            last->getPosition().y - last->getSize().y / 2.0f,
             textBounds.width + padX * 2.0f,
-            textBounds.height + padY * 2.0f
+            last->getSize().y
         };
         setBorder(focusBorder, focusRect, COLOR_ACCENT, true, 0.0f);
     }

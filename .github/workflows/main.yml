@@ -787,6 +787,8 @@ jobs:
           /tmp/pplay-miniature-panel-dock
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer tests/breadcrumb_focus.cpp -o /tmp/pplay-breadcrumb-focus
           /tmp/pplay-breadcrumb-focus
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc tests/key_activation.cpp -o /tmp/pplay-key-activation
+          /tmp/pplay-key-activation
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/input_text_mapping.cpp -o /tmp/pplay-input-text-mapping
           /tmp/pplay-input-text-mapping
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/text_editing.cpp -o /tmp/pplay-text-editing

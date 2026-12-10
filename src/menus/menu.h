@@ -8,6 +8,7 @@
 #include "cross2d/c2d.h"
 #include "highlight.h"
 #include "menu_button.h"
+#include "app/key_activation.h"
 
 class RoundRect;
 
@@ -145,6 +146,8 @@ private:
     c2d::Vector2f appliedMenuScaling = {1, 1};
     c2d::Vector2f pointerStart;
     c2d::Vector2f pointerLast;
+    c2d::C2DClock selectionPressClock;
+    pplay::KeyActivation::Press selectionPress;
 };
 
 #endif //PPLAY_MENU_H
