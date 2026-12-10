@@ -800,3 +800,15 @@ SOCKS5 password = Пароль SOCKS5
 Public DHT bootstrap nodes (host:port,...; empty = built-in list) = Публичные узлы DHT (host:port,...; пусто — встроенный список)
 Move miniature = Переместить миниатюру
 MPV buffer = Буфер MPV
+
+# P2Play playback cache diagnostics
+P2Play cache = Кэш P2Play
+active = активен
+inactive = неактивен
+disk = диск
+Filled = Заполнено
+Torrent pieces = Части торрента
+Global RAM cache = Общий кэш ОЗУ
+pieces = частей
+evicted = вытеснено
+Stream readers = Потоки чтения

@@ -758,3 +758,15 @@ SOCKS5 password = SOCKS5 password
 Public DHT bootstrap nodes (host:port,...; empty = built-in list) = Public DHT bootstrap nodes (host:port,...; empty = built-in list)
 Move miniature = Move miniature
 MPV buffer = MPV buffer
+
+# P2Play playback cache diagnostics
+P2Play cache = P2Play cache
+active = active
+inactive = inactive
+disk = disk
+Filled = Filled
+Torrent pieces = Torrent pieces
+Global RAM cache = Global RAM cache
+pieces = pieces
+evicted = evicted
+Stream readers = Stream readers
