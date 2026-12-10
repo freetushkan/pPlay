@@ -17,7 +17,7 @@ diff --git a/src/core/p2play.h b/src/core/p2play.h
 diff --git a/src/core/capi.cpp b/src/core/capi.cpp
 --- a/src/core/capi.cpp
 +++ b/src/core/capi.cpp
-@@ -29,9 +29,15 @@
+@@ -29,9 +29,16 @@
          if (!*config->owner_password) {
              return -1;
          }
@@ -32,6 +32,7 @@ diff --git a/src/core/capi.cpp b/src/core/capi.cpp
 +        }
 +        c.ownerToken = config->owner_token;
 +    }
++    c.embeddedHost = true;
 +    if (config->platform) {
          c.platform = config->platform;
      }
@@ -39,7 +40,7 @@ diff --git a/src/core/capi.cpp b/src/core/capi.cpp
 diff --git a/src/core/core.hpp b/src/core/core.hpp
 --- a/src/core/core.hpp
 +++ b/src/core/core.hpp
-@@ -42,8 +42,9 @@
+@@ -42,8 +42,10 @@
          bool console = false;       // fewer connections, UPnP/NAT-PMP disabled, IPv4 by default
          std::string platform;       // shown by /echo
          std::string ownerPassword;
@@ -48,6 +49,7 @@ diff --git a/src/core/core.hpp b/src/core/core.hpp
 +        std::function<void(const std::string &)> log;
 +        std::function<int(const std::string &, const std::string &, size_t, std::string &, std::string &, std::string &, std::string &)> httpGet;
 +        std::string ownerToken;      // embedded host: stable API identity of the owner
++        bool embeddedHost = false;  // set by the C API used by embedded hosts
      };
  
      // P2Play's settings (BTSets) the core uses; the others are kept and given back
@@ -159,13 +161,20 @@ diff --git a/src/core/core.cpp b/src/core/core.cpp
          if (m_settings.listenPort == 0) {
              // A listening port does not need cryptographic entropy. Keep first startup
 
+@@ -970,3 +977,3 @@
+-        log("[Core] %s, libtorrent %s, storage %s, http port %d, %d torrents in the library, the owner's password %s",
+-            version(), LIBTORRENT_VERSION,
++        log("[Core] %s, %s host, libtorrent %s, storage %s, http port %d, %d torrents in the library, the owner's password %s",
++            version(), m_config.embeddedHost ? "embedded" : "standalone", LIBTORRENT_VERSION,
+             m_cache ? ("ram " + std::to_string(m_settings.cacheSize >> 20) + " MB").c_str() : "disk",
+
 diff --git a/src/core/api_routes.cpp b/src/core/api_routes.cpp
 --- a/src/core/api_routes.cpp
 +++ b/src/core/api_routes.cpp
 @@ -264,3 +264,7 @@
          } else if (n == 4 && m == "POST" && action == "regenerate-token") {
 +            // Embedded pPlay owns the stable owner token used to select its data directory.
-+            if (id == Auth::kOwner && m_config.httpLoopbackOnly) {
++            if (id == Auth::kOwner && m_config.embeddedHost) {
 +                error(res, 403, "the embedded owner's token is fixed");
 +                return;
 +            }
