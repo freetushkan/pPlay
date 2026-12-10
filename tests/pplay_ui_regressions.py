@@ -117,13 +117,18 @@ assert 'cacheFilledBytes = filled->get<int64_t>()' in p2play
 assert "statsCache.cacheFilledBytes = result.cacheFilledBytes;" in playback
 assert 'if (!player->isP2PlayPlayback() && stats.cacheFilledBytes >= 0 && stats.cacheCapacityBytes > 0)' in osd
 info_overlay = read("src/player/player_controls.cpp")
-assert "if (isP2PlayPlayback())" in info_overlay
+subtitle_line = info_overlay.index('out << pplay::tr("Subtitles")')
+mpv_cache_line = info_overlay.index('out << pplay::tr("Cache")')
+p2play_cache_line = info_overlay.index('out << pplay::tr("P2Play cache")')
+assert subtitle_line < mpv_cache_line < p2play_cache_line
+assert "mpv->getCacheSpeed()" in info_overlay and "mpv->getSpeed()" in info_overlay
 assert "stats.cacheDetailsAvailable" in info_overlay
-assert 'pplay::tr("Global RAM cache")' in info_overlay
-assert 'pplay::tr("Stream readers")' in info_overlay
-assert "reader.start" in info_overlay and "reader.end" in info_overlay
+assert "stats.cacheFilledBytes" in info_overlay and "stats.cacheCapacityBytes" in info_overlay
+assert "stats.cacheStorage" in info_overlay
+assert "Torrent pieces" not in info_overlay and "Stream readers" not in info_overlay
+assert "reader.start" not in info_overlay and "reader.end" not in info_overlay
 assert "pplay::shouldPollPlaybackStats(osdVisible, isInfoVisible())" in playback
-print("PASS P2Play cache details update while Info is visible and are omitted from the compact OSD")
+print("PASS Info keeps the MPV cache line first and shows only a concise P2Play cache summary below it")
 
 network_config = read("src/app/pplay_config.cpp")
 network_config_header = read("src/app/pplay_config.h")
