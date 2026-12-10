@@ -365,6 +365,9 @@ private:
     MiniatureDock miniatureDock = MiniatureDock::Right;
     // Offset from the bottom-right screen corner; independent of the vertical dock side.
     c2d::Vector2f miniaturePosition;
+    bool miniaturePanelPositionSaved = false;
+    c2d::Vector2f miniaturePanelSavedPosition;
+    MiniatureDock miniaturePanelSavedDock = MiniatureDock::Right;
     bool pointerDown = false;
     bool pointerDragging = false;
     c2d::Vector2f pointerStart;

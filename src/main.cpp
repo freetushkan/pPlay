@@ -600,7 +600,7 @@ void Main::onUpdate() {
     int heldMs = oldKeys ? (int) timer->getElapsedTime().asMilliseconds() : 0;
     const bool filerNavigation = filer != nullptr && filer->isVisible()
                                  && !player->isFullscreen() && !menu_main->isMenuVisible()
-                                 && !filer->isDetailsFocused();
+                                 && (!filer->isDetailsFocused() || filer->isBreadcrumbFocused());
     pplay::InputMap::setFilerNavigation(filerNavigation);
     // Keep pointer motion live; the usual key repeat would otherwise suppress swipes.
     const bool selectionPressPending = filer != nullptr && filer->isSelectionPressActive();

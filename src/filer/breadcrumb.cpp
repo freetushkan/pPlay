@@ -9,6 +9,7 @@
 
 #include "main.h"
 #include "breadcrumb.h"
+#include "breadcrumb_focus.h"
 #include "pointer_transform.h"
 #include "encodings.h"
 #include "i18n.h"
@@ -305,6 +306,11 @@ Breadcrumb::Breadcrumb(Main *m, const FloatRect &rect) : Rectangle(rect), main(m
         Breadcrumb::add(arrow);
         arrows.push_back(arrow);
     }
+
+    focusBorders.resize(names.size());
+    for (auto &border : focusBorders) createBorder(border);
+    createBorder(currentBorder);
+    createBorder(menuBorder);
 }
 
 void Breadcrumb::setWidth(float width) {
@@ -425,6 +431,8 @@ void Breadcrumb::setPath(const std::string &path, bool force) {
         }
     }
     last->setVisibility(shown.empty() ? Visibility::Hidden : Visibility::Visible);
+    if (focused) focusIndex = pplay::BreadcrumbFocus::initialIndex(focusableCount());
+    updateFocusBorders();
 }
 
 bool Breadcrumb::isMenuButtonAt(const Vector2f &position) const {
@@ -460,4 +468,141 @@ bool Breadcrumb::pathAt(const Vector2f &position, std::string *target) const {
         }
     }
     return false;
+}
+
+
+int Breadcrumb::focusableCount() const {
+    const int crumbs = static_cast<int>(std::count_if(
+        visibleTargets.begin(), visibleTargets.end(),
+        [](const std::string &target) { return !target.empty(); }));
+    return crumbs + (menuShown ? 1 : 0);
+}
+
+bool Breadcrumb::setFocused(bool value) {
+    if (!value) {
+        focused = false;
+        focusIndex = -1;
+        updateFocusBorders();
+        return false;
+    }
+
+    const int count = focusableCount();
+    if (count <= 0) {
+        focused = false;
+        focusIndex = -1;
+        updateFocusBorders();
+        return false;
+    }
+    focused = true;
+    focusIndex = pplay::BreadcrumbFocus::initialIndex(count);
+    updateFocusBorders();
+    return true;
+}
+
+void Breadcrumb::moveFocus(int direction) {
+    if (!focused) return;
+    focusIndex = pplay::BreadcrumbFocus::move(focusIndex, focusableCount(), direction);
+    updateFocusBorders();
+}
+
+bool Breadcrumb::isMenuFocused() const {
+    return focused && pplay::BreadcrumbFocus::isMenu(focusIndex, menuShown);
+}
+
+bool Breadcrumb::focusedPath(std::string *target) const {
+    if (!focused || target == nullptr) return false;
+    const int index = pplay::BreadcrumbFocus::crumbIndex(focusIndex, menuShown);
+    if (index < 0 || index >= static_cast<int>(visibleTargets.size())
+        || visibleTargets[index].empty()) {
+        return false;
+    }
+    *target = visibleTargets[index];
+    return true;
+}
+
+void Breadcrumb::createBorder(Border &border) {
+    for (auto &edge : border) {
+        edge = new RectangleShape({1.0f, 1.0f});
+        edge->setOrigin(Origin::TopLeft);
+        edge->setVisibility(Visibility::Hidden, false);
+        Breadcrumb::add(edge);
+    }
+}
+
+void Breadcrumb::setBorder(const Border &border, const FloatRect &rect,
+                           const Color &color, bool visible, float inset) {
+    if (!visible || rect.width <= 1.0f || rect.height <= 1.0f) {
+        for (auto *edge : border) edge->setVisibility(Visibility::Hidden, false);
+        return;
+    }
+
+    const float left = rect.left + inset;
+    const float top = rect.top + inset;
+    const float width = std::max(1.0f, rect.width - inset * 2.0f);
+    const float height = std::max(1.0f, rect.height - inset * 2.0f);
+    const float thickness = std::min(std::max(1.0f, std::round(2.0f * main->getScaling().y)),
+                                     std::max(1.0f, std::min(width, height) / 2.0f));
+    const FloatRect edges[] = {
+        {left, top, width, thickness},
+        {left, top + height - thickness, width, thickness},
+        {left, top, thickness, height},
+        {left + width - thickness, top, thickness, height}
+    };
+    for (size_t i = 0; i < border.size(); ++i) {
+        border[i]->setSize(edges[i].width, edges[i].height);
+        border[i]->setPosition(edges[i].left, edges[i].top);
+        border[i]->setFillColor(color);
+        border[i]->setVisibility(Visibility::Visible, false);
+    }
+}
+
+void Breadcrumb::updateFocusBorders() {
+    for (auto &border : focusBorders) {
+        for (auto *edge : border) edge->setVisibility(Visibility::Hidden, false);
+    }
+    for (auto *edge : menuBorder) edge->setVisibility(Visibility::Hidden, false);
+    for (auto *edge : currentBorder) edge->setVisibility(Visibility::Hidden, false);
+
+    const float sc = main->getScaling().y;
+    const FloatRect currentRect = {
+        last->getPosition().x,
+        last->getPosition().y - last->getSize().y / 2.0f,
+        last->getSize().x,
+        last->getSize().y
+    };
+    setBorder(currentBorder, currentRect, Color(255, 255, 255, 255),
+              last->isVisible(), 0.0f);
+
+    if (!focused || focusIndex < 0) return;
+    if (isMenuFocused()) {
+        const FloatRect menuRect = {menuButton->getPosition().x, menuButton->getPosition().y,
+                                    menuButton->getSize().x, menuButton->getSize().y};
+        setBorder(menuBorder, menuRect, Color(255, 255, 255, 255),
+                  menuButton->isVisible(), 0.0f);
+        return;
+    }
+
+    const int index = pplay::BreadcrumbFocus::crumbIndex(focusIndex, menuShown);
+    if (index < 0 || index >= static_cast<int>(names.size())
+        || index >= static_cast<int>(visibleTargets.size())
+        || visibleTargets[index].empty() || !names[index]->isVisible()) {
+        return;
+    }
+
+    if (last->isVisible() && index == static_cast<int>(names.size()) - 1) {
+        // The current directory keeps its white outer border; its focused state
+        // is an inset accent border so both meanings remain visible.
+        setBorder(focusBorders[index], currentRect, COLOR_ACCENT, true, 3.0f * sc);
+    } else {
+        const FloatRect textBounds = names[index]->getLocalBounds();
+        const Vector2f position = names[index]->getPosition();
+        const float padX = 4.0f * sc, padY = 3.0f * sc;
+        const FloatRect focusRect = {
+            position.x + textBounds.left - padX,
+            position.y + textBounds.top - padY,
+            textBounds.width + padX * 2.0f,
+            textBounds.height + padY * 2.0f
+        };
+        setBorder(focusBorders[index], focusRect, COLOR_ACCENT, true, 0.0f);
+    }
 }

@@ -9,6 +9,7 @@
 #include <sstream>
 #include "main.h"
 #include "player.h"
+#include "miniature_panel_dock.h"
 #include "folder_marks.h"
 #include "player_osd.h"
 #include "paths.h"
@@ -714,15 +715,23 @@ void Player::updateMiniatureControls() {
 }
 
 void Player::alignMiniatureWithPanel(bool detailsFocused) {
-    if (fullscreen || miniatureDock == MiniatureDock::Free) return;
+    if (fullscreen) return;
     const Vector2f window = main->getSize();
     const Vector2f size = getSize() * 0.25f;
-    // Details are on the right, so dock left; the file list is on the left, so dock right.
-    miniatureDock = detailsFocused ? MiniatureDock::Left : MiniatureDock::Right;
+    const float minX = std::min(0.0f, size.x - window.x);
     const float inset = std::min(12.0f * main->getScaling().x,
                                  std::max(0.0f, (window.x - size.x) / 2.0f));
-    miniaturePosition.x = detailsFocused
-        ? std::min(0.0f, size.x - window.x) + inset : -inset;
+    const float leftX = minX + inset;
+
+    // The Details panel covers the right side of the list. Move every miniature
+    // to the left while it is open, including a freely positioned one, and keep
+    // the user's complete position/dock mode for the reverse tween.
+    pplay::MiniaturePanelDock::update(detailsFocused, leftX,
+        miniaturePosition.x, miniaturePosition.y, miniatureDock,
+        miniaturePanelPositionSaved,
+        miniaturePanelSavedPosition.x, miniaturePanelSavedPosition.y,
+        miniaturePanelSavedDock);
+
     const Vector2f target = window + miniaturePosition;
     tweenPosition->setFromTo(getPosition(), target, 0.28f);
     tweenPosition->play(TweenDirection::Forward, true);

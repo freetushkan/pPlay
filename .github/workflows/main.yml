@@ -755,6 +755,10 @@ jobs:
           /tmp/pplay-details-poster-order
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer -Isrc/app -isystem libcross2d/include tests/filer_pointer_activation.cpp -o /tmp/pplay-filer-pointer-activation
           /tmp/pplay-filer-pointer-activation
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/miniature_panel_dock.cpp -o /tmp/pplay-miniature-panel-dock
+          /tmp/pplay-miniature-panel-dock
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer tests/breadcrumb_focus.cpp -o /tmp/pplay-breadcrumb-focus
+          /tmp/pplay-breadcrumb-focus
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/input_text_mapping.cpp -o /tmp/pplay-input-text-mapping
           /tmp/pplay-input-text-mapping
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/text_editing.cpp -o /tmp/pplay-text-editing

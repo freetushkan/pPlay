@@ -89,6 +89,7 @@ public:
     static bool isWatched(const MediaFile &file, double position);
 
     bool isFocused() const { return focused; }
+    bool isAtTop() const { return scrollState.offset() <= 0.5f; }
 
     void setFocused(bool focused);
     void setPanelRect(const c2d::FloatRect &rect);

@@ -77,3 +77,21 @@ assert "hideInputSuggestionsExcept" in pointer_down
 assert "input->hideSuggestions()" in pointer_down
 assert "hideInputSuggestionsExcept(rows.size())" in pointer_down
 print("PASS dialog pointer clicks outside an input dismiss suggestions without resetting editor focus")
+
+
+# Horizontal directions close only the root main menu. Child option menus keep
+# their independent Left/Right handlers for changing values and moving focus.
+main_input_start = main.find("bool MenuMain::onInput(")
+main_input_end = main.find("\nbool MenuMain::isMenuVisible()", main_input_start)
+assert main_input_start >= 0 and main_input_end > main_input_start
+main_input = main[main_input_start:main_input_end]
+horizontal_close = main_input.find("if (keys & (Input::Left | Input::Right))")
+base_dispatch = main_input.find("Menu::onInput(players)")
+assert horizontal_close >= 0 and base_dispatch > horizontal_close
+assert "setVisibility(Visibility::Hidden, true);" in main_input[horizontal_close:base_dispatch]
+options = read("src/menus/menu_main_options.cpp")
+options_input = options[options.find("bool MenuMainOptions::onInput("):]
+assert "Input::Left | Input::Right" not in options_input
+assert "return Menu::onInput(players);" in options_input
+assert "onOptionChange(item, (keys & Input::Right) ? 1 : -1);" in submenu
+print("PASS Left/Right close only the root Main menu; child option menus retain their own navigation")

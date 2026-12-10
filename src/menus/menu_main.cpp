@@ -1210,8 +1210,15 @@ void MenuMain::setVisibility(c2d::Visibility visibility, bool tweenPlay) {
 }
 
 bool MenuMain::onInput(c2d::Input::Player *players) {
-    // the arrows change values only (none here): A opens, B goes back
-    if (players[0].buttons & Input::B) {
+    const unsigned int keys = players[0].buttons;
+    // Only the root Main menu uses horizontal navigation as a close action.
+    // Its child option menus keep their own Left/Right value/focus behavior.
+    if (keys & (Input::Left | Input::Right)) {
+        setVisibility(Visibility::Hidden, true);
+        return true;
+    }
+    // A opens, B goes back.
+    if (keys & Input::B) {
         setVisibility(Visibility::Hidden, true);
         return true;
     }

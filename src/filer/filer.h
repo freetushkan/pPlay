@@ -61,6 +61,7 @@ public:
     int getSelectionIndex() const { return item_index; }
 
     bool isDetailsFocused() const { return details != nullptr && details->isFocused(); }
+    bool isBreadcrumbFocused() const { return crumbs != nullptr && crumbs->isFocused(); }
     void setDetailsPanelFocus(bool focused);
     bool isSelectionPressActive() const { return selectPress.active; }
     bool isSelectionPressConsumed() const { return selectPress.longPressTriggered; }

@@ -266,6 +266,7 @@ void Filer::copyStateFrom(const Filer &other) {
     fadeDirection = other.fadeDirection;
     coverAlpha = other.coverAlpha;
     const bool detailsFocused = other.details->isFocused();
+    const bool breadcrumbsFocused = other.crumbs->isFocused();
     other.mutex->unlock();
 
     const int maxTop = std::max(0, (int) files.size() - item_max);
@@ -274,6 +275,7 @@ void Filer::copyStateFrom(const Filer &other) {
     auto coverIt = folderCovers.find(path);
     details->setFolderCover(coverIt == folderCovers.end() ? "" : coverIt->second);
     crumbs->setPath(path);
+    if (breadcrumbsFocused) crumbs->setFocused(true);
     cover->setFillColor({COLOR_BG.r, COLOR_BG.g, COLOR_BG.b, (uint8_t) coverAlpha});
     cover->setVisibility(fadeDirection != 0 ? Visibility::Visible : Visibility::Hidden);
     setSelection(item_index);
@@ -556,6 +558,7 @@ bool Filer::onInput(c2d::Input::Player *players) {
             if (pointerTouchGesture) pointerClickActive = false;
             pointerListScrolling = false;
             pointerInCrumbs = filerPointer.child(*crumbs).contains(*crumbs);
+            if (crumbs->isFocused()) crumbs->setFocused(false);
             pointerInPlayer = !player->isFullscreen() && !player->getMpv()->isStopped()
                               && player->isVisible() && pplay::PointerTransform::fromParent(position).child(*player).contains(*player);
             pointerInDetails = !pointerInCrumbs && !pointerInPlayer && filerPointer.child(*details).contains(*details);
@@ -641,6 +644,7 @@ bool Filer::onInput(c2d::Input::Player *players) {
             }
 
             if (inCrumbs) {
+                crumbs->setFocused(false);
                 if (!dragged && crumbs->isMenuButtonAt(position)) {
                     pplay::Utility::log(pplay::Utility::LogLevel::Info,
                                         "Filer: breadcrumb menu button pressed");
@@ -755,6 +759,35 @@ bool Filer::onInput(c2d::Input::Player *players) {
         return true;
     }
 
+    if (crumbs->isFocused()) {
+        if (keys & Input::Down) {
+            crumbs->setFocused(false);
+            return true;
+        }
+        if (keys & Input::Up) return true;
+        if (keys & (Input::Left | Input::Right)) {
+            crumbs->moveFocus((keys & Input::Right) ? 1 : -1);
+            return true;
+        }
+        if (keys & Input::A) {
+            if (crumbs->isMenuFocused()) {
+                crumbs->setFocused(false);
+                main->getMenuMain()->setVisibility(Visibility::Visible, true);
+                return true;
+            }
+            std::string target;
+            if (crumbs->focusedPath(&target) && target != path) {
+                pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                    "Filer: breadcrumb keyboard navigation");
+                clearHistory();
+                getDir(target);
+            }
+            return true;
+        }
+        // Keep the remaining filer shortcuts available while leaving the crumb bar.
+        crumbs->setFocused(false);
+    }
+
     if (keys & Input::A) {
         if (pplay::FilerKeyActivation::begin(selectPress)) {
             selectPressClock.restart();
@@ -764,8 +797,14 @@ bool Filer::onInput(c2d::Input::Player *players) {
 
     Action action = Action::None;
     if (details->isFocused()) {
+        if ((keys & Input::Up) && details->isAtTop() && crumbs->setFocused(true)) {
+            return true;
+        }
         action = details->onKeys(keys);
     } else if (keys & (Input::Up | Input::Down)) {
+        if ((keys & Input::Up) && item_index == 0 && crumbs->setFocused(true)) {
+            return true;
+        }
         if (filesSize > 0) {
             const int direction = (keys & Input::Up) ? -1 : 1;
             const int next = std::max(0, std::min(item_index + direction, (int) filesSize - 1));

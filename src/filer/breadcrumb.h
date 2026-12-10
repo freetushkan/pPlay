@@ -5,6 +5,7 @@
 #ifndef PPLAY_BREADCRUMB_H
 #define PPLAY_BREADCRUMB_H
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,12 @@ public:
     bool isMenuButtonAt(const c2d::Vector2f &position) const;
     bool pathAt(const c2d::Vector2f &position, std::string *target) const;
 
+    bool isFocused() const { return focused; }
+    bool setFocused(bool value);
+    void moveFocus(int direction);
+    bool isMenuFocused() const;
+    bool focusedPath(std::string *target) const;
+
 private:
 
     struct Entry {
@@ -38,6 +45,12 @@ private:
 
     // the shown names: the place (device / host), then the directories
     std::vector<Entry> split(const std::string &path) const;
+    using Border = std::array<c2d::RectangleShape *, 4>;
+    void createBorder(Border &border);
+    void setBorder(const Border &border, const c2d::FloatRect &rect,
+                   const c2d::Color &color, bool visible, float inset = 0.0f);
+    void updateFocusBorders();
+    int focusableCount() const;
 
     Main *main;
     std::string current;
@@ -48,7 +61,12 @@ private:
     RoundRect *menuButton = nullptr;
     std::vector<c2d::RectangleShape *> menuLines;
     std::vector<std::string> visibleTargets;
+    std::vector<Border> focusBorders;
+    Border currentBorder{};
+    Border menuBorder{};
     bool menuShown = false;
+    bool focused = false;
+    int focusIndex = -1;
 };
 
 #endif //PPLAY_BREADCRUMB_H
