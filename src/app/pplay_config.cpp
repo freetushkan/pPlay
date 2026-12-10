@@ -733,6 +733,25 @@ bool PPLAYConfig::load(const std::string &overridePath) {
             }
         }
     }
+
+    // SUB_POSITION used to be a binary Top/Bottom switch. The pixel slider stores
+    // its value under a new key; preserve the old choice when loading an existing
+    // JSON config instead of interpreting Top (1) as one pixel above the bottom.
+    const auto subtitleGroup = root.find("audio_and_subtitles");
+    if (subtitleGroup != root.end() && subtitleGroup->is_object()) {
+        const auto currentPosition = subtitleGroup->find(keyOf(OPT_SUB_POSITION));
+        const auto legacyPosition = subtitleGroup->find("sub_position");
+        if (currentPosition == subtitleGroup->end() && legacyPosition != subtitleGroup->end()) {
+            int oldPosition = 0;
+            if (legacyPosition->is_number()) {
+                oldPosition = legacyPosition->get<int>();
+            } else if (legacyPosition->is_string()) {
+                oldPosition = std::atoi(legacyPosition->get<std::string>().c_str());
+            }
+            getOption(OPT_SUB_POSITION)->setInteger(oldPosition == 0 ? 0 : 2160);
+        }
+    }
+
 #ifdef __ANDROID__
     // Earlier builds wrote the touch-first default (Hidden) into the normal config,
     // making it look like an explicit user choice on Android TV. Migrate that legacy
@@ -863,12 +882,19 @@ bool PPLAYConfig::importOld() {
     networkCount = oldNetworks;
     addOption({"AUTOPLAY_MODE", getOption(OPT_PLAYBACK_MODE)->getInteger()});
     addOption({"AUTOPLAY_TYPE_FILTER", getOption(OPT_PLAYBACK_TYPE_FILTER)->getInteger()});
+    addOption({"SUB_POSITION", 0});
     const bool loaded = Config::load(cfg);
     getOption(OPT_PLAYBACK_MODE)->setInteger(getOption("AUTOPLAY_MODE")->getInteger());
     getOption(OPT_PLAYBACK_TYPE_FILTER)->setInteger(getOption("AUTOPLAY_TYPE_FILTER")->getInteger());
+    if (loaded) {
+        // The legacy config used 0=Bottom and 1=Top.
+        getOption(OPT_SUB_POSITION)->setInteger(
+            getOption("SUB_POSITION")->getInteger() == 0 ? 0 : 2160);
+    }
     auto *options = getOptions();
     options->erase(std::remove_if(options->begin(), options->end(), [](const config::Option &option) {
-        return option.getName() == "AUTOPLAY_MODE" || option.getName() == "AUTOPLAY_TYPE_FILTER";
+        return option.getName() == "AUTOPLAY_MODE" || option.getName() == "AUTOPLAY_TYPE_FILTER" ||
+               option.getName() == "SUB_POSITION";
     }), options->end());
     if (!loaded) {
         networkCount = 0;

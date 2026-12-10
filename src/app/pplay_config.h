@@ -51,7 +51,7 @@
 // external audio / subtitles files found next to the video
 #define OPT_EXTERNAL_TRACKS "EXTERNAL_TRACKS"
 #define OPT_SUB_ASS_PLAIN "SUB_ASS_PLAIN"
-#define OPT_SUB_POSITION "SUB_POSITION"
+#define OPT_SUB_POSITION "SUB_POSITION_PX"
 #define OPT_SUB_FONT_SIZE "SUB_FONT_SIZE"
 #define OPT_SUB_COLOR "SUB_COLOR"
 #define OPT_SUB_OUTLINE_COLOR "SUB_OUTLINE_COLOR"
