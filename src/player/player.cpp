@@ -226,7 +226,7 @@ bool Player::load(const MediaFile &f, bool firstTry, const std::string &options)
         startDecoding();
         retryCount = 0;
         lastTime = 0;
-        userPaused = false;
+        userPaused = loadPaused;
         progressForgotten = false;
         // restored session: progress written only after playing a while,
         // another client may have a newer one

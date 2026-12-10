@@ -37,6 +37,7 @@ assert "void Player::updateBufferingStatus()" in player_playback
 assert "mpv->isPausedForCache()" in player_playback
 assert "if (!switchPaused && !cachePaused)" in player_playback
 assert "userPaused = paused;" in player_playback
+assert "userPaused = loadPaused;" in player
 assert "userPaused = true;" in player
 assert "userPaused = false;" in player
 assert "bool paused = userPaused || (mpv->isPaused() && !mpv->isPausedForCache()) || mpv->isAtEnd();" in player_controls
