@@ -31,10 +31,10 @@ int main() {
     assert(at320.main > at320.osd && at320.osd > at320.menu);
 
     // Keep the ranges consistent with the three settings sliders.
-    const auto at600 = pplay::AndroidDpiScale::forDpi(600.0f);
-    assert(near(at600.main, 2.0f));
-    assert(near(at600.osd, 2.0f));
-    assert(near(at600.menu, 1.5f));
+    const auto at700 = pplay::AndroidDpiScale::forDpi(700.0f);
+    assert(near(at700.main, 2.0f));
+    assert(near(at700.osd, 2.0f));
+    assert(near(at700.menu, 1.5f));
 
     // Invalid / unavailable densities fall back to the neutral scale.
     const auto invalid = pplay::AndroidDpiScale::forDpi(0.0f);
