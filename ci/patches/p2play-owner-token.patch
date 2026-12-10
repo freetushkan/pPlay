@@ -161,7 +161,10 @@ diff --git a/src/core/core.cpp b/src/core/core.cpp
          if (m_settings.listenPort == 0) {
              // A listening port does not need cryptographic entropy. Keep first startup
 
-@@ -970,3 +977,3 @@
+diff --git a/src/core/core.cpp b/src/core/core.cpp
+--- a/src/core/core.cpp
++++ b/src/core/core.cpp
+@@ -970,3 +970,3 @@
 -        log("[Core] %s, libtorrent %s, storage %s, http port %d, %d torrents in the library, the owner's password %s",
 -            version(), LIBTORRENT_VERSION,
 +        log("[Core] %s, %s host, libtorrent %s, storage %s, http port %d, %d torrents in the library, the owner's password %s",
