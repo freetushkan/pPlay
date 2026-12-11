@@ -197,7 +197,7 @@ namespace pplay::P2Play {
     bool deleteUser(const std::string &contextPath, const std::string &userId,
                     int timeout, std::string *error);
     struct LibraryTorrent {
-        std::string hash, title, marks;
+        std::string hash, title, marks; // comma-joined display/editor form; API sends an array
         std::vector<std::string> tags;
         double imdbRating = 0.0, kinopoiskRating = 0.0;
         int64_t imdbVotes = 0, kinopoiskVotes = 0, metadataUpdated = 0;

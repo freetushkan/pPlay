@@ -29,6 +29,7 @@
 #include "p2play_service_help.h"
 #include "p2play_file_index.h"
 #include "p2play_identifier_tag.h"
+#include "p2play_marks.h"
 #include "pplay_config.h"
 #include "utility.h"
 
@@ -713,14 +714,14 @@ namespace {
         if (save) {
             // The new native route always adds the torrent to this user's library.
             // Poster remains a catalog-media concern and is not part of this API contract.
-            json body = {{"link", link}, {"title", title}, {"marks", marks}, {"tags", tags}};
+            json body = {{"link", link}, {"title", title}, {"marks", pplay::P2PlayMarks::toJsonArray<json>(marks)}, {"tags", tags}};
             if (!apiJson(root, context, "/api/v1/torrents", "POST", body, timeout, &added, error)) return false;
             const json torrentCard = added.value("torrent", json::object());
             hash = torrentCard.value("hash", std::string());
         } else {
             // Preview torrents are held in memory and scoped to this user; they are not
             // written to the persistent library.
-            json body = {{"link", link}, {"title", title}, {"poster", poster}, {"marks", marks}, {"tags", tags}};
+            json body = {{"link", link}, {"title", title}, {"poster", poster}, {"marks", pplay::P2PlayMarks::toJsonArray<json>(marks)}, {"tags", tags}};
             if (!apiJson(root, context, "/api/v1/torrents/preview", "POST", body, timeout, &added, error)) return false;
             const json torrentCard = added.value("torrent", json::object());
             hash = torrentCard.value("hash", std::string());
@@ -2753,7 +2754,12 @@ namespace pplay::P2Play {
             LibraryTorrent t;
             t.hash = item["hash"].get<std::string>();
             t.title = item.value("title", std::string("Untitled"));
-            t.marks = item.value("marks", item.value("category", std::string()));
+            const auto marksField = item.find("marks");
+            if (marksField != item.end() && (marksField->is_array() || marksField->is_string())) {
+                t.marks = pplay::P2PlayMarks::fromJson<json>(*marksField);
+            } else {
+                t.marks = pplay::P2PlayMarks::fromJson<json>(item.value("category", json()));
+            }
             t.imdbRating = item.value("imdb_rating", 0.0);
             t.imdbVotes = item.value("imdb_votes", int64_t(0));
             t.kinopoiskRating = item.value("kinopoisk_rating", 0.0);
@@ -2835,7 +2841,7 @@ namespace pplay::P2Play {
         if (context.empty()) { *error = "P2Play network path is invalid"; return false; }
         json body = json::object();
         if (updateTitle) body["title"] = title;
-        if (updateMarks) body["marks"] = marks;
+        if (updateMarks) body["marks"] = pplay::P2PlayMarks::toJsonArray<json>(marks);
         json answer;
         return apiJson(cleanRoot(context), context, "/api/v1/torrents/" + pplay::Http::escape(hash),
                        "PUT", body, timeout, &answer, error);
