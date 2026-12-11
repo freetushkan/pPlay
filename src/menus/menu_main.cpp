@@ -180,10 +180,6 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
         item.opens = true;
     }
     // the settings: wider, the values on the right
-    for (auto &category: categories) {
-        for (auto &item: category.second) {
-        }
-    }
     const Vector2f menuScale = main->getMenuScaling();
     wide = {-420 * menuScale.x, rect.top, 420 * menuScale.x, rect.height};
 

@@ -168,7 +168,7 @@ void TextInput::rebuildSuggestionViews() {
     if (main == nullptr || suggestions.empty()) return;
 
     const Vector2f scale = main->getScaling();
-    const float dividerHeight = std::max(1.0f, std::round(scale.y));
+    const float dividerHeight = std::max(1.0f, static_cast<float>(std::round(scale.y)));
     const unsigned int fontSize = main->getFontSize(Main::FontSize::Small);
     const size_t viewCount = std::min(maxVisibleSuggestions, suggestions.size());
     suggestionViews.reserve(viewCount);
@@ -244,7 +244,7 @@ void TextInput::updateSuggestionSelection() {
     const float padding = main != nullptr
         ? std::max(10.0f * main->getScaling().x, 5.0f) : 5.0f;
     const float dividerHeight = main != nullptr
-        ? std::max(1.0f, std::round(main->getScaling().y)) : 1.0f;
+        ? std::max(1.0f, static_cast<float>(std::round(main->getScaling().y))) : 1.0f;
     const unsigned int fontSize = main != nullptr
         ? main->getFontSize(Main::FontSize::Small) : 12;
     for (size_t row = 0; row < suggestionViews.size(); ++row) {

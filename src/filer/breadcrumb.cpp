@@ -273,7 +273,7 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
 
 Breadcrumb::Breadcrumb(Main *m, const FloatRect &rect) : Rectangle(rect), main(m) {
     const float sc = main->getScaling().y;
-    last = new RoundRect({16, std::round(26 * sc)});
+    last = new RoundRect({16, static_cast<float>(std::round(26 * sc))});
     last->setOrigin(Origin::Left);
     Breadcrumb::add(last);
 

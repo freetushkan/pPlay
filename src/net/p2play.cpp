@@ -2812,7 +2812,7 @@ namespace pplay::P2Play {
         if (!apiJson(cleanRoot(context), context, "/api/v1/library/marks", "GET", noBody(),
                      timeout, &answer, error)) return false;
         const json *values = nullptr;
-        if (!answer.is_object() || !arrayAt(answer, "marks", &values) && !arrayAt(answer, "categories", &values)) {
+        if (!answer.is_object() || (!arrayAt(answer, "marks", &values) && !arrayAt(answer, "categories", &values))) {
             *error = "P2Play v1 library marks response has no marks array";
             return false;
         }

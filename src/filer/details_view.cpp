@@ -1090,7 +1090,7 @@ void DetailsView::layout() {
         Vector2f tex = {(float) posterTexture->getTextureSize().x, (float) posterTexture->getTextureSize().y};
         float scale = std::min(1.0f, width / tex.x);
         if (!focused) scale = std::min(scale, width * POSTER_HEIGHT / tex.y);
-        Vector2f size = {std::round(tex.x * scale), std::round(tex.y * scale)};
+        Vector2f size = {static_cast<float>(std::round(tex.x * scale)), static_cast<float>(std::round(tex.y * scale))};
         posterWidth = size.x;
         posterHeight = size.y;
         poster->setSize(size);

@@ -863,17 +863,17 @@ void Dialog::layoutRows() {
         const float before = anchorRect.left - dialogWidth - gap;
         if (after <= maximumLeft) dialogLeft = std::round(after);
         else if (before >= minimumLeft) dialogLeft = std::round(before);
-        else dialogLeft = std::max(minimumLeft, std::min(maximumLeft, std::round(after)));
+        else dialogLeft = std::max(minimumLeft, std::min(maximumLeft, static_cast<float>(std::round(after))));
     } else {
         dialogLeft = rightAligned
-            ? std::max(marginX, std::round(screen.x - dialogWidth - marginX))
+            ? std::max(marginX, static_cast<float>(std::round(screen.x - dialogWidth - marginX)))
             : std::round((screen.x - dialogWidth) / 2.0f);
     }
     if (anchorEnabled && anchorRect.height > 0.0f) {
         const float targetTop = anchorRect.top + anchorRect.height * 0.5f - dialogHeight * 0.5f;
         const float minimumTop = std::max(0.0f, marginY);
         const float maximumTop = std::max(minimumTop, screen.y - dialogHeight - marginY);
-        dialogTop = std::max(minimumTop, std::min(maximumTop, std::round(targetTop)));
+        dialogTop = std::max(minimumTop, std::min(maximumTop, static_cast<float>(std::round(targetTop))));
     } else {
         dialogTop = std::round((screen.y - dialogHeight) / 2.0f);
     }

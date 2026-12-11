@@ -676,7 +676,9 @@ assert "shortcutIcon" in dialog_impl
 assert "row.shortcutIcon->setPosition(x + width - paddingX - shortcutWidth" in dialog_impl
 assert "textWidth = halfWidth * 2.0f" in dialog_impl
 assert "anchorRect.top + anchorRect.height * 0.5f - dialogHeight * 0.5f" in dialog_impl
-assert "std::min(maximumTop, std::round(targetTop))" in dialog_impl
+assert "std::min(maximumLeft, static_cast<float>(std::round(after)))" in dialog_impl
+assert "std::max(marginX, static_cast<float>(std::round(screen.x - dialogWidth - marginX)))" in dialog_impl
+assert "std::min(maximumTop, static_cast<float>(std::round(targetTop)))" in dialog_impl
 assert "#define CONTEXT_MENU_HOLD_MS 650" in filer_source
 assert "#define POINTER_DOUBLE_CLICK_MS 450" in filer_source
 assert "pointerClickClock.getElapsedTime().asMilliseconds() <= POINTER_DOUBLE_CLICK_MS" in filer_source

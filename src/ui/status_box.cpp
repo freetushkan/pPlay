@@ -34,11 +34,11 @@ StatusBox::StatusBox(Main *m) : Rectangle({0, 0, 64, 64}) {
 
     // a soft shadow (the filer: over the path line)
     for (int i = 0; i < 3; i++) {
-        shadows[i] = new RoundRect({10, std::round(26 * sc.y)});
+        shadows[i] = new RoundRect({10, static_cast<float>(std::round(26 * sc.y))});
         shadows[i]->setOrigin(Origin::Left);
         StatusBox::add(shadows[i]);
     }
-    chip = new RoundRect({10, std::round(26 * sc.y)});
+    chip = new RoundRect({10, static_cast<float>(std::round(26 * sc.y))});
     chip->setOrigin(Origin::Left);
     chip->setFillColor(Color(10, 12, 16, 170));
     StatusBox::add(chip);
@@ -223,7 +223,8 @@ void StatusBox::onUpdate() {
 
     messageText->setPosition(currentX, centerY);
     unsigned int fontSize = main->getFontSize(Main::FontSize::Medium);
-    Vector2f chipSize = {std::round(std::max(1.0f, right - left)), std::round(fontSize + 20 * sc.y)};
+    Vector2f chipSize = {static_cast<float>(std::round(std::max(1.0f, right - left))),
+                         static_cast<float>(std::round(fontSize + 20 * sc.y))};
     if (chip->getSize().x != chipSize.x || chip->getSize().y != chipSize.y) {
         chip->setSize(chipSize);
         for (int i = 0; i < 3; i++) {

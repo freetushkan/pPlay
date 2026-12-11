@@ -39,7 +39,6 @@ bool Player::onInput(c2d::Input::Player *players) {
     } else if (keys & pplay::InputMap::PointerUp) {
         const Vector2f released = players[0].touch;
         const bool wasDown = pointerDown;
-        const bool dragged = pointerDragging;
         pointerDown = pointerDragging = false;
         if (wasDown && isFullscreen()) {
             const float dy = released.y - pointerStart.y;
@@ -274,7 +273,7 @@ bool Player::changeBacklight(int direction) {
     if (light < 0) {
         return false;
     }
-    light = std::max(0.0f, std::min(1.0f, std::round(light * 20 + (float) direction) / 20));
+    light = std::max(0.0f, std::min(1.0f, static_cast<float>(std::round(light * 20 + (float) direction) / 20)));
     pplay::Platform::setBacklight(light);
     main->getStatus()->show("Info", pplay::tr("Screen brightness") + ": " + std::to_string((int) std::lround(light * 100)) + "%");
     return true;

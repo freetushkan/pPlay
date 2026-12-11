@@ -54,20 +54,6 @@ namespace {
         return id == 0 ? 1 : id;
     }
 
-    bool parseP2PlayMegabytes(const std::string &value, int64_t *bytes) {
-        if (bytes == nullptr || value.empty() || value.size() > 5 ||
-            value.find_first_not_of("0123456789") != std::string::npos) return false;
-        int64_t mib = 0;
-        try {
-            mib = std::stoll(value);
-        } catch (...) {
-            return false;
-        }
-        if (mib < 0 || mib > 16384) return false;
-        *bytes = mib * 1024 * 1024;
-        return true;
-    }
-
     std::string libraryMarkLabel(const std::string &mark) {
         if (mark.empty()) return pplay::tr("All tags");
         if (mark == "none") return pplay::tr("Untagged");

@@ -82,7 +82,7 @@ PlayerOSD::PlayerOSD(Main *m) : Rectangle(m->getSize()), main(m) {
     PlayerOSD::add(panel);
 
     // the title scrolls when too long
-    titleClip = new pplay::ClipRect({0, 0, 10, std::round(40 * sc)});
+    titleClip = new pplay::ClipRect({0, 0, 10, static_cast<float>(std::round(40 * sc))});
     panel->add(titleClip);
     title = new Text("", main->getOsdFontSize(Main::FontSize::Bigger), main->getFont());
     title->setOutlineThickness(1);
@@ -93,7 +93,7 @@ PlayerOSD::PlayerOSD(Main *m) : Rectangle(m->getSize()), main(m) {
     meta->setOutlineThickness(1);
     panel->add(meta);
 
-    float line = std::max(2.0f, std::round(4 * sc));
+    float line = std::max(2.0f, static_cast<float>(std::round(4 * sc)));
     track = new RectangleShape({10, line});
     panel->add(track);
     buffered = new RectangleShape({0, line});
@@ -113,7 +113,7 @@ PlayerOSD::PlayerOSD(Main *m) : Rectangle(m->getSize()), main(m) {
     panel->add(remaining);
 
     for (int i = 0; i < 6; i++) {
-        Chip chip{new RoundRect({10, std::round(22 * sc)}),
+        Chip chip{new RoundRect({10, static_cast<float>(std::round(22 * sc))}),
                   new Text("", main->getOsdFontSize(Main::FontSize::XS), main->getFont())};
         chip.text->setOrigin(Origin::Center);
         chip.back->add(chip.text);
@@ -147,7 +147,7 @@ PlayerOSD::PlayerOSD(Main *m) : Rectangle(m->getSize()), main(m) {
     next->setOutlineThickness(1);
     panel->add(next);
 
-    edge = new RectangleShape({0, size.y - std::max(2.0f, std::round(3 * sc)), 0, std::max(2.0f, std::round(3 * sc))});
+    edge = new RectangleShape({0, size.y - std::max(2.0f, static_cast<float>(std::round(3 * sc))), 0, std::max(2.0f, static_cast<float>(std::round(3 * sc)))});
     PlayerOSD::add(edge);
 
     layout(false);
@@ -583,7 +583,7 @@ void PlayerOSD::updateProgress() {
     // full screen: 3 px; minimized (a quarter): taller here, 2 px on the screen
     float sc = main->getOsdScaling().y;
     float minimized = std::max(0.0f, std::min(1.0f, (1 - main->getPlayer()->getScale().x) / 0.75f));
-    float height = std::max(2.0f, std::round(3 * sc + minimized * 5 * sc));
+    float height = std::max(2.0f, static_cast<float>(std::round(3 * sc + minimized * 5 * sc)));
     edge->setPosition(0, getSize().y - height);
     edge->setSize(std::round(done * main->getSize().x), height);
 }

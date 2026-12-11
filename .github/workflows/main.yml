@@ -67,7 +67,7 @@ jobs:
             CORE_SHA="3dae86488ce8eadccae20da631e9dedb949a73fa"
             CORE_SOURCE="P2Play strict typed tags and History endpoint"
           elif [[ "$SOURCE_BRANCH" == "feat/player-osd-network-stats" ]]; then
-            CORE_SHA="c6f2b20d74ce4565bb17726f1ea352e791bfea17"
+            CORE_SHA="4721a0f8a0adfae3e5e2a2faea99d6b8364a6a97"
             CORE_SOURCE="P2Play v1 API with embedded owner-token identity patch"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
@@ -115,6 +115,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+
+      - name: Patch libcross2d dependency diagnostics
+        run: bash ci/patch-libcross2d-diagnostics.sh
 
       - name: Create build environment
         run: |
@@ -264,6 +267,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+
+      - name: Patch libcross2d dependency diagnostics
+        run: bash ci/patch-libcross2d-diagnostics.sh
 
       - name: Create build environment
         run: |
@@ -440,6 +446,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Patch libcross2d dependency diagnostics
+        run: bash ci/patch-libcross2d-diagnostics.sh
+
       - name: Create build environment
         run: |
           exec > >(tee -a job.log) 2>&1
@@ -464,7 +473,6 @@ jobs:
           # Setup pacman packages
           sudo mkdir -p /var/lib/pacman
           sudo pacman-key --init
-          sudo pacman -Sy || true
 
       - name: Restore PS5 build dependency cache
         id: ps5-cache
@@ -694,6 +702,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Patch libcross2d dependency diagnostics
+        run: bash ci/patch-libcross2d-diagnostics.sh
+
       - name: Restore static dependency cache
         id: linux-cache
         uses: actions/cache/restore@v6
@@ -835,12 +846,7 @@ jobs:
 
       - name: Build diagnostics summary
         if: always()
-        run: |
-          if [ -f "$GITHUB_WORKSPACE/ci/summarize-diagnostics.sh" ]; then
-            bash "$GITHUB_WORKSPACE/ci/summarize-diagnostics.sh" "pPlay Linux" "$GITHUB_WORKSPACE/job.log"
-          else
-            echo "Diagnostics summary skipped: repository checkout did not complete."
-          fi
+        run: bash ci/summarize-diagnostics.sh "pPlay Linux" job.log
   android:
     needs: resolve-p2play
     runs-on: ubuntu-24.04
@@ -850,7 +856,7 @@ jobs:
       # mpv-android's build scripts (ffmpeg, mpv, libass...), SDL2, libpng
       MPV_ANDROID_REV: 255901dd586fa750000fa0075f69d6ffdd26cd9c
       SDL_TAG: release-2.32.10
-      PNG_TAG: v1.6.59
+      PNG_REV: cd952f49f95bb27154ae77dbb103032d95f6e580
       GLM_TAG: 1.0.3
 
     steps:
@@ -858,6 +864,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
+
+      - name: Patch libcross2d dependency diagnostics
+        run: bash ci/patch-libcross2d-diagnostics.sh
 
       - uses: actions/setup-java@v6
         with:
@@ -883,7 +892,10 @@ jobs:
           git clone https://github.com/mpv-android/mpv-android.git "$RUNNER_TEMP/mpv-android"
           git -C "$RUNNER_TEMP/mpv-android" checkout "$MPV_ANDROID_REV"
           git clone --depth 1 -b "$SDL_TAG" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL"
-          git clone --depth 1 -b "$PNG_TAG" https://github.com/pnggroup/libpng.git "$RUNNER_TEMP/libpng"
+          git init "$RUNNER_TEMP/libpng"
+          git -C "$RUNNER_TEMP/libpng" remote add origin https://github.com/pnggroup/libpng.git
+          git -C "$RUNNER_TEMP/libpng" fetch --depth 1 origin "$PNG_REV"
+          git -C "$RUNNER_TEMP/libpng" checkout --detach FETCH_HEAD
           git clone --depth 1 -b "$GLM_TAG" https://github.com/g-truc/glm.git "$RUNNER_TEMP/glm"
 
       - name: Restore Android native dependency prefix
@@ -892,9 +904,9 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/mpv-android/buildscripts/prefix
-          # v4 is pinned to MPV_ANDROID_REV, SDL_TAG and PNG_TAG; bump only if
+          # v5 is pinned to MPV_ANDROID_REV, SDL_TAG and the immutable PNG_REV; bump only if
           # cached native prefix contents or their build recipe change.
-          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-v4
+          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_REV }}-v5
 
       - name: Restore embedded P2Play Boost headers cache
         id: p2play-boost-cache
@@ -932,7 +944,7 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/mpv-android/buildscripts/prefix
-          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-v4
+          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_REV }}-v5
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

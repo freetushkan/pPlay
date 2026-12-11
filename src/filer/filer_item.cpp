@@ -69,7 +69,7 @@ FilerItem::FilerItem(Main *m, const c2d::FloatRect &rect, const MediaFile &f) : 
     FilerItem::add(icon);
 
     // A small active-session dot sits partly over the folder's upper-right corner.
-    const float activeDotSize = std::max(5.0f, std::round(7.0f * main->getScaling().y));
+    const float activeDotSize = std::max(5.0f, static_cast<float>(std::round(7.0f * main->getScaling().y)));
     activeDot = new RoundRect({activeDotSize, activeDotSize});
     activeDot->setOrigin(Origin::Center);
     activeDot->setFillColor(Color(40, 184, 108, 255));
@@ -121,10 +121,10 @@ FilerItem::FilerItem(Main *m, const c2d::FloatRect &rect, const MediaFile &f) : 
     fade->setVisibility(Visibility::Hidden);
     FilerItem::add(fade);
 
-    float line = std::max(2.0f, std::round(3 * main->getScaling().y));
+    float line = std::max(2.0f, static_cast<float>(std::round(3 * main->getScaling().y)));
     // right under the name, as long as the row up to the time; inside the row (its highlight)
     float lineY = std::round(FilerItem::getSize().y / 2 + (float) textTitle->getCharacterSize() * 0.55f);
-    lineY = std::min(lineY, std::floor(FilerItem::getSize().y - line));
+    lineY = std::min(lineY, static_cast<float>(std::floor(FilerItem::getSize().y - line)));
     // the watched part only (no track under it)
     watchedWidth = textWidth;
     watchedTrack = new RectangleShape({textX, lineY, textWidth, line});
@@ -363,7 +363,7 @@ void FilerItem::updateWatched() {
         watchedTrack->setVisibility(Visibility::Hidden);
         return;
     }
-    watchedTrack->setSize(std::max(1.0f, std::round(watchedWidth * part)), watchedTrack->getSize().y);
+    watchedTrack->setSize(std::max(1.0f, static_cast<float>(std::round(watchedWidth * part))), watchedTrack->getSize().y);
     watchedTrack->setFillColor(COLOR_ACCENT);
     watchedTrack->setVisibility(Visibility::Visible);
 }

@@ -73,7 +73,7 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
     // the minimized frame: out of the scaled player (even sides), shown as it shrinks
     frame = new RectangleShape(Vector2f{0, 0});
     frame->setFillColor(Color::Transparent);
-    frame->setOutlineThickness(std::max(1.0f, std::round(main->getScaling().x * 4 / 3)));
+    frame->setOutlineThickness(std::max(1.0f, static_cast<float>(std::round(main->getScaling().x * 4 / 3))));
     frame->setVisibility(Visibility::Hidden);
     frame->setLayer(2);
     main->add(frame);
@@ -108,7 +108,7 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
         miniatureMoveArrows[i]->setOrigin(Origin::Center);
         miniatureMoveArrows[i]->setFillColor(COLOR_FONT);
         miniatureMoveArrows[i]->setOutlineColor(COLOR_GRAY_DARK);
-        miniatureMoveArrows[i]->setOutlineThickness(std::max(1.0f, std::round(4 * uiScale)));
+        miniatureMoveArrows[i]->setOutlineThickness(std::max(1.0f, static_cast<float>(std::round(4 * uiScale))));
         miniatureMoveArrows[i]->setVisibility(Visibility::Hidden, false);
         miniatureMoveArrows[i]->setLayer(4);
         add(miniatureMoveArrows[i]);
@@ -117,7 +117,7 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
         miniatureCorners[i]->setOrigin(Origin::Center);
         miniatureCorners[i]->setFillColor(COLOR_FONT);
         miniatureCorners[i]->setOutlineColor(COLOR_GRAY_DARK);
-        miniatureCorners[i]->setOutlineThickness(std::max(1.0f, std::round(3 * uiScale)));
+        miniatureCorners[i]->setOutlineThickness(std::max(1.0f, static_cast<float>(std::round(3 * uiScale))));
         miniatureCorners[i]->setVisibility(Visibility::Hidden, false);
         miniatureCorners[i]->setLayer(5);
         add(miniatureCorners[i]);
@@ -826,7 +826,7 @@ Mpv *Player::getMpv() {
 
 void Player::applyUiScale() {
     const Vector2f sc = main->getScaling();
-    frame->setOutlineThickness(std::max(1.0f, std::round(sc.x * 4 / 3)));
+    frame->setOutlineThickness(std::max(1.0f, static_cast<float>(std::round(sc.x * 4 / 3))));
 
     info_text->setCharacterSize(main->getFontSize(Main::FontSize::Medium));
     info_text->setLineSpacingModifier((int) (4 * sc.y));
@@ -836,11 +836,11 @@ void Player::applyUiScale() {
     for (size_t i = 0; i < 4; ++i) {
         if (miniatureMoveArrows[i] != nullptr) {
             miniatureMoveArrows[i]->setCharacterSize(arrowSize);
-            miniatureMoveArrows[i]->setOutlineThickness(std::max(1.0f, std::round(4 * sc.y)));
+            miniatureMoveArrows[i]->setOutlineThickness(std::max(1.0f, static_cast<float>(std::round(4 * sc.y))));
         }
         if (miniatureCorners[i] != nullptr) {
             miniatureCorners[i]->setCharacterSize(cornerSize);
-            miniatureCorners[i]->setOutlineThickness(std::max(1.0f, std::round(3 * sc.y)));
+            miniatureCorners[i]->setOutlineThickness(std::max(1.0f, static_cast<float>(std::round(3 * sc.y))));
         }
     }
 }
