@@ -26,6 +26,7 @@
 #include "p2play.h"
 #include "p2play_activity.h"
 #include "p2play_list_ui.h"
+#include "p2play_service_help.h"
 #include "p2play_file_index.h"
 #include "p2play_identifier_tag.h"
 #include "pplay_config.h"
@@ -883,10 +884,12 @@ namespace pplay::P2Play {
     }
 
     bool isServiceEntry(const std::string &path) {
-        const auto p = pathParts(path);
-        // History is a real virtual directory, not an immediate-action service row.
-        return p.size() >= 2 && p[0] == ".p2play" &&
-            (p[1] == "action" || (p.size() == 2 && p[1] != "file" && p[1] != "history"));
+        return P2PlayServiceHelp::isServiceEntry(pathParts(path));
+    }
+
+    std::string serviceEntryHelp(const std::string &path) {
+        const char *key = P2PlayServiceHelp::translationKey(pathParts(path));
+        return key != nullptr ? pplay::tr(key) : std::string();
     }
 
     bool keepsDirectoryOrder(const std::string &path) {

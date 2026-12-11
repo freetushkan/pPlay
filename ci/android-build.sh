@@ -209,6 +209,6 @@ VERSION_MAJOR=$(sed -n 's/^set(VERSION_MAJOR "\(.*\)")/\1/p' CMakeLists.txt)
 VERSION_MINOR=$(sed -n 's/^set(VERSION_MINOR "\(.*\)")/\1/p' CMakeLists.txt)
 export PPLAY_VERSION_CODE=$((VERSION_MAJOR * 100 + VERSION_MINOR))
 export PPLAY_VERSION_NAME="$VERSION_MAJOR.$VERSION_MINOR${GITHUB_SHA:+-${GITHUB_SHA:0:8}}"
-(cd android && GRADLE_OPTS="${GRADLE_OPTS:+$GRADLE_OPTS }-Dorg.gradle.warning.mode=all" bash ./gradlew --no-daemon assembleRelease)
+(cd android && GRADLE_OPTS="${GRADLE_OPTS:+$GRADLE_OPTS }-Dorg.gradle.warning.mode=all" bash ../ci/run-gradle-group.sh "Gradle assembleRelease" bash ./gradlew --no-daemon assembleRelease)
 cp android/app/build/outputs/apk/release/app-release.apk pPlay-Android.apk
 ls -l pPlay-Android.apk

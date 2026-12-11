@@ -140,6 +140,8 @@ namespace pplay::P2Play {
     };
 
     bool isServiceEntry(const std::string &path);
+    // Localized description for P2Play service rows shown only in expanded Filer details.
+    std::string serviceEntryHelp(const std::string &path);
     // Type shown for directory entries in the Details panel; service folders stay unlabeled.
     DetailsDirectoryType::Kind directoryDetails(const std::string &path);
     bool keepsDirectoryOrder(const std::string &path);

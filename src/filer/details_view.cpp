@@ -1151,6 +1151,14 @@ void DetailsView::layout() {
     if (!posterError.empty()) {
         text += (text.empty() ? "" : "\n") + pplay::tr("Poster") + ": " + posterError;
     }
+    // Service rows explain their action only when the Details pane is expanded.
+    if (focused) {
+        const std::string help = pplay::P2Play::serviceEntryHelp(file.path);
+        if (!help.empty()) {
+            if (!text.empty()) text += "\n\n";
+            text += help;
+        }
+    }
     detailsText->setString(pplay::TextWrap::wrap(main->getFont(), detailsText->getCharacterSize(), text, detailsWidth));
     detailsText->setPosition(x, detailsY);
     if (!text.empty()) {

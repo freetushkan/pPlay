@@ -22,31 +22,21 @@ emit_group() {
 
   local unique
   unique="$(wc -l < "$tmp" | tr -d ' ')"
-  if [[ "$label" == "Warnings" ]]; then
-    # GitHub step summaries support HTML details; keep the potentially large warning
-    # inventory closed by default while leaving the count visible.
-    printf '<details>\n<summary>Warnings — %s occurrences, %s unique</summary>\n\n' \
-      "$total" "$unique" >> "$summary"
-  else
-    printf '#### %s — %s occurrences, %s unique\n\n' "$label" "$total" "$unique" >> "$summary"
-  fi
-
+  printf '<details>\n<summary>%s — %s occurrences, %s unique</summary>\n\n' \
+    "$label" "$total" "$unique" >> "$summary"
   if [[ "$unique" -gt 0 ]]; then
     sed 's/^/    /' "$tmp" >> "$summary"
     printf '\n\n' >> "$summary"
   else
     printf '_None found._\n\n' >> "$summary"
   fi
-
-  if [[ "$label" == "Warnings" ]]; then
-    printf '</details>\n\n' >> "$summary"
-  fi
+  printf '</details>\n\n' >> "$summary"
 }
 
 {
   printf '### %s: build diagnostics\n\n' "$title"
   if [[ ! -f "$log_file" ]]; then
-    printf '_No captured build log (%s)._\n\n' "$log_file"
+    printf '_No captured build log (%s)._ \n\n' "$log_file"
   else
     emit_group "Warnings" 'warning:|##[[]warning[]]|DeprecationWarning:|(^|[[:space:]])WARNING:|CMake (Deprecation )?Warning([[:space:]]|:)|Deprecated Gradle features were used'
     emit_group "Errors" '(^|[[:space:]])[^[:space:]]+:[0-9]+(:[0-9]+)?: (fatal )?error:|^([0-9]{4}-[0-9TZ:.-]+Z )?(fatal )?error:|^([0-9]{4}-[0-9TZ:.-]+Z )?(ld[.]lld|ld|clang[^: ]*|cmake|ninja): (fatal )?error:|(^|[[:space:]])CMake Error([[:space:]]|:)|##[[]error[]]|FAILURE: Build failed|What went wrong:|(^|[[:space:]])FAILED([[:space:]]|$)|Traceback [(]most recent call last[)]|RuntimeError:|TimeoutError:|AssertionError:|subcommand failed|(^|[[:space:]])ERROR:'
