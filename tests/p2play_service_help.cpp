@@ -1,8 +1,10 @@
 #include <cassert>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "p2play_service_help.h"
+#include "details_service_help.h"
 
 using pplay::P2PlayServiceHelp::isServiceEntry;
 using pplay::P2PlayServiceHelp::translationKey;
@@ -55,6 +57,13 @@ int main() {
     assert(translationKey({root, "action", "unknown"}) == nullptr);
     assert(translationKey({root, "history"}) == nullptr);
     assert(translationKey({"ordinary", "path"}) == nullptr);
+
+    using pplay::FilerDetailsServiceHelp::append;
+    assert(append("torrent details", "service help", false) == "torrent details");
+    assert(append("", "service help", false).empty());
+    assert(append("torrent details", "service help", true) == "torrent details\n\nservice help");
+    assert(append("", "service help", true) == "service help");
+    assert(append("torrent details", "", true) == "torrent details");
 
     return 0;
 }

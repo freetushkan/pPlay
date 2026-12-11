@@ -28,6 +28,7 @@
 #include "details_info.h"
 #include "details_poster_order.h"
 #include "details_view.h"
+#include "details_service_help.h"
 #include "folder_marks.h"
 #include "text_wrap.h"
 #include "utility.h"
@@ -1151,14 +1152,8 @@ void DetailsView::layout() {
     if (!posterError.empty()) {
         text += (text.empty() ? "" : "\n") + pplay::tr("Poster") + ": " + posterError;
     }
-    // Service rows explain their action only when the Details pane is expanded.
-    if (focused) {
-        const std::string help = pplay::P2Play::serviceEntryHelp(file.path);
-        if (!help.empty()) {
-            if (!text.empty()) text += "\n\n";
-            text += help;
-        }
-    }
+    text = pplay::FilerDetailsServiceHelp::append(
+        std::move(text), pplay::P2Play::serviceEntryHelp(file.path), focused);
     detailsText->setString(pplay::TextWrap::wrap(main->getFont(), detailsText->getCharacterSize(), text, detailsWidth));
     detailsText->setPosition(x, detailsY);
     if (!text.empty()) {

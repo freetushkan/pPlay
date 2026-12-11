@@ -815,7 +815,7 @@ jobs:
           /tmp/pplay-text-editing
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/p2play_list_ui.cpp -o /tmp/pplay-p2play-list-ui
           /tmp/pplay-p2play-list-ui
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/p2play_service_help.cpp -o /tmp/pplay-p2play-service-help
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net -Isrc/filer tests/p2play_service_help.cpp -o /tmp/pplay-p2play-service-help
           /tmp/pplay-p2play-service-help
           bash ci/run-gradle-group-test.sh
           bash ci/summarize-diagnostics-test.sh
