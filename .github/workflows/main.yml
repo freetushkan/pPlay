@@ -684,7 +684,7 @@ jobs:
         run: |
           apt_packages=(
             build-essential git cmake ninja-build nasm pkg-config patch curl file zip ca-certificates
-            python3-pip python3-jinja2
+            python3-venv python3-jinja2
             zlib1g-dev libbz2-dev liblzma-dev libpng-dev libexpat1-dev libfontconfig-dev
             libfreetype-dev libbrotli-dev uuid-dev libssl-dev libgl-dev libglm-dev
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev
@@ -692,7 +692,9 @@ jobs:
             libpulse-dev libasound2-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev
           )
           for attempt in 1 2 3; do
-            if apt-get update && apt-get install -y "${apt_packages[@]}"; then
+            if apt-get update && apt-get \
+              -o 'Dpkg::Options::=--path-include=/usr/share/man/*' \
+              install -y "${apt_packages[@]}"; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
@@ -704,7 +706,9 @@ jobs:
             rm -rf /var/lib/apt/lists/*
             sleep "$((attempt * 5))"
           done
-          pip3 install meson==1.6.1
+          python3 -m venv "$RUNNER_TEMP/pplay-meson"
+          "$RUNNER_TEMP/pplay-meson/bin/python" -m pip install --disable-pip-version-check --no-cache-dir meson==1.6.1
+          echo "$RUNNER_TEMP/pplay-meson/bin" >> "$GITHUB_PATH"
 
       - name: Checkout
         uses: actions/checkout@v7
