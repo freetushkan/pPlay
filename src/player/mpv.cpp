@@ -45,7 +45,7 @@ static void moveShaderCache(const std::string &configPath, const std::string &ca
 }
 #endif
 
-static void *get_proc_address_mpv(void *unused, const char *name) {
+static void *get_proc_address_mpv(void *, const char *name) {
     return SDL_GL_GetProcAddress(name);
 }
 

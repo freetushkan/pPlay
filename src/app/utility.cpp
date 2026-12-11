@@ -711,6 +711,8 @@ void Utility::setCpuClock(const CpuClock &clock) {
         printf("setting max cpu speed (old: %i, new: %i)\n", clock_old,
                c2d::SwitchSys::getClock(c2d::SwitchSys::Module::Cpu));
     }
+#else
+    (void) clock;
 #endif
 }
 

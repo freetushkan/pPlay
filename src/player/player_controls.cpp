@@ -62,10 +62,10 @@ bool Player::onInput(c2d::Input::Player *players) {
     // the bumpers and triggers: 0 normal, 1 swapped, 2 off
     int shoulders = shoulderMode();
     bool swap = shoulders == 1;
-    int btnSpeedReset = shoulders == 2 ? 0 : swap ? c2d::Input::LT : c2d::Input::LB;
-    int btnSpeedUp = shoulders == 2 ? 0 : swap ? c2d::Input::RT : c2d::Input::RB;
-    int btnSeekBack = shoulders == 2 ? 0 : swap ? c2d::Input::LB : c2d::Input::LT;
-    int btnSeekForward = shoulders == 2 ? 0 : swap ? c2d::Input::RB : c2d::Input::RT;
+    int btnSpeedReset = shoulders == 2 ? 0 : swap ? static_cast<int>(c2d::Input::LT) : static_cast<int>(c2d::Input::LB);
+    int btnSpeedUp = shoulders == 2 ? 0 : swap ? static_cast<int>(c2d::Input::RT) : static_cast<int>(c2d::Input::RB);
+    int btnSeekBack = shoulders == 2 ? 0 : swap ? static_cast<int>(c2d::Input::LB) : static_cast<int>(c2d::Input::LT);
+    int btnSeekForward = shoulders == 2 ? 0 : swap ? static_cast<int>(c2d::Input::RB) : static_cast<int>(c2d::Input::RT);
 
     // the menus (tracks, settings...): seeking still works (to listen again while choosing)
     bool menu = isMenuVisible();
