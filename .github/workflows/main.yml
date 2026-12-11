@@ -18,7 +18,7 @@ env:
   # Stable pPlay/master builds (including releases targeting master) keep this reviewed core SHA.
   # Every other source branch resolves P2Play/master once per workflow run below.
   P2PLAY_CORE_REPOSITORY: https://github.com/freetushkan/P2Play.git
-  P2PLAY_CORE_MASTER_SHA: d8affb6156b9b7a54d0ac67f1a775eb98f3563b3
+  P2PLAY_CORE_MASTER_SHA: 3410ce82c12bf9b6dc76b54bb2eddfb4245b5bde
   P2PLAY_BOOST_VERSION: "1.86.0"
   P2PLAY_BOOST_INCLUDE_DIR: .cache/p2play-boost-headers
   # PR builds label artifacts with the source branch commit, not refs/pull/.../merge.
@@ -67,7 +67,7 @@ jobs:
             CORE_SHA="3dae86488ce8eadccae20da631e9dedb949a73fa"
             CORE_SOURCE="P2Play strict typed tags and History endpoint"
           elif [[ "$SOURCE_BRANCH" == "feat/player-osd-network-stats" ]]; then
-            CORE_SHA="d8affb6156b9b7a54d0ac67f1a775eb98f3563b3"
+            CORE_SHA="3410ce82c12bf9b6dc76b54bb2eddfb4245b5bde"
             CORE_SOURCE="P2Play diagnostics cleanup and unmasked Clang checks"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
