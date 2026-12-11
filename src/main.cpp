@@ -803,7 +803,12 @@ void Main::onUpdate() {
     // media keys and other devices
     unsigned int other = pplay::InputMap::update();
     unsigned int pending = pplay::InputMap::takePending() | other | pplay::InputMap::takeMissed();
-    if (pending != 0) {
+    // Unlike Renderer::onUpdate(), this path must also dispatch zero-button frames
+    // while a menu waits for OK/Enter release. The renderer only forwards non-zero
+    // button states, so relying on it leaves Menu::selectionPress active forever.
+    const bool pendingMenuSelection = Menu::hasActiveSelectionPress();
+    if (pplay::KeyActivation::shouldDispatch(
+            pendingMenuSelection, pending, Input::Button::Delay)) {
         Input::Player *players = getInput()->getPlayers();
         unsigned int saved = players[0].buttons;
         players[0].buttons = pending;
