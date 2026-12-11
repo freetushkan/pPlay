@@ -79,8 +79,29 @@ NDK_TC="$NDK/build/cmake/android.toolchain.cmake"
 NDK_BIN="$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)"
 NDK_SYSROOT="$(echo "$NDK"/toolchains/llvm/prebuilt/*/sysroot)"
 
-# SMB (libsmb2 built in the project)
-[ -d "$ROOT/libsmb2" ] || git clone -q -b android https://github.com/freetushkan/libsmb2.git "$ROOT/libsmb2"
+# SMB: use the maintained fork revision with a C flexible-array declaration.
+# This keeps the public header warning-clean in pPlay's C++ translation units.
+LIBSMB2_REPOSITORY="https://github.com/freetushkan/libsmb2.git"
+LIBSMB2_REVISION="02695cbd9547a73a73921c4bdee779bbb6aca5ef"
+if [[ ! -e "$ROOT/libsmb2" ]]; then
+    git clone -q "$LIBSMB2_REPOSITORY" "$ROOT/libsmb2"
+elif [[ ! -d "$ROOT/libsmb2/.git" ]]; then
+    echo "libsmb2 path exists but is not a Git checkout: $ROOT/libsmb2" >&2
+    exit 1
+fi
+git -C "$ROOT/libsmb2" remote set-url origin "$LIBSMB2_REPOSITORY"
+if [[ -n "$(git -C "$ROOT/libsmb2" status --porcelain)" ]]; then
+    echo "libsmb2 checkout is dirty; refusing to replace local changes" >&2
+    exit 1
+fi
+git -C "$ROOT/libsmb2" fetch --no-tags --depth=1 origin "$LIBSMB2_REVISION"
+git -C "$ROOT/libsmb2" checkout --force --quiet --detach FETCH_HEAD
+actual_libsmb2_revision="$(git -C "$ROOT/libsmb2" rev-parse HEAD)"
+if [[ "$actual_libsmb2_revision" != "$LIBSMB2_REVISION" ]]; then
+    echo "libsmb2 revision mismatch: expected $LIBSMB2_REVISION, got $actual_libsmb2_revision" >&2
+    exit 1
+fi
+printf 'libsmb2: %s (%s)\\n' "$ROOT/libsmb2" "$actual_libsmb2_revision"
 
 
 # <mpv-android arch>:<abi>:<triple>:<libcross2d toolchain name>
