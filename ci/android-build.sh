@@ -93,6 +93,7 @@ NDK_SYSROOT="$(echo "$NDK"/toolchains/llvm/prebuilt/*/sysroot)"
 
 # SMB (libsmb2 built in the project)
 [ -d "$ROOT/libsmb2" ] || git clone -q -b master https://github.com/freetushkan/libsmb2.git "$ROOT/libsmb2"
+bash "$ROOT/ci/patch-libsmb2-cmake-minimum.sh" "$ROOT/libsmb2"
 
 # <mpv-android arch>:<abi>:<triple>:<libcross2d toolchain name>
 ARCHS="arm64:arm64-v8a:aarch64-linux-android:aarch64 armv7l:armeabi-v7a:arm-linux-androideabi:armv7a"
@@ -219,6 +220,6 @@ VERSION_MAJOR=$(sed -n 's/^set(VERSION_MAJOR "\(.*\)")/\1/p' CMakeLists.txt)
 VERSION_MINOR=$(sed -n 's/^set(VERSION_MINOR "\(.*\)")/\1/p' CMakeLists.txt)
 export PPLAY_VERSION_CODE=$((VERSION_MAJOR * 100 + VERSION_MINOR))
 export PPLAY_VERSION_NAME="$VERSION_MAJOR.$VERSION_MINOR${GITHUB_SHA:+-${GITHUB_SHA:0:8}}"
-(cd android && bash ./gradlew --no-daemon assembleRelease)
+(cd android && bash ./gradlew --no-daemon --warning-mode all assembleRelease)
 cp android/app/build/outputs/apk/release/app-release.apk pPlay-Android.apk
 ls -l pPlay-Android.apk
