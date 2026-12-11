@@ -18,7 +18,7 @@ env:
   # Stable pPlay/master builds (including releases targeting master) keep this reviewed core SHA.
   # Every other source branch resolves P2Play/master once per workflow run below.
   P2PLAY_CORE_REPOSITORY: https://github.com/freetushkan/P2Play.git
-  P2PLAY_CORE_MASTER_SHA: 3410ce82c12bf9b6dc76b54bb2eddfb4245b5bde
+  P2PLAY_CORE_MASTER_SHA: 1f30ceebd253cd4a71e3b978fcf0e8b70ac1f3dd
   P2PLAY_BOOST_VERSION: "1.86.0"
   P2PLAY_BOOST_INCLUDE_DIR: .cache/p2play-boost-headers
   # PR builds label artifacts with the source branch commit, not refs/pull/.../merge.
