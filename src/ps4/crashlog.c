@@ -62,7 +62,7 @@ static void backtrace(const char *reason) {
                  (unsigned long) ((uintptr_t) frames[i].pc - (uintptr_t) info.unk01 - 1u));
         strncat(buf, temp, MAX_MESSAGE_SIZE);
 
-        snprintf(temp, sizeof temp, "0x%lx ", (uintptr_t) frames[i].pc - (uintptr_t) info.unk01 - 1u);
+        snprintf(temp, sizeof temp, "0x%lx ", (unsigned long) ((uintptr_t) frames[i].pc - (uintptr_t) info.unk01 - 1u));
         strncat(addr2line, temp, sizeof addr2line - 1);
     }
 
