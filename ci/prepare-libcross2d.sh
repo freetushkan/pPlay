@@ -2,7 +2,7 @@
 set -euo pipefail
 
 readonly LIBCROSS2D_REPOSITORY="https://github.com/freetushkan/libcross2d.git"
-readonly LIBCROSS2D_REVISION="c32142b7aca85eaee7dbffc9e63b4ba26291f52d"
+readonly LIBCROSS2D_REVISION="f4ed76219abedc79b1752aad574edebda7de5255"
 
 ROOT_TMP="${RUNNER_TEMP:-/tmp}"
 DEST="${LIBCROSS2D_SOURCE_DIR:-$ROOT_TMP/pplay-libcross2d}"
