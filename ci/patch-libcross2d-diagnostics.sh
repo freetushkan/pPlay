@@ -87,12 +87,6 @@ if (PLATFORM_LINUX OR PLATFORM_ANDROID)
     endif ()
 endif ()"""
 )
-# The PS4 source should be compiled with the same diagnostics enabled too.
-replace_once(
-    "CMakeLists.txt",
-    "list(APPEND C2D_CFLAGS -D__PSP4__ -DNO_KEYBOARD)",
-    "list(APPEND C2D_CFLAGS -D__PSP4__ -DNO_KEYBOARD)",
-)
 # newlocale() takes an LC_*_MASK bitmask, not the LC_* category number.
 replace_once(
     "source/skeleton/libconfig/libconfig.c",
