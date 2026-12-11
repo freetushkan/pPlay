@@ -174,6 +174,9 @@ namespace {
 #endif
 
     bool isKeyboardMapped(SDL_Scancode scancode) {
+#if defined(NO_KEYBOARD) && !defined(__ANDROID__)
+        (void) scancode;
+#endif
 #if !defined(NO_KEYBOARD) || defined(__ANDROID__)
         const auto &mapping = g_inlineTextInput ? g_textKeyboard : g_keyboard;
         for (const auto &map: mapping) {

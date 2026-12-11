@@ -820,7 +820,7 @@ void Main::onUpdate() {
         unsigned int savedButtons = pointerPlayers[0].buttons;
         Vector2f savedTouch = pointerPlayers[0].touch;
         pointerPlayers[0].buttons = Input::Touch
-                                    | (pointerStarted ? pplay::InputMap::PointerDown : 0);
+                                    | (pointerStarted ? static_cast<unsigned int>(pplay::InputMap::PointerDown) : 0u);
         pointerPlayers[0].touch = pplay::InputMap::pointerPosition();
         onInput(pointerPlayers);
         pointerPlayers[0].buttons = savedButtons;
@@ -937,7 +937,7 @@ void Main::pumpModal(Dialog *dialog, const std::function<bool()> &completed) {
             const unsigned int savedButtons = players[0].buttons;
             const Vector2f savedTouch = players[0].touch;
             players[0].buttons = Input::Touch |
-                (pointerStarted ? pplay::InputMap::PointerDown : 0);
+                (pointerStarted ? static_cast<unsigned int>(pplay::InputMap::PointerDown) : 0u);
             players[0].touch = pplay::InputMap::pointerPosition();
             onInput(players);
             players[0].buttons = savedButtons;

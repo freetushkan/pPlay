@@ -845,7 +845,7 @@ void DetailsView::updateHints() {
             add(Input::Y, "Reset progress", Action::Reset);
         }
         if (file.type == Io::Type::File && !empty && !untrackedP2Play && !watched && pplay::Utility::isMedia(file)) {
-            add(resettable ? 0 : Input::Y, "Mark watched", Action::Watched);
+            add(resettable ? 0u : static_cast<unsigned int>(Input::Y), "Mark watched", Action::Watched);
         }
         // a directory: its files listed in a thread, the buttons once known
         if (file.type == Io::Type::Directory && !empty && file.name != ".." &&

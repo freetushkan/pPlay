@@ -113,7 +113,7 @@ namespace {
     }
 }
 
-Filer::Filer(Main *m, const std::string &path, const c2d::FloatRect &rect) : Rectangle(m->getScaled(rect)) {
+Filer::Filer(Main *m, const std::string &, const c2d::FloatRect &rect) : Rectangle(m->getScaled(rect)) {
 
     main = m;
 
