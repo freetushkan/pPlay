@@ -48,7 +48,7 @@ emit_group() {
   if [[ ! -f "$log_file" ]]; then
     printf '_No captured build log (%s)._\n\n' "$log_file"
   else
-    emit_group "Warnings" 'warning:|##[[]warning[]]|DeprecationWarning:|(^|[[:space:]])WARNING:'
+    emit_group "Warnings" 'warning:|##[[]warning[]]|DeprecationWarning:|(^|[[:space:]])WARNING:|CMake (Deprecation )?Warning([[:space:]]|:)|Deprecated Gradle features were used'
     emit_group "Errors" 'error:|##[[]error[]]|FAILURE: Build failed|What went wrong:|(^|[[:space:]])FAILED([[:space:]]|$)|Traceback [(]most recent call last[)]|RuntimeError:|TimeoutError:|(^|[[:space:]])FAIL([[:space:]:]|$)'
   fi
 } >> "$summary"
