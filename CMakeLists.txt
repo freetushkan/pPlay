@@ -152,6 +152,9 @@ set(PPLAY_CFLAGS
         #-DM_PI=3.14159265358979323846
         #-DM_SQRT2=1.41421356237309504880
     )
+if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    list(APPEND PPLAY_CFLAGS -Wall -Wextra -Wpedantic)
+endif ()
 
 # ldflags
 set(PPLAY_LDFLAGS
