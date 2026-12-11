@@ -113,11 +113,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
-      - name: Patch libcross2d dependency diagnostics
-        run: bash ci/patch-libcross2d-diagnostics.sh
+      - name: Prepare pinned libcross2d dependency
+        run: bash ci/prepare-libcross2d.sh
 
       - name: Create build environment
         run: |
@@ -236,6 +234,7 @@ jobs:
             -DOPTION_SMB2=ON \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
+            -DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
             -DCMAKE_CXX_FLAGS="-D_GNU_SOURCE=1" \
             -DCMAKE_C_FLAGS="-D_GNU_SOURCE=1" \
             -DCMAKE_BUILD_TYPE=Release ..
@@ -277,11 +276,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
-      - name: Patch libcross2d dependency diagnostics
-        run: bash ci/patch-libcross2d-diagnostics.sh
+      - name: Prepare pinned libcross2d dependency
+        run: bash ci/prepare-libcross2d.sh
 
       - name: Create build environment
         run: |
@@ -411,6 +408,7 @@ jobs:
             -DOPTION_SMB2=ON \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
+            -DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
             -DCMAKE_BUILD_TYPE=Release ..
 
       - name: Build pPlay
@@ -455,11 +453,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
-      - name: Patch libcross2d dependency diagnostics
-        run: bash ci/patch-libcross2d-diagnostics.sh
+      - name: Prepare pinned libcross2d dependency
+        run: bash ci/prepare-libcross2d.sh
 
       - name: Create build environment
         run: |
@@ -561,6 +557,7 @@ jobs:
             -DPS5_PAYLOAD_SDK=/opt/ps5-payload-sdk \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
+            -DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
             -DCMAKE_BUILD_TYPE=Release ..
 
       - name: Build pPlay
@@ -711,11 +708,9 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
-      - name: Patch libcross2d dependency diagnostics
-        run: bash ci/patch-libcross2d-diagnostics.sh
+      - name: Prepare pinned libcross2d dependency
+        run: bash ci/prepare-libcross2d.sh
 
       - name: Restore static dependency cache
         id: linux-cache
@@ -771,6 +766,7 @@ jobs:
             -DOPTION_SMB2=ON \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
+            -DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
             -DCMAKE_BUILD_TYPE=Release ..
 
       - name: Build pPlay
@@ -804,7 +800,7 @@ jobs:
           /tmp/pplay-details-cache
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer tests/details_poster_order.cpp -o /tmp/pplay-details-poster-order
           /tmp/pplay-details-poster-order
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc -Isrc/filer -Isrc/app -isystem libcross2d/include tests/filer_pointer_activation.cpp -o /tmp/pplay-filer-pointer-activation
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc -Isrc/filer -Isrc/app -isystem "$LIBCROSS2D_SOURCE_DIR/include" tests/filer_pointer_activation.cpp -o /tmp/pplay-filer-pointer-activation
           /tmp/pplay-filer-pointer-activation
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/miniature_panel_dock.cpp -o /tmp/pplay-miniature-panel-dock
           /tmp/pplay-miniature-panel-dock
@@ -866,7 +862,7 @@ jobs:
       P2PLAY_CORE_SHA: ${{ needs.resolve-p2play.outputs.core_sha }}
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
       # mpv-android's build scripts (ffmpeg, mpv, libass...), SDL2, libpng
-      MPV_ANDROID_REV: 255901dd586fa750000fa0075f69d6ffdd26cd9c
+      MPV_ANDROID_REV: 2353421a51399e751780e90ef594dd72f781ef26
       SDL_TAG: release-2.32.10
       PNG_REV: cd952f49f95bb27154ae77dbb103032d95f6e580
       GLM_TAG: 1.0.3
@@ -874,11 +870,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: recursive
 
-      - name: Patch libcross2d dependency diagnostics
-        run: bash ci/patch-libcross2d-diagnostics.sh
+      - name: Prepare pinned libcross2d dependency
+        run: bash ci/prepare-libcross2d.sh
 
       - uses: actions/setup-java@v6
         with:
@@ -903,7 +897,7 @@ jobs:
           "$RUNNER_TEMP/pplay-meson/bin/python" -m pip install --disable-pip-version-check meson
           echo "$RUNNER_TEMP/pplay-meson/bin" >> "$GITHUB_PATH"
 
-          git clone https://github.com/mpv-android/mpv-android.git "$RUNNER_TEMP/mpv-android"
+          git clone https://github.com/freetushkan/mpv-android.git "$RUNNER_TEMP/mpv-android"
           git -C "$RUNNER_TEMP/mpv-android" checkout "$MPV_ANDROID_REV"
           git clone --depth 1 -b "$SDL_TAG" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL"
           git init "$RUNNER_TEMP/libpng"

@@ -21,32 +21,20 @@ if [[ "${P2PLAY_EMBEDDED_PREPARED:-0}" != "1" ]]; then
     source "$ROOT/ci/prepare-p2play-embedded.sh"
 fi
 
-# libcross2d's Android device: a Device (sdl2_renderer.cpp asks its display size)
-sed -i 's/class ANDROIDDevice {/class ANDROIDDevice : public Device {/' \
-	"$ROOT/libcross2d/include/cross2d/platforms/android/android_device.h"
-# its window opaque (no alpha): a translucent drawing left the window alpha under 1, the
-# system then blended it with black (fades, shades darker on some devices)
-sed -i 's/SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);/SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);/' \
-	"$ROOT/libcross2d/source/platforms/sdl2/sdl2_renderer.cpp"
-# its file sizes: 64 bits (size_t is 32 bits on armv7, files over 4 GB)
-sed -i 's/#include <string>/#include <cstdint>\n#include <string>/; s/const size_t &size = 0/uint64_t size = 0/; s/^\( *\)size_t size = 0;/\1uint64_t size = 0;/' \
-	"$ROOT/libcross2d/include/cross2d/skeleton/io.h"
-sed -i 's/file.size = (size_t) st.st_size/file.size = (uint64_t) st.st_size/' \
-	"$ROOT/libcross2d/source/platforms/posix/posix_io.cpp"
 # mpv's revision: the one of mpv-android's date (it builds master)
 MPV_BEFORE="${MPV_BEFORE:-$(git -C "$MA" log -1 --format=%cI)}"
 
 cd "$MA/buildscripts"
 . ./include/depinfo.sh
 
-# mbedtls thread safe (PSA, curl's entropy): TLS in pPlay's threads and mpv's at once
-# (THREADING set: its programs not linked with -lpthread, bionic has it)
-if ! grep -q MBEDTLS_THREADING_C scripts/mbedtls.sh; then
-	sed -i 's/^make -j\$cores no_test/.\/scripts\/config.py set MBEDTLS_THREADING_C\n.\/scripts\/config.py set MBEDTLS_THREADING_PTHREAD\nexport THREADING=bionic\n&/' \
-		scripts/mbedtls.sh
+# The pinned mpv-android revision carries Android-safe mbedTLS threading natively.
+# Fail clearly if the selected dependency revision does not provide it.
+if ! grep -q MBEDTLS_THREADING_C scripts/mbedtls.sh ||
+   ! grep -q MBEDTLS_THREADING_PTHREAD scripts/mbedtls.sh ||
+   ! grep -q "THREADING=bionic" scripts/mbedtls.sh; then
+	echo "Pinned mpv-android revision lacks Android-safe mbedTLS threading" >&2
+	exit 1
 fi
-grep -n "THREADING\|no_test" scripts/mbedtls.sh
-
 # ffmpeg's MediaCodec decoder: a codec taking no input and giving no output (a Realtek one on
 # some streams) looped on forever, mpv stuck with it; an error after 3 s instead (mpv: the
 # software decoder after 3 errors)
@@ -54,7 +42,7 @@ mediacodecStuck() {
 	if ! grep -q "Decoder stuck" "$1"; then
 		perl -0pi -e 's|#include "libavutil/mem.h"\n|#include "libavutil/mem.h"\n#include "libavutil/time.h"\n|;
 			s|(static int mediacodec_receive_frame\(AVCodecContext \*avctx, AVFrame \*frame\)\n\{\n(?:    .*\n)*?    ssize_t index;\n)|$1    int64_t stuck_since = 0;\n|;
-			s|(                    ret == AVERROR\(EAGAIN\)\)\n)                    continue;\n|$1                \{\n                    if (!stuck_since)\n                        stuck_since = av_gettime_relative();\n                    if (av_gettime_relative() - stuck_since < 3000000)\n                        continue;\n                    av_log(avctx, AV_LOG_ERROR, "Decoder stuck (no input space, no output)\\n");\n                    return AVERROR_EXTERNAL;\n                \}\n|' "$1"
+			s|(                if \(ff_AMediaCodec_infoTryAgainLater\(s->ctx->codec, index\) &&\n                    ret == AVERROR\(EAGAIN\)\)\n)                    continue;\n|$1                \{\n                    if (!stuck_since)\n                        stuck_since = av_gettime_relative();\n                    if (av_gettime_relative() - stuck_since < 3000000)\n                        continue;\n                    av_log(avctx, AV_LOG_ERROR, "Decoder stuck (no input space, no output)\\n");\n                    return AVERROR_EXTERNAL;\n                \}\n|' "$1"
 	fi
 	[ "$(grep -c "Decoder stuck\|stuck_since = 0" "$1")" -eq 2 ]
 }
@@ -167,6 +155,7 @@ TOOLCHAIN
 	PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" PKG_CONFIG_SYSROOT_DIR="$prefix" \
 		cmake -S "$ROOT" -B "$build" -G "Unix Makefiles" \
 		-DCMAKE_TOOLCHAIN_FILE="/opt/pacbrew/android/cmake/android-$tc.cmake" \
+		-DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
 		-DPLATFORM_ANDROID=ON -DANDROID_ABI="$abi" \
 		-DOPTION_BUILTIN_LIBCONFIG=ON -DOPTION_SMB2=ON \
 		-DANDROID_ASSETS_PATH="$ROOT/android/app/src/main/assets" \
