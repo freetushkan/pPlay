@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "dialog.h"
+#include "dialog_shortcut_layout.h"
 #include "focus_navigator.h"
 #include "text_input.h"
 #include "clip_rect.h"
@@ -189,10 +190,20 @@ void Dialog::layoutShell() {
                 row.item.label.empty() ? pplay::tr(row.item.name) : row.item.label)
                 + row.valueWidth + 18.0f * scale.x
             : dialogTextWidth(main->getFont(), row.item.heading ? titleFont : rowFont, label);
-        if (row.shortcutIcon != nullptr)
-            measured += row.shortcutIcon->getSize().x + 18.0f * scale.x;
+        float minimumContentWidth = measured + rowPadding * 2.0f;
+        if (row.shortcutIcon != nullptr) {
+            const float shortcutWidth = row.shortcutIcon->getSize().x;
+            if (row.item.trailingValue) {
+                minimumContentWidth += shortcutWidth + 18.0f * scale.x;
+            } else {
+                // The text stays centered in the row, so reserving a right-side
+                // shortcut column also requires the same clearance on the left.
+                minimumContentWidth = pplay::DialogShortcutLayout::minimumRowWidth(
+                    measured, shortcutWidth, rowPadding, 8.0f * scale.x);
+            }
+        }
         row.contentWidth = (row.item.textInput || row.item.slider >= 0) ? maxContentWidth :
-            std::min(maxContentWidth, std::max(52.0f * scale.x, measured + rowPadding * 2.0f));
+            std::min(maxContentWidth, std::max(52.0f * scale.x, minimumContentWidth));
         if (row.item.maxWidth > 0.0f) {
             row.contentWidth = std::min(row.contentWidth, row.item.maxWidth * scale.x);
         }
@@ -706,14 +717,8 @@ void Dialog::positionRow(RowView &row, float x, float y, float width) {
     const std::string label = dialogItemLabel(row.item);
     const float shortcutWidth = row.shortcutIcon != nullptr ? row.shortcutIcon->getSize().x : 0.0f;
     const float shortcutGap = shortcutWidth > 0.0f ? 8.0f * scale.x : 0.0f;
-    float textWidth = std::max(1.0f, width - paddingX * 2.0f);
-    if (shortcutWidth > 0.0f) {
-        const float center = x + width * 0.5f;
-        const float halfWidth = std::max(0.5f,
-            std::min(width * 0.5f - paddingX,
-                     x + width - paddingX - shortcutWidth - shortcutGap - center));
-        textWidth = halfWidth * 2.0f;
-    }
+    const float textWidth = pplay::DialogShortcutLayout::centeredTextWidth(
+        width, shortcutWidth, paddingX, shortcutGap);
     const float textLeft = x + (width - textWidth) * 0.5f;
     if (row.shortcutIcon != nullptr) {
         row.shortcutIcon->setPosition(x + width - paddingX - shortcutWidth,
