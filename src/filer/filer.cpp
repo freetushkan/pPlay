@@ -132,6 +132,9 @@ Filer::Filer(Main *m, const std::string &, const c2d::FloatRect &rect) : Rectang
     detailsPanelFullWidth = size.x;
     detailsPanelHeight = size.y - crumbHeight;
     detailsPanelCardHeight = rect.height - crumbHeight - inset;
+    // The list viewport keeps its 16 px bottom reserve; the dim layer must
+    // continue to the screen edge so no undimmed strip remains below Details.
+    detailsPanelScrimHeight = rect.height - crumbHeight;
     detailsPanelCrumbHeight = crumbHeight;
     detailsPanelInset = inset;
     auto *listCard = new RoundRect({listWidth - 2 * inset, rect.height - crumbHeight - inset},
@@ -188,7 +191,7 @@ Filer::Filer(Main *m, const std::string &, const c2d::FloatRect &rect) : Rectang
         list->add(items.back());
     }
 
-    detailsScrim = new RectangleShape({listWidth, detailsPanelHeight});
+    detailsScrim = new RectangleShape({listWidth, detailsPanelScrimHeight});
     detailsScrim->setPosition(0, crumbHeight);
     detailsScrim->setFillColor(Color(0, 0, 0, 0));
     detailsScrim->setVisibility(Visibility::Hidden, false);
@@ -1920,7 +1923,7 @@ void Filer::updateDetailsPanel() {
         detailsPanelAppliedWidth = detailsPanelWidth;
         detailsPanelAppliedX = detailsPanelX;
     }
-    detailsScrim->setSize(listWidth, std::max(1.0f, detailsPanelHeight));
+    detailsScrim->setSize(listWidth, std::max(1.0f, detailsPanelScrimHeight));
     detailsScrim->setFillColor(Color(0, 0, 0, static_cast<uint8_t>(std::lround(detailsPanelScrimAlpha))));
     detailsScrim->setVisibility(detailsPanelScrimAlpha > 0.5f ? Visibility::Visible : Visibility::Hidden, false);
 }

@@ -209,6 +209,7 @@ private:
     c2d::RectangleShape *detailsScrim = nullptr;
     float detailsPanelBaseWidth = 0.0f;
     float detailsPanelFullWidth = 0.0f, detailsPanelHeight = 0.0f, detailsPanelCardHeight = 0.0f;
+    float detailsPanelScrimHeight = 0.0f;
     float detailsPanelCrumbHeight = 0.0f, detailsPanelInset = 0.0f;
     float detailsPanelWidth = 0.0f, detailsPanelX = 0.0f;
     float detailsPanelFromWidth = 0.0f, detailsPanelFromX = 0.0f;
