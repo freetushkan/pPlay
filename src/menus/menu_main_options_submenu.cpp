@@ -212,6 +212,11 @@ bool MenuMainOptionsSubmenu::setSliderPart(float part) {
 
 void MenuMainOptionsSubmenu::finishSliderChange() {
     if (menu_type == MenuType::Adjust) {
+        if (option_name == OPT_SUB_POSITION) {
+            // PlayerOSD applies the live pixel offset; avoid reapplying unrelated config.
+            flushConfigSave(true);
+            return;
+        }
         syncEmbeddedPort(main->getConfig(), option_name);
         main->getConfig()->save();
         main->applyConfig();
@@ -281,6 +286,11 @@ bool MenuMainOptionsSubmenu::resetSliderToDefault() {
     }
     const float value = main->getConfig()->getDefaultNumber(option_name, getCurrentValue());
     setCurrentValue(value);
+    if (option_name == OPT_SUB_POSITION) {
+        scheduleConfigSave();
+        refresh();
+        return true;
+    }
     syncEmbeddedPort(main->getConfig(), option_name);
     main->getConfig()->save();
     main->applyConfig();
@@ -1029,6 +1039,14 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             main->getConfig()->save();
             pplay::Utility::log(pplay::Utility::LogLevel::Info, "Options: " + option_name + " changed from " + oldValue
                                                                         + " to " + formatValue(getCurrentValue()));
+            if (option_name == OPT_SUB_POSITION) {
+                // The OSD reads the live config value. Persist after input settles,
+                // rather than writing and reinitializing the whole app on each repeat.
+                scheduleConfigSave();
+                refresh();
+                return;
+            }
+            main->getConfig()->save();
             main->applyConfig();
             restartEmbeddedService(option_name);
             refresh();
@@ -1204,7 +1222,21 @@ void MenuMainOptionsSubmenu::showSearch(bool start) {
     refresh();
 }
 
+void MenuMainOptionsSubmenu::scheduleConfigSave() {
+    pendingConfigSave = true;
+    pendingConfigSaveClock.restart();
+}
+
+void MenuMainOptionsSubmenu::flushConfigSave(bool force) {
+    if (!pendingConfigSave && !force) return;
+    pendingConfigSave = false;
+    main->getConfig()->save();
+}
+
 void MenuMainOptionsSubmenu::onUpdate() {
+    if (pendingConfigSave && pendingConfigSaveClock.getElapsedTime().asMilliseconds() >= 300) {
+        flushConfigSave();
+    }
     if (searching && isVisible()) {
         std::vector<pplay::Discovery::Server> servers;
         if (pplay::Discovery::result(searchType(), &servers)) {
@@ -1215,6 +1247,7 @@ void MenuMainOptionsSubmenu::onUpdate() {
 }
 
 void MenuMainOptionsSubmenu::setVisibility(c2d::Visibility visibility, bool tweenPlay) {
+    if (visibility != Visibility::Visible) flushConfigSave();
     if (visibility == Visibility::Visible && isSearch() && !isVisible()) {
         showSearch(true);
     }

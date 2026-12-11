@@ -28,6 +28,7 @@ public:
 
     // Route input to the topmost visible menu before the player or filer can consume it.
     static bool routeInput(c2d::Input::Player *players);
+    static bool hasActiveSelectionPress();
 
     void reset();
 

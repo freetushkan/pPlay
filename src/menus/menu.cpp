@@ -94,6 +94,13 @@ bool Menu::routeInput(c2d::Input::Player *players) {
     return false;
 }
 
+bool Menu::hasActiveSelectionPress() {
+    for (Menu *menu : menuRegistry()) {
+        if (menu != nullptr && menu->selectionPress.active) return true;
+    }
+    return false;
+}
+
 float Menu::menuTop() const {
     // under the title; when they fit, the items and the bottom ones (exit / stop, a row
     // apart) centered in the space left

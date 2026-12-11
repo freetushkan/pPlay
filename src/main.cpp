@@ -555,7 +555,15 @@ bool Main::onInput(c2d::Input::Player *players) {
     }
 
     unsigned int keys = players[0].buttons;
+    const bool pendingMenuSelection = Menu::hasActiveSelectionPress();
+    if (!pplay::KeyActivation::shouldDispatch(
+            pendingMenuSelection, keys, Input::Button::Delay)) {
+        return true;
+    }
+    // A short press completes on release, when the button mask is zero. Dispatch
+    // that frame or the active gesture would keep consuming later navigation keys.
     if (keys == 0 || keys == Input::Button::Delay) {
+        if (pendingMenuSelection) Menu::routeInput(players);
         return true;
     }
     idleClock.restart();

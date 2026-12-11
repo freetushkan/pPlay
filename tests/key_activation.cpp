@@ -24,6 +24,13 @@ int main() {
     assert(update(longPress, false, HoldDurationMs + 550) == Action::None);
     assert(!longPress.active && !longPress.longPressTriggered);
 
+    constexpr unsigned int Delay = 1u << 31;
+    assert(!shouldDispatch(false, 0, Delay));
+    assert(!shouldDispatch(false, Delay, Delay));
+    assert(shouldDispatch(true, 0, Delay));
+    assert(shouldDispatch(true, Delay, Delay));
+    assert(shouldDispatch(false, 1u << 2, Delay));
+
     Press cancelled;
     assert(begin(cancelled));
     cancel(cancelled);

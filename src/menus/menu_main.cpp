@@ -274,7 +274,7 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
     addSubmenu("Styled subtitles", "ASS subtitles: their own look, or the plain one", OPT_SUB_ASS_PLAIN,
                makeIntItems({{"As made", 0}, {"Plain", 1}}), Submenu::ValueType::Integer);
     addSubmenu("Subtitle position", "Subtitle position", OPT_SUB_POSITION, makeAdjustItems(),
-               Submenu::ValueType::Integer, Submenu::MenuType::Adjust, 0.0f, 2160.0f, 1.0f, "px");
+               Submenu::ValueType::Integer, Submenu::MenuType::Adjust, 0.0f, 2160.0f, 10.0f, "px");
     getMenuMainOptionsSubmenu("Subtitle position")->setZeroLabel("Bottom");
     addSubmenu("Subtitle size", "Subtitle size", OPT_SUB_FONT_SIZE, makeAdjustItems(), Submenu::ValueType::Integer,
                Submenu::MenuType::Adjust, 20.0f, 120.0f, 2.0f);

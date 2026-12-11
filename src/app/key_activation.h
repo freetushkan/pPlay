@@ -18,6 +18,11 @@ namespace pplay::KeyActivation {
 
     constexpr int HoldDurationMs = 650;
 
+    // Active press gestures must receive the zero-button release frame too.
+    constexpr bool shouldDispatch(bool activePress, unsigned int keys, unsigned int delayKey) {
+        return activePress || (keys != 0 && keys != delayKey);
+    }
+
     constexpr bool begin(Press &press) {
         if (press.active) return false;
         press.active = true;

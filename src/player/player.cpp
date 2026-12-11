@@ -859,7 +859,7 @@ void Player::applyConfig() {
     applyLanguages();
     applyAudioFilter();
     PPLAYConfig *config = main->getConfig();
-    mpv->setSubPos(config->getOption(OPT_SUB_POSITION)->getInteger() ? 0.0 : 100.0);
+    // Pixel-based subtitle position and its OSD overlap are owned by PlayerOSD::onUpdate().
     mpv->setSubFontSize(config->getOption(OPT_SUB_FONT_SIZE)->getInteger());
     mpv->setSubColor(config->getOption(OPT_SUB_COLOR)->getString());
     mpv->setSubOutlineColor(config->getOption(OPT_SUB_OUTLINE_COLOR)->getString());
