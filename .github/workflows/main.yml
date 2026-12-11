@@ -782,6 +782,7 @@ jobs:
 
       - name: Run playback, network-path and input regression tests
         run: |
+          exec > >(tee -a job.log) 2>&1
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/ui tests/file_picker_path.cpp -o /tmp/pplay-file-picker-path
           /tmp/pplay-file-picker-path
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/playback_stats_polling.cpp -o /tmp/pplay-playback-stats-polling
