@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Guard P2Play wait-overlay behavior during network switches, startup and shutdown."""
 
+import os
 from pathlib import Path
 import re
 
@@ -11,6 +12,14 @@ def read(relative):
     value = (ROOT / relative).read_text(encoding="utf-8")
     if not value:
         raise AssertionError(f"{relative} is empty")
+    return value
+
+
+def read_libcross2d(relative):
+    source = Path(os.environ.get("LIBCROSS2D_SOURCE_DIR", ROOT / "libcross2d"))
+    value = (source / relative).read_text(encoding="utf-8")
+    if not value:
+        raise AssertionError(f"libcross2d/{relative} is empty")
     return value
 
 
@@ -148,7 +157,7 @@ text_input_header = read("src/ui/text_input.h")
 text_input_impl = read("src/ui/text_input.cpp")
 input_map_header = read("src/app/input_map.h")
 input_map_impl = read("src/app/input_map.cpp")
-cross2d_input = read("libcross2d/include/cross2d/skeleton/input.h")
+cross2d_input = read_libcross2d("include/cross2d/skeleton/input.h")
 
 # Reuse the same blocking WaitOverlay for synchronous dialog operations. This is
 # deliberately distinct from a status-bar message: Main::onInput consumes all

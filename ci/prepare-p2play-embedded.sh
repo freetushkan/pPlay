@@ -37,36 +37,11 @@ fi
 echo "Embedded P2Play core: $CHECKED_OUT_SHA ($REPOSITORY)"
 git -C "$CORE" submodule sync --recursive
 git -C "$CORE" submodule update --init --recursive
-# pPlay-owned compatibility fix for the workflow-selected embedded core. Idempotent on CI caches;
-# refuse an incompatible checkout instead of silently building without the fix.
-apply_core_patch() {
-    local patch="$1"
-    local label="$2"
-    if git -C "$CORE" apply --reverse --check "$patch" 2>/dev/null; then
-        : # already applied
-    elif git -C "$CORE" apply --check "$patch"; then
-        git -C "$CORE" apply "$patch"
-    else
-        echo "Embedded $label patch does not match P2Play checkout" >&2
-        exit 1
-    fi
-}
-# The pPlay host owns the embedded owner's stable API identity; apply it to this
-# immutable upstream revision so auth.json reuses the configured token.
-apply_core_patch "$ROOT/ci/patches/p2play-owner-token.patch" "owner token"
-
-# Prefer the current core's native, joinable client-worker lifecycle. The pPlay
-# shutdown patch is only for older cores that still need the compatibility fix.
-if grep -q 'struct ClientWorker' "$CORE/src/core/http.hpp" \
-    && grep -q 'void HttpServer::reapWorkers(bool all)' "$CORE/src/core/http.cpp" \
-    && grep -q 'worker->thread.join()' "$CORE/src/core/http.cpp"; then
-    echo "Embedded P2Play already has native joinable HTTP connection workers"
-elif grep -q 'std::mutex m_clientsMutex' "$CORE/src/core/http.hpp" \
-    && grep -q 'FD_SET(m_fd, &readable)' "$CORE/src/core/http.cpp" \
-    && grep -q 'void HttpServer::closeClient(int fd)' "$CORE/src/core/http.cpp"; then
-    echo "Embedded HTTP shutdown compatibility support is already present"
-else
-    apply_core_patch "$ROOT/ci/patches/p2play-http-shutdown.patch" "HTTP shutdown"
+# The embedded host contract belongs to P2Play itself. Refuse an older locked
+# revision rather than mutating its source tree during pPlay's build.
+if ! grep -q 'int embedded_host;' "$CORE/src/core/p2play.h"; then
+    echo "Selected P2Play revision lacks the native embedded-host API; update its workflow pin" >&2
+    exit 1
 fi
 bash "$CORE/ci/boost-headers.sh" "$BOOST_VERSION" "$BOOST"
 

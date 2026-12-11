@@ -124,13 +124,12 @@ namespace pplay::P2PlayEmbedded {
                 const std::string platform = platformName();
                 p2play_config config{};
                 config.data_dir = dataDir.c_str();
+                config.embedded_host = 1;
                 config.http_port = httpPort;
                 config.loopback_only = loopbackOnly ? 1 : 0;
                 config.console = consoleBuild() ? 1 : 0;
                 config.platform = platform.c_str();
                 config.log = logLine;
-                const std::string logPath = Utility::getLogPath();
-                config.log_path = logPath.c_str();
                 config.owner_password = password.c_str();
                 config.owner_token = ownerToken.c_str();
                 config.http_get = fetchPoster;
