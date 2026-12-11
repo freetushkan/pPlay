@@ -67,7 +67,7 @@ jobs:
             CORE_SHA="3dae86488ce8eadccae20da631e9dedb949a73fa"
             CORE_SOURCE="P2Play strict typed tags and History endpoint"
           elif [[ "$SOURCE_BRANCH" == "feat/player-osd-network-stats" ]]; then
-            CORE_SHA="018f8e4193ddb08ab9b3d53842d9585f3a49f0f0"
+            CORE_SHA="af2d7c795c488e0bb2f85fcbe8691b5130ad55d8"
             CORE_SOURCE="P2Play diagnostics cleanup and unmasked Clang checks"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
@@ -134,6 +134,9 @@ jobs:
 
           # Install system and devkitPro dependencies
           sudo apt-get -yq update
+          # devkitpro's dpkg path-excludes remove locale man directories; preserve the
+          # directories required by fakeroot's packaged alternatives before unpacking.
+          sudo mkdir -p /usr/share/man/man1 /usr/share/man/es/man1 /usr/share/man/fr/man1 /usr/share/man/sv/man1
           sudo apt-get \
             -o Dpkg::Options::=--path-include=/usr/share/man/man1/fakeroot-sysv.1.gz \
             -o Dpkg::Options::=--path-include=/usr/share/man/man1/faked-sysv.1.gz \
