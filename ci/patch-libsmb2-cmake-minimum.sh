@@ -25,6 +25,9 @@ def bump(match: re.Match[str]) -> str:
     global found, updated
     found += 1
     version = tuple(int(part) for part in match.group(2).split("."))
+    if version < (3, 5):
+        updated += 1
+        return f"{match.group(1)}3.5{match.group(3)}"
     if version < (3, 10):
         updated += 1
         return f"{match.group(1)}3.10{match.group(3)}"
