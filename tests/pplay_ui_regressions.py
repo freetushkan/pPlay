@@ -147,8 +147,5 @@ assert "ownerToken(context)" in p2play_client
 assert "Utility::sha256hash" in utility
 print("PASS embedded P2Play storage is isolated by SHA-256 of the stable owner API token")
 
-owner_token_patch = read("ci/patches/p2play-owner-token.patch")
-assert "const char *owner_token;" in owner_token_patch
-assert "std::string Auth::setOwnerToken(const std::string &token)" in owner_token_patch
-assert "c.ownerToken = config->owner_token;" in owner_token_patch
-print("PASS embedded P2Play core receives the configured stable owner API token")
+# The embedded owner-token contract is implemented by P2Play itself, not patched in pPlay CI.
+
