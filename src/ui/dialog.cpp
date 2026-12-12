@@ -1003,8 +1003,8 @@ void Dialog::updateSelectionState() {
         for (auto *line : row.labelLines) line->setFillColor(labelColor);
         if (row.input != nullptr) {
             const bool focusInput = selected && row.item.enabled;
-            // Prepare the fallback before SDL starts a platform keyboard. The
-            // Switch keyboard can suspend the native frame loop while it is open.
+            // Keep a geometry fallback for inline platform keyboards.
+            // Switch uses blocking libnx swkbd and must not shift the underlying dialog.
 #if !defined(__SWITCH__)
             if (focusInput && isVisible() && !row.input->isFocused() &&
                 pplay::Platform::softwareKeyboardTop(main->getSize().x, main->getSize().y) ==
