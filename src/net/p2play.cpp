@@ -1103,7 +1103,7 @@ namespace pplay::P2Play {
         if (action == "unsubscribe") return apiJson(root, context, route, "DELETE", noBody(), timeout, &answer, error);
         if (action == "retry-list") return apiJson(root, context, route, "POST", json::object(), timeout, &answer, error);
         if (action == "subscribe") {
-            if (!apiJson(root, context, route + "/policy", "POST", {{"shards", json::array()}},
+            if (!apiJson(root, context, route + "/policy", "POST", {{"shards", policy.requested}},
                          timeout, &answer, error)) return false;
             return apiJson(root, context, route, "POST", json::object(), timeout, &answer, error);
         }

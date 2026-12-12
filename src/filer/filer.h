@@ -143,7 +143,6 @@ private:
     void rebuildP2PlayListSelection();
     void openP2PlayManageLists(bool preserveFocus = false);
     void rebuildP2PlayManageListsDialog(bool preserveFocus);
-    void rebuildP2PlayManageListActionsDialog();
     void startP2PlayManageListsRefresh();
     void applyP2PlayManageListsRefresh();
     void openP2PlayListPolicy(const std::string &key);
@@ -174,7 +173,7 @@ private:
     };
     struct P2PlayPosterSuggestion { std::string title, id, label; int year = 0; };
     enum class P2PlayDialogMode {
-        None, Search, SearchLists, ManageLists, ManageListActions, ManagePolicy, SortFilter, Add,
+        None, Search, SearchLists, ManageLists, ManagePolicy, SortFilter, Add,
         TorrentDetails, PosterSearch, SetMark
     };
 

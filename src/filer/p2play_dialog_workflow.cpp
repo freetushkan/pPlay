@@ -399,11 +399,20 @@ void Filer::rebuildP2PlayManageListsDialog(bool preserveFocus) {
         subscription.rowGroup = rowGroup;
         items.push_back(std::move(subscription));
 
+        DialogItem refresh = p2playDialogRow("manage-list-refresh",
+            list.subscribed ? pplay::tr("Refresh list") : " ", {}, list.subscribed,
+            Position::Body, list.pubkey,
+            p2playStableDialogId("manage-list-refresh", list.pubkey));
+        refresh.showBackground = list.subscribed;
+        refresh.column = 3;
+        refresh.rowGroup = rowGroup;
+        items.push_back(std::move(refresh));
+
         DialogItem configure = p2playDialogRow("manage-list-configure", list.subscribed ? pplay::tr("Configure") : " ", {},
             list.subscribed, Position::Body, list.pubkey,
             p2playStableDialogId("manage-list-configure", list.pubkey));
         configure.showBackground = list.subscribed;
-        configure.column = 3;
+        configure.column = 4;
         configure.rowGroup = rowGroup;
         items.push_back(std::move(configure));
     }
@@ -413,17 +422,6 @@ void Filer::rebuildP2PlayManageListsDialog(bool preserveFocus) {
     items.push_back(p2playDialogRow("manage-refresh", pplay::tr("Refresh list inventory"), {},
                                     true, Position::Footer, {}, 0, 2));
     showP2PlayDialog(pplay::tr("Manage lists"), items, "manage-done", preserveFocus);
-}
-
-void Filer::rebuildP2PlayManageListActionsDialog() {
-    std::vector<DialogItem> items;
-    items.push_back(p2playDialogRow("manage-config-refresh", pplay::tr("Refresh list"), {},
-                                    true, Position::Body, p2playManageKey));
-    items.push_back(p2playDialogRow("manage-config-policy", pplay::tr("Configure policy"), {},
-                                    true, Position::Body, p2playManageKey));
-    items.push_back(p2playDialogRow("manage-config-back", pplay::tr("Back to lists"), {},
-                                    true, Position::Footer));
-    showP2PlayDialog(pplay::tr("Configure"), items, "manage-config-refresh");
 }
 
 void Filer::startP2PlayManageListsRefresh() {
@@ -544,8 +542,7 @@ void Filer::openP2PlayListPolicy(const std::string &key) {
 }
 
 void Filer::rebuildP2PlayPolicyDialog() {
-    const bool all = std::find(p2playPolicyShards.begin(), p2playPolicyShards.end(), "*")
-                     != p2playPolicyShards.end();
+    const bool all = pplay::P2PlayListUi::allShardsRequested(p2playPolicyShards);
     std::vector<DialogItem> items;
     DialogItem budget = p2playDialogRow("policy-budget", pplay::tr("Compressed records budget"),
         std::to_string(std::max<int64_t>(0, p2playRecordBudget) / (1024 * 1024)) + " MiB",
@@ -561,8 +558,7 @@ void Filer::rebuildP2PlayPolicyDialog() {
     items.push_back(p2playDialogRow("policy-all", pplay::tr("All shards"),
         all ? pplay::tr("Included") : pplay::tr("Not selected")));
     for (const auto &name : p2playPolicyShardNames) {
-        const bool included = all || std::find(p2playPolicyShards.begin(), p2playPolicyShards.end(), name)
-                                      != p2playPolicyShards.end();
+        const bool included = pplay::P2PlayListUi::shardRequested(p2playPolicyShards, name);
         items.push_back(p2playDialogRow("policy-shard", pplay::P2Play::shardLabel(name),
             included ? pplay::tr("Include") : pplay::tr("Skip"),
             true, Position::Body, name));
@@ -1039,9 +1035,6 @@ void Filer::handleP2PlayDialogAction(const std::string &action, const std::strin
             case P2PlayDialogMode::ManageLists:
                 returnFromP2PlayManageLists();
                 return;
-            case P2PlayDialogMode::ManageListActions:
-                openP2PlayManageLists(true);
-                return;
             case P2PlayDialogMode::ManagePolicy:
                 openP2PlayManageLists();
                 return;
@@ -1143,6 +1136,9 @@ void Filer::handleP2PlayDialogAction(const std::string &action, const std::strin
                     pplay::tr("The server will remove this catalog and its locally downloaded data."),
                     pplay::tr("Unsubscribe"), pplay::tr("Cancel")) != MessageBox::LEFT) return;
             pplay::P2Play::ListPolicy policy;
+            if (operation == "subscribe") {
+                policy.requested = pplay::P2PlayListUi::defaultSubscriptionShards();
+            }
             bool changed = false;
             {
                 P2PlayWaitScope wait(main);
@@ -1156,36 +1152,25 @@ void Filer::handleP2PlayDialogAction(const std::string &action, const std::strin
             }
             p2playManageListsError.clear();
             openP2PlayManageLists(true);
-        } else if (action == "manage-list-configure") {
-            p2playManageKey = data;
-            p2playDialogMode = P2PlayDialogMode::ManageListActions;
-            rebuildP2PlayManageListActionsDialog();
-        } else if (action == "manage-done") {
-            returnFromP2PlayManageLists();
-        }
-        return;
-    }
-
-    if (p2playDialogMode == P2PlayDialogMode::ManageListActions) {
-        if (action == "manage-config-refresh") {
+        } else if (action == "manage-list-refresh") {
             pplay::P2Play::ListPolicy policy;
             bool refreshed = false;
             {
                 P2PlayWaitScope wait(main);
-                refreshed = pplay::P2Play::changeList(p2playDialogContext, p2playManageKey,
-                    timeout, "retry-list", policy, &error);
+                refreshed = pplay::P2Play::changeList(p2playDialogContext, data, timeout,
+                    "retry-list", policy, &error);
             }
             if (!refreshed) {
                 p2playManageListsError = error;
-                rebuildP2PlayManageListActionsDialog();
+                rebuildP2PlayManageListsDialog(true);
             } else {
                 p2playManageListsError.clear();
                 openP2PlayManageLists(true);
             }
-        } else if (action == "manage-config-policy") {
-            openP2PlayListPolicy(p2playManageKey);
-        } else if (action == "manage-config-back") {
-            openP2PlayManageLists(true);
+        } else if (action == "manage-list-configure") {
+            openP2PlayListPolicy(data);
+        } else if (action == "manage-done") {
+            returnFromP2PlayManageLists();
         }
         return;
     }
@@ -1202,16 +1187,10 @@ void Filer::handleP2PlayDialogAction(const std::string &action, const std::strin
                 }
             }
         } else if (action == "policy-all") {
-            const auto found = std::find(p2playPolicyShards.begin(), p2playPolicyShards.end(), "*");
-            if (found == p2playPolicyShards.end()) p2playPolicyShards = {"*"};
-            else p2playPolicyShards.clear();
+            pplay::P2PlayListUi::toggleAllShards(p2playPolicyShards);
             rebuildP2PlayPolicyDialog();
         } else if (action == "policy-shard") {
-            p2playPolicyShards.erase(std::remove(p2playPolicyShards.begin(), p2playPolicyShards.end(), "*"),
-                                     p2playPolicyShards.end());
-            const auto found = std::find(p2playPolicyShards.begin(), p2playPolicyShards.end(), data);
-            if (found == p2playPolicyShards.end()) p2playPolicyShards.push_back(data);
-            else p2playPolicyShards.erase(found);
+            pplay::P2PlayListUi::toggleShardSelection(p2playPolicyShards, data);
             rebuildP2PlayPolicyDialog();
         } else if (action == "policy-save") {
             pplay::P2Play::ListPolicy policy;
