@@ -67,7 +67,7 @@ jobs:
             CORE_SHA="3dae86488ce8eadccae20da631e9dedb949a73fa"
             CORE_SOURCE="P2Play strict typed tags and History endpoint"
           elif [[ "$SOURCE_BRANCH" == "feat/player-osd-network-stats" ]]; then
-            CORE_SHA="c53f894a757fdda86f729666e5ff21d706f2fd13"
+            CORE_SHA="ba6556b5aee6ff6a5fc7a32259c231fe91a50335"
             CORE_SOURCE="P2Play current DHT bootstrap nodes and Android torrent discovery"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
