@@ -161,6 +161,9 @@ bool TextInput::requestKeyboard() {
     pplay::InputMap::takePending();
     pplay::InputMap::takeMissed();
     pplay::InputMap::takeTextInputEvents();
+    // A touch that opened swkbd must not be re-used as a tap in the dialog
+    // when the blocking system keyboard returns to the application.
+    pplay::InputMap::consumePointerUntilRelease();
     return true;
 #elif defined(__PS4__) || defined(__PS5__)
     std::string edited = value;
