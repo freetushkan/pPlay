@@ -27,6 +27,7 @@
 #include "p2play_activity.h"
 #include "p2play_list_ui.h"
 #include "p2play_service_help.h"
+#include "p2play_metadata_wait.h"
 #include "p2play_file_index.h"
 #include "p2play_identifier_tag.h"
 #include "p2play_marks.h"
@@ -728,13 +729,22 @@ namespace {
         }
         if (hash.empty()) { *error = "P2Play did not return a torrent hash after adding the link"; return false; }
         if (save) {
-            json response;
-            const std::string route = "/api/v1/torrents/" + pplay::Http::escape(hash);
-            if (!apiJson(root, context, route, "GET", noBody(), timeout, &response, error)) return false;
-            const json details = response.value("details", json::object());
-            if (parseTorrentInfo(details, torrent)) return true;
-            *error = "P2Play torrent metadata is not ready yet";
-            return false;
+            // Adding a magnet/info-hash is asynchronous on the server: DHT/trackers
+            // may discover the first metadata peer well after POST /torrents returns.
+            // Use the server's bounded /files?wait= endpoint and retry its 504 response;
+            // a single immediate GET of the library card races metadata_received.
+            const std::string route = "/api/v1/torrents/" + pplay::Http::escape(hash) + "/files";
+            auto fetchMetadata = [&](int requestTimeout, int serverWait, int *httpStatus,
+                                     std::string *fetchError) {
+                json response;
+                const std::string waitRoute = route + "?wait=" + std::to_string(serverWait);
+                if (!apiJson(root, context, waitRoute, "GET", noBody(), requestTimeout,
+                             &response, fetchError, httpStatus)) return false;
+                if (parseTorrentInfo(response, torrent)) return true;
+                *fetchError = "P2Play returned a file list without usable torrent metadata";
+                return false;
+            };
+            return pplay::P2PlayMetadataWait::waitForMetadata(fetchMetadata, timeout, error);
         }
 
         // Preview is a server-owned, expiring grant. Fetch the selected torrent's
