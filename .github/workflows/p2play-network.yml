@@ -31,6 +31,9 @@ jobs:
           elif [[ "$SOURCE_BRANCH" == "refactor/p2play-library-dialogs" ]]; then
             CORE_SHA="94a234c48dd585fc81c1f744749d56c9e74e3c18"
             CORE_SOURCE="P2Play poster management, bit-rate UI, 5 Mbit/s upload default, and torrent-detail Web UI polish"
+          elif [[ "$SOURCE_BRANCH" == "feat/player-osd-network-stats" ]]; then
+            CORE_SHA="a44e6feb3d12aeff6c06e751a465f9370e36d94f"
+            CORE_SOURCE="P2Play current DHT bootstrap nodes and Android torrent discovery"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
             CORE_SOURCE="latest P2Play/master"
