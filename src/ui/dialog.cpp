@@ -1005,6 +1005,7 @@ void Dialog::updateSelectionState() {
             const bool focusInput = selected && row.item.enabled;
             // Prepare the fallback before SDL starts a platform keyboard. The
             // Switch keyboard can suspend the native frame loop while it is open.
+#if !defined(__SWITCH__)
             if (focusInput && isVisible() && !row.input->isFocused() &&
                 pplay::Platform::softwareKeyboardTop(main->getSize().x, main->getSize().y) ==
                     pplay::KeyboardAvoidance::UnknownKeyboardTop) {
@@ -1017,7 +1018,12 @@ void Dialog::updateSelectionState() {
                 setPosition(0.0f, keyboardOffsetY);
                 if (backdrop != nullptr) backdrop->setPosition(0.0f, -keyboardOffsetY);
             }
+#endif
+            const std::string textBeforeFocus = row.input->text();
             row.input->setFocused(focusInput);
+            if (focusInput && textBeforeFocus != row.input->text()) {
+                onTextInputChange(&row.item, row.input->text());
+            }
         }
         if (row.valueText != nullptr) {
             row.valueText->setFillColor(selected ? COLOR_FONT
@@ -1256,6 +1262,7 @@ bool Dialog::onInput(Input::Player *players) {
                 return true;
             }
             if (input->containsField(dialogPoint)) {
+                const bool wasFocused = input->isFocused();
                 hideInputSuggestionsExcept(inputIndex);
                 index = static_cast<int>(inputIndex);
                 updateSelectionState();
@@ -1264,9 +1271,18 @@ bool Dialog::onInput(Input::Player *players) {
                 pointerRow = -1;
                 pointerContent = false;
                 input->setCursorAt(dialogPoint);
+#if defined(__SWITCH__)
+                // updateSelectionState() already opened swkbd when focus moved
+                // to this field. Reopen only when it was already focused (the
+                // user dismissed the keyboard and tapped the field again).
+                if (wasFocused && input->requestKeyboard()) {
+                    onTextInputChange(&rows[inputIndex].item, input->text());
+                }
+#else
                 if (input->requestKeyboard()) {
                     onTextInputChange(&rows[inputIndex].item, input->text());
                 }
+#endif
                 return true;
             }
         }
@@ -1400,8 +1416,9 @@ bool Dialog::onInput(Input::Player *players) {
                 pplay::PointerTransform::fromParent(point).child(*this).localPosition();
             if (capturedSuggestion >= 0 && input->suggestionAt(dialogPoint) == capturedSuggestion &&
                 input->chooseSuggestion(capturedSuggestion)) {
+                // Choosing a history suggestion edits the field; it is not the
+                // Search action and must never start a network request by itself.
                 onTextInputChange(&rows[inputRow].item, input->text());
-                onOptionSelection(&rows[inputRow].item);
             } else if (capturedField) {
                 input->setCursorAt(dialogPoint);
             }
@@ -1433,16 +1450,19 @@ bool Dialog::onInput(Input::Player *players) {
             keys, &consumed, &textChanged, &nextFocused);
         if (textChanged) onTextInputChange(item, rows[index].input->text());
         if (action == TextInput::Action::Submit) {
-#if defined(__PS4__) || defined(__PS5__)
-            rows[index].input->requestKeyboard();
-            onTextInputChange(item, rows[index].input->text());
+#if defined(__PS4__) || defined(__PS5__) || defined(__SWITCH__)
+            if (rows[index].input->requestKeyboard()) {
+                onTextInputChange(item, rows[index].input->text());
+            }
 #else
             onOptionSelection(item);
 #endif
             return true;
         }
         if (action == TextInput::Action::SuggestionSelected) {
-            onOptionSelection(item);
+            // History selection only fills the input; Search remains an explicit
+            // action so it cannot fire while the system keyboard is being used.
+            onTextInputChange(item, rows[index].input->text());
             return true;
         }
         if (action == TextInput::Action::Cancel) {
@@ -1560,6 +1580,12 @@ void Dialog::resetKeyboardAvoidance() {
 }
 
 void Dialog::updateKeyboardAvoidance() {
+#if defined(__SWITCH__)
+    // swkbd is a blocking system dialog, not an inline keyboard over the app.
+    // Never leave the modal shifted after swkbd is dismissed.
+    resetKeyboardAvoidance();
+    return;
+#endif
     if (main == nullptr || !isVisible()) {
         resetKeyboardAvoidance();
         return;
