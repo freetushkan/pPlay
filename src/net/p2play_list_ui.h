@@ -22,10 +22,15 @@ namespace pplay::P2PlayListUi {
         return count;
     }
 
+    inline std::string formatHolderCount(int remoteHolders, bool locallySubscribed,
+                                          const std::string &holdersLabel) {
+        return holdersLabel + ": " +
+               std::to_string(holdersIncludingLocal(remoteHolders, locallySubscribed));
+    }
+
     inline std::string formatListLabel(const std::string &name, int remoteHolders,
                                        bool locallySubscribed, const std::string &holdersLabel) {
-        return name + " (" + holdersLabel + ": " +
-               std::to_string(holdersIncludingLocal(remoteHolders, locallySubscribed)) + ")";
+        return name + " (" + formatHolderCount(remoteHolders, locallySubscribed, holdersLabel) + ")";
     }
 
     inline bool isTorrentHash(const std::string &hash) {

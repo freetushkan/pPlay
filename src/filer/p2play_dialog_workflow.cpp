@@ -380,11 +380,9 @@ void Filer::rebuildP2PlayManageListsDialog(bool preserveFocus) {
         name.rowGroup = rowGroup;
         items.push_back(std::move(name));
 
-        std::string description = list.description;
-        if (list.holders > 0) {
-            if (!description.empty()) description += " · ";
-            description += std::to_string(list.holders) + " " + pplay::tr("holders");
-        }
+        std::string description = pplay::P2PlayListUi::formatHolderCount(
+            list.holders, list.subscribed, pplay::tr("holders"));
+        if (!list.description.empty()) description += " · " + list.description;
         DialogItem descriptionCell = p2playDialogRow("manage-list-description", description, {}, false,
                                                       Position::Body, list.pubkey);
         descriptionCell.showBackground = false;

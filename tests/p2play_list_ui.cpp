@@ -21,6 +21,8 @@ int main() {
     assert(holdersIncludingLocal(-5, true) == 1);
     assert(holdersIncludingLocal(std::numeric_limits<int>::max(), true) ==
            std::numeric_limits<int>::max());
+    assert(formatHolderCount(0, false, "holders") == "holders: 0");
+    assert(formatHolderCount(7, true, "holders") == "holders: 8");
     assert(formatListLabel("SuperList", 0, true, "holders") == "SuperList (holders: 1)");
     assert(formatListLabel("SuperList", 0, false, "holders") == "SuperList (holders: 0)");
 
