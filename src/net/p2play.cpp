@@ -2217,10 +2217,17 @@ namespace pplay::P2Play {
                 const std::string &hash = parts[2];
                 const std::string requestedTitle = parts.size() > 3 ? parts[3] : std::string();
                 json response;
-                const int waitSeconds = std::max(0, std::min(15, timeout - 1));
-                const std::string filesRoute = "/api/v1/torrents/" + pplay::Http::escape(hash) +
-                                               "/files?wait=" + std::to_string(waitSeconds);
-                if (!apiJson(root, context, filesRoute, "GET", noBody(), timeout, &response, &failure)) {
+                // Opening a saved torrent can race metadata_received just like the
+                // initial add flow. Retry only the API's explicit 504, using the same
+                // bounded wait policy; authentication and transport errors stay final.
+                auto fetchMetadata = [&](int requestTimeout, int serverWait, int *httpStatus,
+                                         std::string *fetchError) {
+                    const std::string filesRoute = "/api/v1/torrents/" + pplay::Http::escape(hash) +
+                                                   "/files?wait=" + std::to_string(serverWait);
+                    return apiJson(root, context, filesRoute, "GET", noBody(), requestTimeout,
+                                   &response, fetchError, httpStatus);
+                };
+                if (!pplay::P2PlayMetadataWait::waitForMetadata(fetchMetadata, timeout, &failure)) {
                     fail(failure);
                     return files;
                 }
