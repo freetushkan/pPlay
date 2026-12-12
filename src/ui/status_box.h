@@ -32,6 +32,9 @@ public:
 
     void hide();
 
+    // Hide only if this message is still current; don't dismiss a newer notification.
+    void hideIfMessage(const std::string &message);
+
     void setAlpha(uint8_t alpha, bool recursive = false) override;
 
 private:
@@ -47,6 +50,7 @@ private:
     bool wasPlayer = false;
     pplay::IconSprite *icon = nullptr;
     c2d::Text *messageText = nullptr;
+    std::string currentMessage;
     c2d::Clock *clock = nullptr;
     SDL_mutex *mutex = nullptr;
     float alpha = 1, target = 1;

@@ -28,6 +28,7 @@
 #include "details_info.h"
 #include "details_poster_order.h"
 #include "details_view.h"
+#include "details_service_help.h"
 #include "folder_marks.h"
 #include "text_wrap.h"
 #include "utility.h"
@@ -737,12 +738,19 @@ DetailsView::Action DetailsView::onPointerUp(const Vector2f &) {
     return Action::None;
 }
 
+void DetailsView::setPanelRect(const FloatRect &rect) {
+    setPosition(rect.left, rect.top);
+    setSize(rect.width, rect.height);
+    layout();
+}
+
 void DetailsView::setFocused(bool value) {
     if (focused == value) {
         return;
     }
     focused = value;
-    // A docked miniature stays opposite the active side panel; free placement is untouched.
+    main->getFiler()->setDetailsPanelFocus(value);
+    // Temporarily move every miniature left for the expanded panel and restore its previous position.
     main->getPlayer()->alignMiniatureWithPanel(focused);
     // marks changed meanwhile: listed again
     if (focused && file.type == Io::Type::Directory && !Filer::isPlaceholder(file) && file.name != ".." &&
@@ -830,13 +838,14 @@ void DetailsView::updateHints() {
         }
         if (playing) {
             add(Input::X, "Player", Action::Player);
+            add(0, "Move miniature", Action::MoveMiniature);
         }
         add(Input::B, "Back", Action::Files);
         if (resettable) {
             add(Input::Y, "Reset progress", Action::Reset);
         }
         if (file.type == Io::Type::File && !empty && !untrackedP2Play && !watched && pplay::Utility::isMedia(file)) {
-            add(resettable ? 0 : Input::Y, "Mark watched", Action::Watched);
+            add(resettable ? 0u : static_cast<unsigned int>(Input::Y), "Mark watched", Action::Watched);
         }
         // a directory: its files listed in a thread, the buttons once known
         if (file.type == Io::Type::Directory && !empty && file.name != ".." &&
@@ -912,6 +921,7 @@ void DetailsView::updateHints() {
         add(Input::Left, "Menu", Action::Menu);
         if (playing) {
             add(Input::X, "Player", Action::Player);
+            add(0, "Move miniature", Action::MoveMiniature);
         }
         if (resettable) {
             add(Input::Y, "Reset progress", Action::Reset);
@@ -1081,7 +1091,7 @@ void DetailsView::layout() {
         Vector2f tex = {(float) posterTexture->getTextureSize().x, (float) posterTexture->getTextureSize().y};
         float scale = std::min(1.0f, width / tex.x);
         if (!focused) scale = std::min(scale, width * POSTER_HEIGHT / tex.y);
-        Vector2f size = {std::round(tex.x * scale), std::round(tex.y * scale)};
+        Vector2f size = {static_cast<float>(std::round(tex.x * scale)), static_cast<float>(std::round(tex.y * scale))};
         posterWidth = size.x;
         posterHeight = size.y;
         poster->setSize(size);
@@ -1142,6 +1152,8 @@ void DetailsView::layout() {
     if (!posterError.empty()) {
         text += (text.empty() ? "" : "\n") + pplay::tr("Poster") + ": " + posterError;
     }
+    text = pplay::FilerDetailsServiceHelp::append(
+        std::move(text), pplay::P2Play::serviceEntryHelp(file.path), focused);
     detailsText->setString(pplay::TextWrap::wrap(main->getFont(), detailsText->getCharacterSize(), text, detailsWidth));
     detailsText->setPosition(x, detailsY);
     if (!text.empty()) {

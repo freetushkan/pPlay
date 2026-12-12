@@ -92,10 +92,10 @@ public:
 
     ~Main() override;
 
-    void show(MenuType type);
+    void show(MenuType type, bool showWaitOverlay = true);
 
     // the module of the last session
-    void showLast();
+    void showLast(bool showWaitOverlay = true);
 
     void setCurrentModuleIndex(int index);
 
@@ -133,7 +133,8 @@ public:
     bool editText(const std::string &title, std::string &text);
 
     void openFile(const std::vector<std::string> &extensions, const std::string &directory,
-                  std::function<void(const std::string &)> onSelection);
+                  std::function<void(const std::string &)> onSelection,
+                  std::function<bool(const std::string &)> includeFile = {});
 
     StatusBox *getStatus();
 
@@ -200,6 +201,9 @@ public:
 
 private:
 
+    // A built-in P2Play module selected at startup is restored after its worker is ready.
+    bool startupP2PlayRestorePending = false;
+
     // the sleep timer (PS5) ran out, until a key
     bool sleepAsked = false;
 
@@ -214,7 +218,7 @@ private:
     void keepSession();
 
     // the session kept at the exit, once
-    void restoreSession();
+    void restoreSession(bool showWaitOverlay = true);
 
     // standby (Android: screen off)
     void goToSleep();

@@ -26,8 +26,11 @@
 #include "p2play.h"
 #include "p2play_activity.h"
 #include "p2play_list_ui.h"
+#include "p2play_service_help.h"
+#include "p2play_metadata_wait.h"
 #include "p2play_file_index.h"
 #include "p2play_identifier_tag.h"
+#include "p2play_marks.h"
 #include "pplay_config.h"
 #include "utility.h"
 
@@ -134,7 +137,11 @@ namespace {
         if (passwordOut != nullptr) {
             *passwordOut = password;
         }
-        return root + '\n' + user;
+        const std::string ownerToken = pplay::Io::get() != nullptr
+            ? pplay::Io::get()->ownerToken(context) : std::string();
+        // Embedded networks share a loopback URL and owner name; the configured API
+        // token distinguishes their authentication sessions even with equal passwords.
+        return root + '\n' + user + (ownerToken.empty() ? std::string() : '\n' + ownerToken);
     }
 
     pplay::Http::Response sendRequest(const std::string &root, const std::string &context,
@@ -708,27 +715,36 @@ namespace {
         if (save) {
             // The new native route always adds the torrent to this user's library.
             // Poster remains a catalog-media concern and is not part of this API contract.
-            json body = {{"link", link}, {"title", title}, {"marks", marks}, {"tags", tags}};
+            json body = {{"link", link}, {"title", title}, {"marks", pplay::P2PlayMarks::toJsonArray<json>(marks)}, {"tags", tags}};
             if (!apiJson(root, context, "/api/v1/torrents", "POST", body, timeout, &added, error)) return false;
             const json torrentCard = added.value("torrent", json::object());
             hash = torrentCard.value("hash", std::string());
         } else {
             // Preview torrents are held in memory and scoped to this user; they are not
             // written to the persistent library.
-            json body = {{"link", link}, {"title", title}, {"poster", poster}, {"marks", marks}, {"tags", tags}};
+            json body = {{"link", link}, {"title", title}, {"poster", poster}, {"marks", pplay::P2PlayMarks::toJsonArray<json>(marks)}, {"tags", tags}};
             if (!apiJson(root, context, "/api/v1/torrents/preview", "POST", body, timeout, &added, error)) return false;
             const json torrentCard = added.value("torrent", json::object());
             hash = torrentCard.value("hash", std::string());
         }
         if (hash.empty()) { *error = "P2Play did not return a torrent hash after adding the link"; return false; }
         if (save) {
-            json response;
-            const std::string route = "/api/v1/torrents/" + pplay::Http::escape(hash);
-            if (!apiJson(root, context, route, "GET", noBody(), timeout, &response, error)) return false;
-            const json details = response.value("details", json::object());
-            if (parseTorrentInfo(details, torrent)) return true;
-            *error = "P2Play torrent metadata is not ready yet";
-            return false;
+            // Adding a magnet/info-hash is asynchronous on the server: DHT/trackers
+            // may discover the first metadata peer well after POST /torrents returns.
+            // Use the server's bounded /files?wait= endpoint and retry its 504 response;
+            // a single immediate GET of the library card races metadata_received.
+            const std::string route = "/api/v1/torrents/" + pplay::Http::escape(hash) + "/files";
+            auto fetchMetadata = [&](int requestTimeout, int serverWait, int *httpStatus,
+                                     std::string *fetchError) {
+                json response;
+                const std::string waitRoute = route + "?wait=" + std::to_string(serverWait);
+                if (!apiJson(root, context, waitRoute, "GET", noBody(), requestTimeout,
+                             &response, fetchError, httpStatus)) return false;
+                if (parseTorrentInfo(response, torrent)) return true;
+                *fetchError = "P2Play returned a file list without usable torrent metadata";
+                return false;
+            };
+            return pplay::P2PlayMetadataWait::waitForMetadata(fetchMetadata, timeout, error);
         }
 
         // Preview is a server-owned, expiring grant. Fetch the selected torrent's
@@ -879,10 +895,12 @@ namespace pplay::P2Play {
     }
 
     bool isServiceEntry(const std::string &path) {
-        const auto p = pathParts(path);
-        // History is a real virtual directory, not an immediate-action service row.
-        return p.size() >= 2 && p[0] == ".p2play" &&
-            (p[1] == "action" || (p.size() == 2 && p[1] != "file" && p[1] != "history"));
+        return P2PlayServiceHelp::isServiceEntry(pathParts(path));
+    }
+
+    std::string serviceEntryHelp(const std::string &path) {
+        const char *key = P2PlayServiceHelp::translationKey(pathParts(path));
+        return key != nullptr ? pplay::tr(key) : std::string();
     }
 
     bool keepsDirectoryOrder(const std::string &path) {
@@ -1095,7 +1113,7 @@ namespace pplay::P2Play {
         if (action == "unsubscribe") return apiJson(root, context, route, "DELETE", noBody(), timeout, &answer, error);
         if (action == "retry-list") return apiJson(root, context, route, "POST", json::object(), timeout, &answer, error);
         if (action == "subscribe") {
-            if (!apiJson(root, context, route + "/policy", "POST", {{"shards", json::array()}},
+            if (!apiJson(root, context, route + "/policy", "POST", {{"shards", policy.requested}},
                          timeout, &answer, error)) return false;
             return apiJson(root, context, route, "POST", json::object(), timeout, &answer, error);
         }
@@ -1752,6 +1770,102 @@ namespace pplay::P2Play {
         return libraryFileIdentity(filePath, &hash, &index);
     }
 
+    bool getPlaybackStats(const std::string &filePath, int timeout,
+                          PlaybackStats *stats, std::string *error) {
+        if (stats == nullptr || error == nullptr) return false;
+        *stats = PlaybackStats{};
+        error->clear();
+        std::string context, root, hash;
+        int index = -1;
+        if (!fileAddressOf(filePath, &context, &root, &hash, &index, error)) return false;
+        json response;
+        if (!apiJson(root, context, "/api/v1/torrents/" + pplay::Http::escape(hash),
+                     "GET", noBody(), timeout, &response, error)) return false;
+        const json details = response.value("details", json::object());
+        if (!details.is_object()) {
+            *error = "P2Play torrent response has no status object";
+            return false;
+        }
+        const auto seeders = details.find("connected_seeders");
+        if (seeders != details.end() && seeders->is_number_integer()) {
+            stats->connectedSeeders = seeders->get<int>();
+        }
+        const auto speed = details.find("download_speed");
+        if (speed != details.end() && speed->is_number()) {
+            stats->downloadBytesPerSecond = speed->get<double>();
+        }
+
+        // Cache diagnostics are independent of torrent status: keep the playback
+        // stats even when an older external server does not expose this endpoint.
+        json cache;
+        std::string cacheError;
+        if (apiJson(root, context, "/api/v1/torrents/" + pplay::Http::escape(hash) + "/cache",
+                    "GET", noBody(), timeout, &cache, &cacheError) && cache.is_object()) {
+            const auto filled = cache.find("filled");
+            const auto capacity = cache.find("capacity");
+            if (filled != cache.end() && filled->is_number_integer()) {
+                stats->cacheFilledBytes = filled->get<int64_t>();
+            }
+            if (capacity != cache.end() && capacity->is_number_integer()) {
+                stats->cacheCapacityBytes = capacity->get<int64_t>();
+            }
+            stats->cacheDetailsAvailable = true;
+            const auto active = cache.find("active");
+            if (active != cache.end() && active->is_boolean()) {
+                stats->cacheActive = active->get<bool>();
+            }
+            const auto storage = cache.find("storage");
+            if (storage != cache.end() && storage->is_string()) {
+                stats->cacheStorage = storage->get<std::string>();
+            }
+            const auto pieceLength = cache.find("piece_length");
+            if (pieceLength != cache.end() && pieceLength->is_number_integer()) {
+                stats->cachePieceLength = pieceLength->get<int64_t>();
+            }
+            const auto pieceCount = cache.find("piece_count");
+            if (pieceCount != cache.end() && pieceCount->is_number_integer()) {
+                stats->cachePieceCount = pieceCount->get<int64_t>();
+            }
+
+            const auto global = cache.find("global_cache");
+            if (global != cache.end() && global->is_object()) {
+                stats->globalCacheStatsAvailable = true;
+                const auto bytes = global->find("bytes");
+                if (bytes != global->end() && bytes->is_number_integer()) {
+                    stats->globalCacheBytes = bytes->get<int64_t>();
+                }
+                const auto globalCapacity = global->find("capacity");
+                if (globalCapacity != global->end() && globalCapacity->is_number_integer()) {
+                    stats->globalCacheCapacityBytes = globalCapacity->get<int64_t>();
+                }
+                const auto pieces = global->find("pieces");
+                if (pieces != global->end() && pieces->is_number_integer()) {
+                    stats->globalCachePieces = pieces->get<int64_t>();
+                }
+                const auto evicted = global->find("evicted");
+                if (evicted != global->end() && evicted->is_number_integer()) {
+                    stats->globalCacheEvicted = evicted->get<int64_t>();
+                }
+            }
+
+            const auto readers = cache.find("readers");
+            if (readers != cache.end() && readers->is_array()) {
+                for (const auto &entry : *readers) {
+                    if (!entry.is_object()) continue;
+                    PlaybackCacheReader reader;
+                    const auto id = entry.find("reader");
+                    if (id != entry.end() && id->is_string()) reader.id = id->get<std::string>();
+                    const auto start = entry.find("start");
+                    if (start != entry.end() && start->is_number_integer()) reader.start = start->get<int64_t>();
+                    const auto end = entry.find("end");
+                    if (end != entry.end() && end->is_number_integer()) reader.end = end->get<int64_t>();
+                    stats->cacheReaders.push_back(std::move(reader));
+                }
+            }
+        }
+        return true;
+    }
+
     bool getTorrentFileProgress(const std::string &filePath, int timeout,
                                 std::map<int, PlaybackProgress> *progress, std::string *error) {
         if (!progress || !error) return false;
@@ -2103,10 +2217,17 @@ namespace pplay::P2Play {
                 const std::string &hash = parts[2];
                 const std::string requestedTitle = parts.size() > 3 ? parts[3] : std::string();
                 json response;
-                const int waitSeconds = std::max(0, std::min(15, timeout - 1));
-                const std::string filesRoute = "/api/v1/torrents/" + pplay::Http::escape(hash) +
-                                               "/files?wait=" + std::to_string(waitSeconds);
-                if (!apiJson(root, context, filesRoute, "GET", noBody(), timeout, &response, &failure)) {
+                // Opening a saved torrent can race metadata_received just like the
+                // initial add flow. Retry only the API's explicit 504, using the same
+                // bounded wait policy; authentication and transport errors stay final.
+                auto fetchMetadata = [&](int requestTimeout, int serverWait, int *httpStatus,
+                                         std::string *fetchError) {
+                    const std::string filesRoute = "/api/v1/torrents/" + pplay::Http::escape(hash) +
+                                                   "/files?wait=" + std::to_string(serverWait);
+                    return apiJson(root, context, filesRoute, "GET", noBody(), requestTimeout,
+                                   &response, fetchError, httpStatus);
+                };
+                if (!pplay::P2PlayMetadataWait::waitForMetadata(fetchMetadata, timeout, &failure)) {
                     fail(failure);
                     return files;
                 }
@@ -2203,7 +2324,8 @@ namespace pplay::P2Play {
                 std::string label = title;
                 if (!torrent.marks.empty()) label += "  [" + pplay::tr(torrent.marks) + "]";
                 files.push_back(directory(label,
-                    virtualPath(context, {".p2play", "library", torrent.hash, title})));
+                    virtualPath(context, {".p2play", "library", torrent.hash, title}),
+                    static_cast<uint64_t>(std::max<int64_t>(0, torrent.size))));
             }
             return files;
         }
@@ -2649,7 +2771,12 @@ namespace pplay::P2Play {
             LibraryTorrent t;
             t.hash = item["hash"].get<std::string>();
             t.title = item.value("title", std::string("Untitled"));
-            t.marks = item.value("marks", item.value("category", std::string()));
+            const auto marksField = item.find("marks");
+            if (marksField != item.end() && (marksField->is_array() || marksField->is_string())) {
+                t.marks = pplay::P2PlayMarks::fromJson<json>(*marksField);
+            } else {
+                t.marks = pplay::P2PlayMarks::fromJson<json>(item.value("category", json()));
+            }
             t.imdbRating = item.value("imdb_rating", 0.0);
             t.imdbVotes = item.value("imdb_votes", int64_t(0));
             t.kinopoiskRating = item.value("kinopoisk_rating", 0.0);
@@ -2711,7 +2838,7 @@ namespace pplay::P2Play {
         if (!apiJson(cleanRoot(context), context, "/api/v1/library/marks", "GET", noBody(),
                      timeout, &answer, error)) return false;
         const json *values = nullptr;
-        if (!answer.is_object() || !arrayAt(answer, "marks", &values) && !arrayAt(answer, "categories", &values)) {
+        if (!answer.is_object() || (!arrayAt(answer, "marks", &values) && !arrayAt(answer, "categories", &values))) {
             *error = "P2Play v1 library marks response has no marks array";
             return false;
         }
@@ -2731,7 +2858,7 @@ namespace pplay::P2Play {
         if (context.empty()) { *error = "P2Play network path is invalid"; return false; }
         json body = json::object();
         if (updateTitle) body["title"] = title;
-        if (updateMarks) body["marks"] = marks;
+        if (updateMarks) body["marks"] = pplay::P2PlayMarks::toJsonArray<json>(marks);
         json answer;
         return apiJson(cleanRoot(context), context, "/api/v1/torrents/" + pplay::Http::escape(hash),
                        "PUT", body, timeout, &answer, error);

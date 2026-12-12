@@ -69,7 +69,7 @@ FilerItem::FilerItem(Main *m, const c2d::FloatRect &rect, const MediaFile &f) : 
     FilerItem::add(icon);
 
     // A small active-session dot sits partly over the folder's upper-right corner.
-    const float activeDotSize = std::max(5.0f, std::round(7.0f * main->getScaling().y));
+    const float activeDotSize = std::max(5.0f, static_cast<float>(std::round(7.0f * main->getScaling().y)));
     activeDot = new RoundRect({activeDotSize, activeDotSize});
     activeDot->setOrigin(Origin::Center);
     activeDot->setFillColor(Color(40, 184, 108, 255));
@@ -121,10 +121,10 @@ FilerItem::FilerItem(Main *m, const c2d::FloatRect &rect, const MediaFile &f) : 
     fade->setVisibility(Visibility::Hidden);
     FilerItem::add(fade);
 
-    float line = std::max(2.0f, std::round(3 * main->getScaling().y));
+    float line = std::max(2.0f, static_cast<float>(std::round(3 * main->getScaling().y)));
     // right under the name, as long as the row up to the time; inside the row (its highlight)
     float lineY = std::round(FilerItem::getSize().y / 2 + (float) textTitle->getCharacterSize() * 0.55f);
-    lineY = std::min(lineY, std::floor(FilerItem::getSize().y - line));
+    lineY = std::min(lineY, static_cast<float>(std::floor(FilerItem::getSize().y - line)));
     // the watched part only (no track under it)
     watchedWidth = textWidth;
     watchedTrack = new RectangleShape({textX, lineY, textWidth, line});
@@ -222,44 +222,33 @@ void FilerItem::setFile(const MediaFile &f) {
     } else if (duration > 0) {
         snprintf(text, sizeof(text), "%ld:%02ld", duration / 60, duration % 60);
     }
-    // Catalog search results are directories with a torrent payload size. Keep their
-    // date-sorted order, but use the right-side slot for a subdued accent size label.
-    const bool catalogResult = file.type == Io::Type::Directory &&
-                               !pplay::P2Play::searchResultHash(file.path).empty();
-    if (catalogResult) {
-        info->setString(file.size > 0 ? pplay::Utility::formatSize(file.size) : "");
-        c2d::Color sizeColor = COLOR_ACCENT;
-        sizeColor.a = 185;
-        info->setFillColor(sizeColor);
-    } else {
-        // a folder: "›"
-        info->setString(file.type == Io::Type::Directory && file.name != ".." ? "›" : text);
-        info->setFillColor(Color(140, 148, 158, 255));
-    }
+    const bool directory = file.type == Io::Type::Directory && file.name != "..";
+    info->setString(directory ? "›" : text);
+    info->setFillColor(Color(140, 148, 158, 255));
 
-    // TorrServer already provides each file's size in the listing. The root
-    // torrent size is read from the same in-memory torrent cache, never fetched
-    // separately while rows are being drawn. Do not repeat that total on nested
-    // folders inside the torrent.
-    int64_t torrServeSize = 0;
+    // Network listing entries already carry their size when the protocol exposes it.
+    // Never walk a directory tree or issue one request per row just to calculate a size.
+    const bool networkItem = networkIo != nullptr &&
+        networkIo->getDeviceType(file.path) != pplay::Io::DeviceType::Local;
+    uint64_t displayedSize = networkItem && file.size > 0 ? file.size : 0;
     const bool torrServeItem = networkIo != nullptr &&
         networkIo->getDeviceType(file.path) == pplay::Io::DeviceType::TorrServe;
-    if (torrServeItem && file.type == Io::Type::File && file.size > 0) {
-        torrServeSize = static_cast<int64_t>(file.size);
-    } else if (torrServeItem && file.type == Io::Type::Directory && file.name != "..") {
+    if (torrServeItem && directory) {
+        // TorrServer's root and [all files] totals come from its in-memory torrent
+        // listing cache; nested folders are deliberately not traversed.
         pplay::TorrServe::Info torrentInfo;
         if (pplay::TorrServe::getInfo(file.path, torrentInfo)) {
             if (pplay::TorrServe::isAllFiles(file.path)) {
-                torrServeSize = torrentInfo.filesSize;
+                displayedSize = static_cast<uint64_t>(std::max<int64_t>(0, torrentInfo.filesSize));
             } else if (file.name == torrentInfo.title) {
-                torrServeSize = torrentInfo.torrentSize;
+                displayedSize = static_cast<uint64_t>(std::max<int64_t>(0, torrentInfo.torrentSize));
             }
         }
     }
-    sizeInfo->setString(torrServeSize > 0 ? pplay::Utility::formatSize(torrServeSize) : "");
-    c2d::Color torrServeSizeColor = COLOR_ACCENT;
-    torrServeSizeColor.a = 185;
-    sizeInfo->setFillColor(torrServeSizeColor);
+    sizeInfo->setString(displayedSize > 0 ? pplay::Utility::formatSize(displayedSize) : "");
+    c2d::Color sizeColor = COLOR_ACCENT;
+    sizeColor.a = 185;
+    sizeInfo->setFillColor(sizeColor);
     std::string marks;
     bool both = false;
     if (file.type == Io::Type::File) {
@@ -284,12 +273,22 @@ void FilerItem::setFile(const MediaFile &f) {
     }
     check->setString(marks);
     check->setFillColor(partial ? Color(140, 148, 158, 255) : COLOR_ACCENT);
-    // From the right: size, then duration / arrow, viewed marks and save mark.
+    // Keep the directory arrow to the right of its size; files keep size to the right
+    // of duration. Viewed marks and the save icon remain to the left of both.
+    const float sizeGap = 12 * main->getScaling().x;
+    const float infoGap = 16 * main->getScaling().x;
     float x = textX + textWidth;
-    sizeInfo->setPosition(x, getSize().y / 2);
-    x -= sizeInfo->getString().empty() ? 0 : sizeInfo->getLocalBounds().width + 12 * main->getScaling().x;
-    info->setPosition(x, getSize().y / 2);
-    x -= info->getString().empty() ? 0 : info->getLocalBounds().width + 16 * main->getScaling().x;
+    if (directory) {
+        info->setPosition(x, getSize().y / 2);
+        x -= info->getString().empty() ? 0 : info->getLocalBounds().width + infoGap;
+        sizeInfo->setPosition(x, getSize().y / 2);
+        x -= sizeInfo->getString().empty() ? 0 : sizeInfo->getLocalBounds().width + sizeGap;
+    } else {
+        sizeInfo->setPosition(x, getSize().y / 2);
+        x -= sizeInfo->getString().empty() ? 0 : sizeInfo->getLocalBounds().width + sizeGap;
+        info->setPosition(x, getSize().y / 2);
+        x -= info->getString().empty() ? 0 : info->getLocalBounds().width + infoGap;
+    }
     check->setPosition(x, getSize().y / 2);
     // two: narrowed to the width of one
     float narrow = both ? 1 / 1.45f : 1;
@@ -364,7 +363,7 @@ void FilerItem::updateWatched() {
         watchedTrack->setVisibility(Visibility::Hidden);
         return;
     }
-    watchedTrack->setSize(std::max(1.0f, std::round(watchedWidth * part)), watchedTrack->getSize().y);
+    watchedTrack->setSize(std::max(1.0f, static_cast<float>(std::round(watchedWidth * part))), watchedTrack->getSize().y);
     watchedTrack->setFillColor(COLOR_ACCENT);
     watchedTrack->setVisibility(Visibility::Visible);
 }

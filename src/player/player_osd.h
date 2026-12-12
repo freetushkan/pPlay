@@ -52,6 +52,8 @@ public:
     void hide();
 
     bool isExpanded() const { return state == State::Full; }
+    bool isShown() const;
+    void refreshNetworkStats();
 
     void setPaused(bool paused);
 

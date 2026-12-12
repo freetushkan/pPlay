@@ -27,18 +27,6 @@
 
 using namespace c2d;
 
-#ifdef __ANDROID__
-namespace {
-    void notifyDisplayMarginsRestart(Main *main, const std::string &option) {
-        if (option == OPT_ANDROID_SAFE_AREA ||
-            option == OPT_ANDROID_SAFE_MARGIN_LEFT ||
-            option == OPT_ANDROID_SAFE_MARGIN_RIGHT) {
-            main->getStatus()->show("Info", "Restart pPlay to apply display margins");
-        }
-    }
-}
-#endif
-
 MenuMainOptionsSubmenu::MenuMainOptionsSubmenu(Main *main, const c2d::FloatRect &rect, const std::string &_title,
                                                const std::vector<MenuItem> &items, const std::string &optionName,
                                                ValueType valueType, MenuType menuType, float minValue, float maxValue,
@@ -224,12 +212,14 @@ bool MenuMainOptionsSubmenu::setSliderPart(float part) {
 
 void MenuMainOptionsSubmenu::finishSliderChange() {
     if (menu_type == MenuType::Adjust) {
+        if (option_name == OPT_SUB_POSITION) {
+            // PlayerOSD applies the live pixel offset; avoid reapplying unrelated config.
+            flushConfigSave(true);
+            return;
+        }
         syncEmbeddedPort(main->getConfig(), option_name);
         main->getConfig()->save();
         main->applyConfig();
-#ifdef __ANDROID__
-        notifyDisplayMarginsRestart(main, option_name);
-#endif
         restartEmbeddedService(option_name);
         return;
     }
@@ -296,12 +286,14 @@ bool MenuMainOptionsSubmenu::resetSliderToDefault() {
     }
     const float value = main->getConfig()->getDefaultNumber(option_name, getCurrentValue());
     setCurrentValue(value);
+    if (option_name == OPT_SUB_POSITION) {
+        scheduleConfigSave();
+        refresh();
+        return true;
+    }
     syncEmbeddedPort(main->getConfig(), option_name);
     main->getConfig()->save();
     main->applyConfig();
-#ifdef __ANDROID__
-    notifyDisplayMarginsRestart(main, option_name);
-#endif
     restartEmbeddedService(option_name);
     refresh();
     return true;
@@ -1047,10 +1039,15 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             main->getConfig()->save();
             pplay::Utility::log(pplay::Utility::LogLevel::Info, "Options: " + option_name + " changed from " + oldValue
                                                                         + " to " + formatValue(getCurrentValue()));
+            if (option_name == OPT_SUB_POSITION) {
+                // The OSD reads the live config value. Persist after input settles,
+                // rather than writing and reinitializing the whole app on each repeat.
+                scheduleConfigSave();
+                refresh();
+                return;
+            }
+            main->getConfig()->save();
             main->applyConfig();
-#ifdef __ANDROID__
-            notifyDisplayMarginsRestart(main, option_name);
-#endif
             restartEmbeddedService(option_name);
             refresh();
         }
@@ -1078,9 +1075,6 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                                 "Options: " + option_name + " changed from " + oldValue + " to " + option->getString());
         }
         main->applyConfig();
-#ifdef __ANDROID__
-        notifyDisplayMarginsRestart(main, option_name);
-#endif
         restartEmbeddedService(option_name);
         refresh();
         return;
@@ -1127,7 +1121,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
     std::string newValue = item->data_str.empty() ? item->name : item->data_str;
 #ifdef __ANDROID__
     if (option_name == OPT_ANDROID_SHOW_KEY_HINTS ||
-        option_name == OPT_ANDROID_TOUCH_MODE || option_name == OPT_ANDROID_SAFE_AREA) {
+        option_name == OPT_ANDROID_TOUCH_MODE) {
         option->setType(c2d::config::Option::Type::Integer);
         option->setInteger(std::atoi(newValue.c_str()));
         if (option_name == OPT_ANDROID_SHOW_KEY_HINTS) {
@@ -1228,7 +1222,21 @@ void MenuMainOptionsSubmenu::showSearch(bool start) {
     refresh();
 }
 
+void MenuMainOptionsSubmenu::scheduleConfigSave() {
+    pendingConfigSave = true;
+    pendingConfigSaveClock.restart();
+}
+
+void MenuMainOptionsSubmenu::flushConfigSave(bool force) {
+    if (!pendingConfigSave && !force) return;
+    pendingConfigSave = false;
+    main->getConfig()->save();
+}
+
 void MenuMainOptionsSubmenu::onUpdate() {
+    if (pendingConfigSave && pendingConfigSaveClock.getElapsedTime().asMilliseconds() >= 300) {
+        flushConfigSave();
+    }
     if (searching && isVisible()) {
         std::vector<pplay::Discovery::Server> servers;
         if (pplay::Discovery::result(searchType(), &servers)) {
@@ -1239,6 +1247,7 @@ void MenuMainOptionsSubmenu::onUpdate() {
 }
 
 void MenuMainOptionsSubmenu::setVisibility(c2d::Visibility visibility, bool tweenPlay) {
+    if (visibility != Visibility::Visible) flushConfigSave();
     if (visibility == Visibility::Visible && isSearch() && !isVisible()) {
         showSearch(true);
     }

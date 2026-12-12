@@ -34,11 +34,11 @@ StatusBox::StatusBox(Main *m) : Rectangle({0, 0, 64, 64}) {
 
     // a soft shadow (the filer: over the path line)
     for (int i = 0; i < 3; i++) {
-        shadows[i] = new RoundRect({10, std::round(26 * sc.y)});
+        shadows[i] = new RoundRect({10, static_cast<float>(std::round(26 * sc.y))});
         shadows[i]->setOrigin(Origin::Left);
         StatusBox::add(shadows[i]);
     }
-    chip = new RoundRect({10, std::round(26 * sc.y)});
+    chip = new RoundRect({10, static_cast<float>(std::round(26 * sc.y))});
     chip->setOrigin(Origin::Left);
     chip->setFillColor(Color(10, 12, 16, 170));
     StatusBox::add(chip);
@@ -120,7 +120,8 @@ void StatusBox::applyAlpha() {
 void StatusBox::show(const std::string &type, const std::string &message, bool inf, bool drawNow) {
 
     SDL_LockMutex(mutex);
-    messageText->setString(pplay::tr(message));
+    currentMessage = pplay::tr(message);
+    messageText->setString(currentMessage);
     error = type == "Error";
     bool spinning = inf || type == "Wait";
     icon->setVisibility(spinning ? Visibility::Visible : Visibility::Hidden);
@@ -140,6 +141,15 @@ void StatusBox::show(const std::string &type, const std::string &message, bool i
 void StatusBox::hide() {
     clock->restart();
     infinite = false;
+}
+
+void StatusBox::hideIfMessage(const std::string &message) {
+    SDL_LockMutex(mutex);
+    if (currentMessage == pplay::tr(message)) {
+        clock->restart();
+        infinite = false;
+    }
+    SDL_UnlockMutex(mutex);
 }
 
 void StatusBox::onUpdate() {
@@ -170,7 +180,12 @@ void StatusBox::onUpdate() {
 
     float centerY = getSize().y / 2;
     float iconSize = std::round(22 * sc.y);
-    float left = std::round(22 * sc.x);
+    // Keep the notification chip clear of the hamburger reserved at the left
+    // edge of the breadcrumb row. The player covers the breadcrumb strip.
+    const float menuButtonInset = !player &&
+            main->getConfig()->getOption(OPT_SHOW_MENU_BUTTON)->getInteger() != 0
+            ? std::round(42 * sc.y) : 0.0f;
+    float left = std::round(22 * sc.x) + menuButtonInset;
     float padding = std::round(14 * sc.x);
     float currentX = left + padding;
 
@@ -208,7 +223,8 @@ void StatusBox::onUpdate() {
 
     messageText->setPosition(currentX, centerY);
     unsigned int fontSize = main->getFontSize(Main::FontSize::Medium);
-    Vector2f chipSize = {std::round(std::max(1.0f, right - left)), std::round(fontSize + 20 * sc.y)};
+    Vector2f chipSize = {static_cast<float>(std::round(std::max(1.0f, right - left))),
+                         static_cast<float>(std::round(fontSize + 20 * sc.y))};
     if (chip->getSize().x != chipSize.x || chip->getSize().y != chipSize.y) {
         chip->setSize(chipSize);
         for (int i = 0; i < 3; i++) {

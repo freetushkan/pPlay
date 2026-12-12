@@ -180,10 +180,6 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
         item.opens = true;
     }
     // the settings: wider, the values on the right
-    for (auto &category: categories) {
-        for (auto &item: category.second) {
-        }
-    }
     const Vector2f menuScale = main->getMenuScaling();
     wide = {-420 * menuScale.x, rect.top, 420 * menuScale.x, rect.height};
 
@@ -277,8 +273,9 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
                makeIntItems({{"Off", 0}, {"On", 1}}), Submenu::ValueType::Integer);
     addSubmenu("Styled subtitles", "ASS subtitles: their own look, or the plain one", OPT_SUB_ASS_PLAIN,
                makeIntItems({{"As made", 0}, {"Plain", 1}}), Submenu::ValueType::Integer);
-    addSubmenu("Subtitle position", "Subtitle position", OPT_SUB_POSITION,
-               makeIntItems({{"Top", 1}, {"Bottom", 0}}), Submenu::ValueType::Integer);
+    addSubmenu("Subtitle position", "Subtitle position", OPT_SUB_POSITION, makeAdjustItems(),
+               Submenu::ValueType::Integer, Submenu::MenuType::Adjust, 0.0f, 2160.0f, 10.0f, "px");
+    getMenuMainOptionsSubmenu("Subtitle position")->setZeroLabel("Bottom");
     addSubmenu("Subtitle size", "Subtitle size", OPT_SUB_FONT_SIZE, makeAdjustItems(), Submenu::ValueType::Integer,
                Submenu::MenuType::Adjust, 20.0f, 120.0f, 2.0f);
     auto subtitleColors = makeAccentColorItems();
@@ -427,7 +424,7 @@ void MenuMain::addNetworkMenus(int i, bool showEngineSettings, bool showUserMana
     parents[name] = "Networks";
     std::vector<MenuItem> items;
     for (const char *suffix: {" type", " instance", " name", " url", " user", " password", " owner password", " token",
-                              " port", " loopback", " timeout", " tls", " sync", " smb", " search", " users", " share", " up", " down", " delete"}) {
+                              " port", " loopback", " timeout", " tls", " sync", " buffer", " smb", " search", " users", " share", " up", " down", " delete"}) {
 #ifndef __SMB2__
         if (std::string(suffix) == " smb") continue;
 #endif
@@ -987,6 +984,8 @@ void MenuMain::updateNetworkLabels() {
                     button->item.label = pplay::tr("Certificate check");
                 } else if (button->item.name == key + " sync") {
                     button->item.label = pplay::tr("Synchronization");
+                } else if (button->item.name == key + " buffer") {
+                    button->item.label = pplay::tr("MPV buffer");
                 } else if (button->item.name == key + " smb") {
                     button->item.label = pplay::tr("SMB buffer");
                 } else if (button->item.name == key + " up") {
@@ -1208,8 +1207,15 @@ void MenuMain::setVisibility(c2d::Visibility visibility, bool tweenPlay) {
 }
 
 bool MenuMain::onInput(c2d::Input::Player *players) {
-    // the arrows change values only (none here): A opens, B goes back
-    if (players[0].buttons & Input::B) {
+    const unsigned int keys = players[0].buttons;
+    // Only the root Main menu uses horizontal navigation as a close action.
+    // Its child option menus keep their own Left/Right value/focus behavior.
+    if (keys & (Input::Left | Input::Right)) {
+        setVisibility(Visibility::Hidden, true);
+        return true;
+    }
+    // A opens, B goes back.
+    if (keys & Input::B) {
         setVisibility(Visibility::Hidden, true);
         return true;
     }

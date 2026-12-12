@@ -9,6 +9,7 @@
 #include <sstream>
 #include "main.h"
 #include "player.h"
+#include "miniature_panel_dock.h"
 #include "folder_marks.h"
 #include "player_osd.h"
 #include "paths.h"
@@ -72,7 +73,7 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
     // the minimized frame: out of the scaled player (even sides), shown as it shrinks
     frame = new RectangleShape(Vector2f{0, 0});
     frame->setFillColor(Color::Transparent);
-    frame->setOutlineThickness(std::max(1.0f, std::round(main->getScaling().x * 4 / 3)));
+    frame->setOutlineThickness(std::max(1.0f, static_cast<float>(std::round(main->getScaling().x * 4 / 3))));
     frame->setVisibility(Visibility::Hidden);
     frame->setLayer(2);
     main->add(frame);
@@ -95,17 +96,34 @@ Player::Player(Main *_main) : Rectangle(_main->getSize()) {
     info_text->setLayer(3);
     add(info_text);
 
-    info_keys = new Text("", main->getFontSize(Main::FontSize::Medium), main->getFont());
-    info_keys->setFillColor(COLOR_FONT);
-    info_keys->setOutlineColor(COLOR_GRAY_DARK);
-    info_keys->setOutlineThickness(3.0f);
-    info_keys->setLineSpacingModifier((int) (4 * main->getScaling().y));
-    info_keys->setOrigin(Origin::TopRight);
-    info_keys->setPosition(Player::getSize().x - 20 * main->getScaling().x,
-                            60 * main->getScaling().y);
-    info_keys->setVisibility(Visibility::Hidden);
-    info_keys->setLayer(3);
-    add(info_keys);
+    // Miniature movement affordances: four inward-pointing arrows and a central
+    // maximize square. They are children of Player, so they scale with the preview.
+    const float uiScale = main->getScaling().y;
+    const char *arrows[] = {"↑", "→", "↓", "←"};
+    const char *corners[] = {"⌜", "⌝", "⌞", "⌟"};
+    const unsigned int arrowSize = static_cast<unsigned int>(std::round(40 * uiScale));
+    const unsigned int cornerSize = static_cast<unsigned int>(std::round(72 * uiScale));
+    for (size_t i = 0; i < 4; ++i) {
+        miniatureMoveArrows[i] = new Text(arrows[i], arrowSize, main->getFont());
+        miniatureMoveArrows[i]->setOrigin(Origin::Center);
+        miniatureMoveArrows[i]->setFillColor(COLOR_FONT);
+        miniatureMoveArrows[i]->setOutlineColor(COLOR_GRAY_DARK);
+        miniatureMoveArrows[i]->setOutlineThickness(std::max(1.0f, static_cast<float>(std::round(4 * uiScale))));
+        miniatureMoveArrows[i]->setVisibility(Visibility::Hidden, false);
+        miniatureMoveArrows[i]->setLayer(4);
+        add(miniatureMoveArrows[i]);
+
+        miniatureCorners[i] = new Text(corners[i], cornerSize, main->getFont());
+        miniatureCorners[i]->setOrigin(Origin::Center);
+        miniatureCorners[i]->setFillColor(COLOR_FONT);
+        miniatureCorners[i]->setOutlineColor(COLOR_GRAY_DARK);
+        miniatureCorners[i]->setOutlineThickness(std::max(1.0f, static_cast<float>(std::round(3 * uiScale))));
+        miniatureCorners[i]->setVisibility(Visibility::Hidden, false);
+        miniatureCorners[i]->setLayer(5);
+        add(miniatureCorners[i]);
+    }
+
+    updateMiniatureControls();
 }
 
 Player::~Player() {
@@ -122,7 +140,30 @@ Player::~Player() {
         externalThread->join();
         delete (externalThread);
     }
+    if (statsWorker != nullptr) {
+        statsWorker->join();
+        delete statsWorker;
+        statsWorker = nullptr;
+    }
     delete (mpv);
+}
+
+bool Player::hasNetworkPlaybackStats() const {
+    if (isSavedCopy() || file.path.empty()) return false;
+    auto *io = pplay::Io::get();
+    if (io == nullptr) return false;
+    const auto type = io->getDeviceType(file.path);
+    return type == pplay::Io::DeviceType::TorrServe || type == pplay::Io::DeviceType::P2Play;
+}
+
+bool Player::isP2PlayPlayback() const {
+    if (isSavedCopy() || file.path.empty()) return false;
+    auto *io = pplay::Io::get();
+    return io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play;
+}
+
+pplay::PlaybackStats Player::getNetworkPlaybackStats() const {
+    return statsCacheKey == file.path ? statsCache : pplay::PlaybackStats{};
 }
 
 std::string Player::keyOf(const std::string &path) {
@@ -192,7 +233,7 @@ bool Player::load(const MediaFile &f, bool firstTry, const std::string &options)
         startDecoding();
         retryCount = 0;
         lastTime = 0;
-        userPaused = false;
+        userPaused = loadPaused;
         progressForgotten = false;
         // restored session: progress written only after playing a while,
         // another client may have a newer one
@@ -336,6 +377,7 @@ void Player::onLoadEvent() {
     mpv->saveVolume();
     if (loadPaused) {
         loadPaused = false;
+        userPaused = true;
     } else {
         resume();
     }
@@ -419,6 +461,9 @@ void Player::onUpdate() {
     updateShuffle();
     updateScrub();
     updateExternalTracks();
+    updatePlaybackStats();
+    updateBufferingStatus();
+    updateMiniatureControls();
     updateDecoding();
     if (volumeDirty && volumeClock.getElapsedTime().asSeconds() >= 2) {
         saveVolume();
@@ -518,6 +563,7 @@ void Player::onUpdate() {
 }
 
 void Player::pause() {
+    userPaused = true;
     mpv->pause();
     if (keepsProgress(lastKnownPosition, lastKnownDuration)) {
         saveProgress(false);
@@ -533,6 +579,7 @@ void Player::pause() {
 }
 
 void Player::resume() {
+    userPaused = false;
     if (mpv->isAtEnd()) {
         // Keep the EOF latch until the observed eof-reached flag clears;
         // otherwise the next update could pause the just-restarted file again.
@@ -632,12 +679,14 @@ void Player::snapMiniatureToNearestEdge() {
     const Vector2f size = getSize() * 0.25f;
     const float minX = std::min(0.0f, size.x - window.x);
     const float edgeZone = window.x * 0.15f;
+    const float inset = std::min(12.0f * main->getScaling().x,
+                                 std::max(0.0f, (window.x - size.x) / 2.0f));
     if (miniaturePosition.x >= -edgeZone) {
         miniatureDock = MiniatureDock::Right;
-        miniaturePosition.x = 0;
+        miniaturePosition.x = -inset;
     } else if (miniaturePosition.x <= minX + edgeZone) {
         miniatureDock = MiniatureDock::Left;
-        miniaturePosition.x = minX;
+        miniaturePosition.x = minX + inset;
     } else {
         miniatureDock = MiniatureDock::Free;
     }
@@ -646,13 +695,49 @@ void Player::snapMiniatureToNearestEdge() {
     tweenPosition->play(TweenDirection::Forward, true);
 }
 
+void Player::updateMiniatureControls() {
+    const Vector2f size = getSize();
+    const float inset = 18.0f * main->getScaling().y;
+    const float outside = 26.0f * main->getScaling().y;
+    // The arrows sit beyond the four thumbnail edges; the corner glyphs form
+    // a viewfinder frame around the image instead of a maximize button over it.
+    const Vector2f arrowPositions[] = {
+        {size.x / 2.0f, -outside},
+        {size.x + outside, size.y / 2.0f},
+        {size.x / 2.0f, size.y + outside},
+        {-outside, size.y / 2.0f}
+    };
+    const Vector2f cornerPositions[] = {
+        {inset, inset}, {size.x - inset, inset},
+        {inset, size.y - inset}, {size.x - inset, size.y - inset}
+    };
+    const bool shown = miniatureSelected && !fullscreen && isVisible() && !mpv->isStopped();
+    for (size_t i = 0; i < 4; ++i) {
+        miniatureMoveArrows[i]->setPosition(arrowPositions[i].x, arrowPositions[i].y);
+        miniatureMoveArrows[i]->setVisibility(shown ? Visibility::Visible : Visibility::Hidden, false);
+        miniatureCorners[i]->setPosition(cornerPositions[i].x, cornerPositions[i].y);
+        miniatureCorners[i]->setVisibility(shown ? Visibility::Visible : Visibility::Hidden, false);
+    }
+}
+
 void Player::alignMiniatureWithPanel(bool detailsFocused) {
-    if (fullscreen || miniatureDock == MiniatureDock::Free) return;
+    if (fullscreen) return;
     const Vector2f window = main->getSize();
     const Vector2f size = getSize() * 0.25f;
-    // Details are on the right, so dock left; the file list is on the left, so dock right.
-    miniatureDock = detailsFocused ? MiniatureDock::Left : MiniatureDock::Right;
-    miniaturePosition.x = detailsFocused ? std::min(0.0f, size.x - window.x) : 0.0f;
+    const float minX = std::min(0.0f, size.x - window.x);
+    const float inset = std::min(12.0f * main->getScaling().x,
+                                 std::max(0.0f, (window.x - size.x) / 2.0f));
+    const float leftX = minX + inset;
+
+    // The Details panel covers the right side of the list. Move every miniature
+    // to the left while it is open, including a freely positioned one, and keep
+    // the user's complete position/dock mode for the reverse tween.
+    pplay::MiniaturePanelDock::update(detailsFocused, leftX,
+        miniaturePosition.x, miniaturePosition.y, miniatureDock,
+        miniaturePanelPositionSaved,
+        miniaturePanelSavedPosition.x, miniaturePanelSavedPosition.y,
+        miniaturePanelSavedDock);
+
     const Vector2f target = window + miniaturePosition;
     tweenPosition->setFromTo(getPosition(), target, 0.28f);
     tweenPosition->play(TweenDirection::Forward, true);
@@ -741,14 +826,23 @@ Mpv *Player::getMpv() {
 
 void Player::applyUiScale() {
     const Vector2f sc = main->getScaling();
-    frame->setOutlineThickness(std::max(1.0f, std::round(sc.x * 4 / 3)));
+    frame->setOutlineThickness(std::max(1.0f, static_cast<float>(std::round(sc.x * 4 / 3))));
 
-    for (auto *text: {info_text, info_keys}) {
-        text->setCharacterSize(main->getFontSize(Main::FontSize::Medium));
-        text->setLineSpacingModifier((int) (4 * sc.y));
-    }
+    info_text->setCharacterSize(main->getFontSize(Main::FontSize::Medium));
+    info_text->setLineSpacingModifier((int) (4 * sc.y));
     info_text->setPosition(20 * sc.x, 60 * sc.y);
-    info_keys->setPosition(getSize().x - 20 * sc.x, 60 * sc.y);
+    const unsigned int arrowSize = static_cast<unsigned int>(std::round(40 * sc.y));
+    const unsigned int cornerSize = static_cast<unsigned int>(std::round(72 * sc.y));
+    for (size_t i = 0; i < 4; ++i) {
+        if (miniatureMoveArrows[i] != nullptr) {
+            miniatureMoveArrows[i]->setCharacterSize(arrowSize);
+            miniatureMoveArrows[i]->setOutlineThickness(std::max(1.0f, static_cast<float>(std::round(4 * sc.y))));
+        }
+        if (miniatureCorners[i] != nullptr) {
+            miniatureCorners[i]->setCharacterSize(cornerSize);
+            miniatureCorners[i]->setOutlineThickness(std::max(1.0f, static_cast<float>(std::round(3 * sc.y))));
+        }
+    }
 }
 
 void Player::applyOsdScale() {
@@ -765,7 +859,7 @@ void Player::applyConfig() {
     applyLanguages();
     applyAudioFilter();
     PPLAYConfig *config = main->getConfig();
-    mpv->setSubPos(config->getOption(OPT_SUB_POSITION)->getInteger() ? 0.0 : 100.0);
+    // Pixel-based subtitle position and its OSD overlap are owned by PlayerOSD::onUpdate().
     mpv->setSubFontSize(config->getOption(OPT_SUB_FONT_SIZE)->getInteger());
     mpv->setSubColor(config->getOption(OPT_SUB_COLOR)->getString());
     mpv->setSubOutlineColor(config->getOption(OPT_SUB_OUTLINE_COLOR)->getString());

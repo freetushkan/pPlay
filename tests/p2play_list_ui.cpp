@@ -21,8 +21,40 @@ int main() {
     assert(holdersIncludingLocal(-5, true) == 1);
     assert(holdersIncludingLocal(std::numeric_limits<int>::max(), true) ==
            std::numeric_limits<int>::max());
+    assert(formatHolderCount(0, false, "holders") == "holders: 0");
+    assert(formatHolderCount(7, true, "holders") == "holders: 8");
     assert(formatListLabel("SuperList", 0, true, "holders") == "SuperList (holders: 1)");
     assert(formatListLabel("SuperList", 0, false, "holders") == "SuperList (holders: 0)");
+
+    const auto defaultShards = defaultSubscriptionShards();
+    assert((defaultShards == std::vector<std::string>{"*", "!anime"}));
+    assert(allShardsRequested(defaultShards));
+    assert(shardRequested(defaultShards, "movies"));
+    assert(shardRequested(defaultShards, "books"));
+    assert(shardRequested(defaultShards, "my-future-shard"));
+    assert(!shardRequested(defaultShards, "anime"));
+
+    auto editableShards = defaultShards;
+    toggleShardSelection(editableShards, "anime");
+    assert(shardRequested(editableShards, "anime"));
+    toggleShardSelection(editableShards, "anime");
+    assert(!shardRequested(editableShards, "anime"));
+    toggleShardSelection(editableShards, "books");
+    assert(!shardRequested(editableShards, "books"));
+    assert(shardRequested(editableShards, "movies"));
+    toggleAllShards(editableShards);
+    assert(editableShards.empty());
+    assert(!allShardsRequested(editableShards));
+    assert(!shardRequested(editableShards, "movies"));
+    toggleAllShards(editableShards);
+    assert(allShardsRequested(editableShards));
+    assert(shardRequested(editableShards, "custom"));
+
+    editableShards = {"movies"};
+    assert(shardRequested(editableShards, "movies"));
+    assert(!shardRequested(editableShards, "anime"));
+    toggleShardSelection(editableShards, "anime");
+    assert(shardRequested(editableShards, "anime"));
 
     const std::string key(64, 'a');
     assert(catalogListKeyForName({".p2play", "list", key}) == key);

@@ -39,7 +39,6 @@ bool Player::onInput(c2d::Input::Player *players) {
     } else if (keys & pplay::InputMap::PointerUp) {
         const Vector2f released = players[0].touch;
         const bool wasDown = pointerDown;
-        const bool dragged = pointerDragging;
         pointerDown = pointerDragging = false;
         if (wasDown && isFullscreen()) {
             const float dy = released.y - pointerStart.y;
@@ -63,10 +62,10 @@ bool Player::onInput(c2d::Input::Player *players) {
     // the bumpers and triggers: 0 normal, 1 swapped, 2 off
     int shoulders = shoulderMode();
     bool swap = shoulders == 1;
-    int btnSpeedReset = shoulders == 2 ? 0 : swap ? c2d::Input::LT : c2d::Input::LB;
-    int btnSpeedUp = shoulders == 2 ? 0 : swap ? c2d::Input::RT : c2d::Input::RB;
-    int btnSeekBack = shoulders == 2 ? 0 : swap ? c2d::Input::LB : c2d::Input::LT;
-    int btnSeekForward = shoulders == 2 ? 0 : swap ? c2d::Input::RB : c2d::Input::RT;
+    int btnSpeedReset = shoulders == 2 ? 0 : swap ? static_cast<int>(c2d::Input::LT) : static_cast<int>(c2d::Input::LB);
+    int btnSpeedUp = shoulders == 2 ? 0 : swap ? static_cast<int>(c2d::Input::RT) : static_cast<int>(c2d::Input::RB);
+    int btnSeekBack = shoulders == 2 ? 0 : swap ? static_cast<int>(c2d::Input::LB) : static_cast<int>(c2d::Input::LT);
+    int btnSeekForward = shoulders == 2 ? 0 : swap ? static_cast<int>(c2d::Input::RB) : static_cast<int>(c2d::Input::RT);
 
     // the menus (tracks, settings...): seeking still works (to listen again while choosing)
     bool menu = isMenuVisible();
@@ -274,7 +273,7 @@ bool Player::changeBacklight(int direction) {
     if (light < 0) {
         return false;
     }
-    light = std::max(0.0f, std::min(1.0f, std::round(light * 20 + (float) direction) / 20));
+    light = std::max(0.0f, std::min(1.0f, static_cast<float>(std::round(light * 20 + (float) direction) / 20)));
     pplay::Platform::setBacklight(light);
     main->getStatus()->show("Info", pplay::tr("Screen brightness") + ": " + std::to_string((int) std::lround(light * 100)) + "%");
     return true;
@@ -346,11 +345,56 @@ void Player::updateInfo() {
             << pplay::tr(modes[mode]) << "\n";
     }
     out << pplay::tr("Subtitles") << ": " << trackInfo("sub") << "\n";
+
+    // Keep the existing MPV cache/read/playback line in its original position.
     out.precision(1);
-    out << pplay::tr("Cache") << ": " << std::max(0.0, mpv->getDouble("demuxer-cache-duration", 0)) << " s, "
-        << mpv->getCacheSpeed() / 1048576.0 << " MB/s, " << pplay::tr("Speed") << ": ";
+    const double cacheDuration = mpv->getDouble("demuxer-cache-duration", -1);
+    out << pplay::tr("Cache") << ": ";
+    if (std::isfinite(cacheDuration) && cacheDuration >= 0.0) {
+        out << cacheDuration << " s";
+    } else {
+        out << "—";
+    }
+    out << ", " << pplay::tr("Read speed") << ": "
+        << mpv->getCacheSpeed() / 1048576.0 << " MB/s, "
+        << pplay::tr("Playback speed") << ": ";
     out.precision(2);
-    out << mpv->getSpeed();
+    out << mpv->getSpeed() << "x\n";
+
+    // P2Play's torrent-cache fill is additional information, shown below the
+    // established MPV cache line. Avoid per-piece and per-reader counters here:
+    // they are transient diagnostics and can repeat while playback is paused.
+    if (isP2PlayPlayback()) {
+        const pplay::PlaybackStats stats = getNetworkPlaybackStats();
+        if (stats.cacheDetailsAvailable && stats.cacheFilledBytes >= 0 &&
+            stats.cacheCapacityBytes > 0) {
+            auto formatBytes = [](int64_t value) {
+                double amount = static_cast<double>(value);
+                const char *units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+                size_t unit = 0;
+                while (amount >= 1024.0 && unit + 1 < sizeof(units) / sizeof(units[0])) {
+                    amount /= 1024.0;
+                    ++unit;
+                }
+                std::ostringstream formatted;
+                formatted.precision(unit == 0 ? 0 : 1);
+                formatted << amount << " " << units[unit];
+                return formatted.str();
+            };
+            const long percent = std::lround(
+                100.0 * static_cast<double>(stats.cacheFilledBytes) /
+                static_cast<double>(stats.cacheCapacityBytes));
+            out << pplay::tr("P2Play cache") << ": "
+                << formatBytes(stats.cacheFilledBytes) << " / "
+                << formatBytes(stats.cacheCapacityBytes) << " (" << percent << "%)";
+            if (!stats.cacheStorage.empty()) {
+                out << " · " << (stats.cacheStorage == "ram" ? "RAM" :
+                                 stats.cacheStorage == "disk" ? pplay::tr("disk") :
+                                                                 stats.cacheStorage);
+            }
+            out << "\n";
+        }
+    }
     info_text->setString(out.str());
 }
 
@@ -400,58 +444,13 @@ std::string Player::trackInfo(const std::string &type) {
     return out;
 }
 
-void Player::updateKeysInfo() {
-    using pplay::InputMap::buttonName;
-    int shoulders = shoulderMode();
-    bool swap = shoulders == 1;
-    unsigned int seekBack = swap ? Input::LB : Input::LT;
-    unsigned int seekForward = swap ? Input::RB : Input::RT;
-    unsigned int speedReset = swap ? Input::LT : Input::LB;
-    unsigned int speedUp = swap ? Input::RT : Input::RB;
-    std::string seek = pplay::tr("Seek");
-    auto line = [](const std::string &key, const std::string &action) { return key + ": " + action + "\n"; };
-    std::string out = "\n";
-#ifdef __ANDROID__
-    // a TV remote: its keys (and the media ones), the rest in the player menu
-    (void) seekBack, (void) seekForward, (void) speedReset, (void) speedUp, (void) shoulders;
-    out += line(buttonName(Input::A), pplay::tr("Select"));
-    out += line(buttonName(Input::B), pplay::tr("Back/Minimize"));
-    out += line(buttonName(Input::X), pplay::tr("Player menu"));
-    out += line(buttonName(Input::Left) + " / " + buttonName(Input::Right), seek);
-    out += line(buttonName(Input::Up) + buttonName(Input::Down), pplay::tr("Volume"));
-    out += line("\u23EF", pplay::tr("Play/Pause"));
-    out += line("\u23EA / \u23E9", seek);
-    out += line("\u23EE / \u23ED", pplay::tr("Previous") + " / " + pplay::tr("Next"));
-#else
-    out += line(buttonName(Input::A), pplay::tr("Select"));
-    out += line(buttonName(Input::B), pplay::tr("Back/Minimize"));
-    out += line(buttonName(Input::X), pplay::tr("Player menu"));
-    out += line(buttonName(Input::Left) + " / " + buttonName(Input::Right), seek);
-    if (shoulders != 2) {
-        out += line(buttonName(seekBack) + " / " + buttonName(seekForward), seek);
-        out += line(buttonName(speedReset), pplay::tr("Speed") + " 1.00");
-        out += line(buttonName(speedUp), pplay::tr("Speed") + " +0.05");
-    }
-    out += line(buttonName(Input::Up) + buttonName(Input::Down), pplay::tr("Volume"));
-    out += line(buttonName(Input::Y) + " + " + buttonName(Input::Up) + buttonName(Input::Down),
-                pplay::tr(pplay::Platform::backlight() >= 0 ? "Screen brightness" : "Brightness"));
-    out += line(buttonName(Input::Start), pplay::tr("Information"));
-#endif
-    out.pop_back();
-    info_keys->setString(out);
-}
-
 bool Player::isInfoVisible() {
     return info_text->isVisible();
 }
 
 void Player::setInfoVisible(bool visible) {
-    if (visible) {
-        updateInfo();
-        updateKeysInfo();
-    }
+    if (visible) updateInfo();
     info_text->setVisibility(visible ? Visibility::Visible : Visibility::Hidden);
-    info_keys->setVisibility(visible ? Visibility::Visible : Visibility::Hidden);
 }
 
 void Player::resetBrightness() {
@@ -462,7 +461,8 @@ void Player::resetBrightness() {
 }
 
 void Player::togglePause() {
-    bool paused = mpv->isPaused() || mpv->isAtEnd();
+    // MPV's automatic cache pause is buffering, not a user pause.
+    bool paused = userPaused || (mpv->isPaused() && !mpv->isPausedForCache()) || mpv->isAtEnd();
     main->getStatus()->show("Info", paused ? "Resuming playback" : "Pausing playback");
     paused ? resume() : pause();
     osd->setPaused(!paused);

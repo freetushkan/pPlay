@@ -10,6 +10,7 @@
 #include "main.h"
 #include "utility.h"
 #include "player_osd.h"
+#include "subtitle_position.h"
 #include "audio_view.h"
 #include "round_rect.h"
 #include "clip_rect.h"
@@ -18,6 +19,7 @@
 #include "input_map.h"
 #include "pointer_transform.h"
 #include "pplay_config.h"
+#include "format_rate.h"
 
 using namespace c2d;
 
@@ -80,7 +82,7 @@ PlayerOSD::PlayerOSD(Main *m) : Rectangle(m->getSize()), main(m) {
     PlayerOSD::add(panel);
 
     // the title scrolls when too long
-    titleClip = new pplay::ClipRect({0, 0, 10, std::round(40 * sc)});
+    titleClip = new pplay::ClipRect({0, 0, 10, static_cast<float>(std::round(40 * sc))});
     panel->add(titleClip);
     title = new Text("", main->getOsdFontSize(Main::FontSize::Bigger), main->getFont());
     title->setOutlineThickness(1);
@@ -91,7 +93,7 @@ PlayerOSD::PlayerOSD(Main *m) : Rectangle(m->getSize()), main(m) {
     meta->setOutlineThickness(1);
     panel->add(meta);
 
-    float line = std::max(2.0f, std::round(4 * sc));
+    float line = std::max(2.0f, static_cast<float>(std::round(4 * sc)));
     track = new RectangleShape({10, line});
     panel->add(track);
     buffered = new RectangleShape({0, line});
@@ -111,7 +113,7 @@ PlayerOSD::PlayerOSD(Main *m) : Rectangle(m->getSize()), main(m) {
     panel->add(remaining);
 
     for (int i = 0; i < 6; i++) {
-        Chip chip{new RoundRect({10, std::round(22 * sc)}),
+        Chip chip{new RoundRect({10, static_cast<float>(std::round(22 * sc))}),
                   new Text("", main->getOsdFontSize(Main::FontSize::XS), main->getFont())};
         chip.text->setOrigin(Origin::Center);
         chip.back->add(chip.text);
@@ -145,7 +147,7 @@ PlayerOSD::PlayerOSD(Main *m) : Rectangle(m->getSize()), main(m) {
     next->setOutlineThickness(1);
     panel->add(next);
 
-    edge = new RectangleShape({0, size.y - std::max(2.0f, std::round(3 * sc)), 0, std::max(2.0f, std::round(3 * sc))});
+    edge = new RectangleShape({0, size.y - std::max(2.0f, static_cast<float>(std::round(3 * sc))), 0, std::max(2.0f, static_cast<float>(std::round(3 * sc)))});
     PlayerOSD::add(edge);
 
     layout(false);
@@ -298,6 +300,8 @@ void PlayerOSD::expand(bool keepFocus) {
         index = (int) ButtonID::Pause;
     }
     state = State::Full;
+    textKey.clear();
+    if (laidOut) updateChips();
     clock.restart();
 }
 
@@ -305,12 +309,22 @@ void PlayerOSD::peek() {
     if (state != State::Full) {
         state = State::Peek;
     }
+    textKey.clear();
+    if (laidOut) updateChips();
     clock.restart();
 }
 
 void PlayerOSD::hide() {
     state = State::Hidden;
     clock.restart();
+}
+
+bool PlayerOSD::isShown() const {
+    return state != State::Hidden;
+}
+
+void PlayerOSD::refreshNetworkStats() {
+    if (state != State::Hidden && laidOut) updateChips();
 }
 
 void PlayerOSD::showVolume() {
@@ -449,6 +463,20 @@ void PlayerOSD::updateChips() {
     if (player->isSavedCopy()) {
         labels.push_back(pplay::tr("Saved copy"));
     }
+    if (player->hasNetworkPlaybackStats()) {
+        const pplay::PlaybackStats stats = player->getNetworkPlaybackStats();
+        const std::string seeds = stats.connectedSeeders >= 0
+            ? std::to_string(stats.connectedSeeders) : "—";
+        const std::string download = stats.downloadBytesPerSecond >= 0
+            ? pplay::RateFormat::bytesPerSecond(stats.downloadBytesPerSecond) : "—";
+        labels.push_back(pplay::tr("Seeds") + " " + seeds + " · ↓ " + download);
+        if (!player->isP2PlayPlayback() && stats.cacheFilledBytes >= 0 && stats.cacheCapacityBytes > 0) {
+            const int percent = std::max(0, std::min(100, static_cast<int>(
+                std::lround(100.0 * static_cast<double>(stats.cacheFilledBytes) /
+                            static_cast<double>(stats.cacheCapacityBytes)))));
+            labels.push_back(pplay::tr("Cache") + " " + std::to_string(percent) + "%");
+        }
+    }
     double speed = mpv->getSpeed();
     if (speed > 0 && std::fabs(speed - 1.0) > 0.001) {
         char text[16];
@@ -555,7 +583,7 @@ void PlayerOSD::updateProgress() {
     // full screen: 3 px; minimized (a quarter): taller here, 2 px on the screen
     float sc = main->getOsdScaling().y;
     float minimized = std::max(0.0f, std::min(1.0f, (1 - main->getPlayer()->getScale().x) / 0.75f));
-    float height = std::max(2.0f, std::round(3 * sc + minimized * 5 * sc));
+    float height = std::max(2.0f, static_cast<float>(std::round(3 * sc + minimized * 5 * sc)));
     edge->setPosition(0, getSize().y - height);
     edge->setSize(std::round(done * main->getSize().x), height);
 }
@@ -637,17 +665,24 @@ void PlayerOSD::onUpdate() {
     full += (fullTarget - full) * k;
     if (std::fabs(shown - shownTarget) < 0.01f) shown = shownTarget;
     if (std::fabs(full - fullTarget) < 0.01f) full = fullTarget;
-    // Keep ASS script coordinates untouched; move plain subtitles above the OSD or to the top.
-    if (mpv->isAssSubtitle()) mpv->setSubPos(100.0);
-    else if (main->getConfig()->getOption(OPT_SUB_POSITION)->getInteger()) mpv->setSubPos(0.0);
-    else {
-        float lift=0;
-        if(!audioLayout && player->isFullscreen() && shown>0) {
-            float sc=main->getOsdScaling().y;
-            float top=titleY-titleClip->getSize().y/2+(1-full)*peekOffset+(1-shown)*12*sc;
-            lift=std::max(0.0f,main->getSize().y-top)*shown;
+    // ASS subtitles keep their script-defined position. Plain subtitles use a
+    // pixel offset from the bottom; the OSD adds only the portion that overlaps them.
+    if (mpv->isAssSubtitle()) {
+        mpv->setSubPos(100.0);
+    } else {
+        const float screenHeight = main->getSize().y;
+        const float offsetFromBottom =
+            static_cast<float>(main->getConfig()->getOption(OPT_SUB_POSITION)->getInteger());
+        float osdTop = screenHeight;
+        float osdVisibility = 0.0f;
+        if (!audioLayout && player->isFullscreen() && shown > 0.0f) {
+            const float sc = main->getOsdScaling().y;
+            osdTop = titleY - titleClip->getSize().y / 2.0f +
+                     (1.0f - full) * peekOffset + (1.0f - shown) * 12.0f * sc;
+            osdVisibility = shown;
         }
-        mpv->setSubPos(100.0-100.0*lift/main->getSize().y);
+        mpv->setSubPos(pplay::SubtitlePosition::fromBottomPixels(
+            offsetFromBottom, osdTop, osdVisibility, screenHeight));
     }
     focusX += (buttons[(size_t) index]->getPosition().x - focusX) * std::min(1.0f, dt * 16);
     focus->setPosition(focusX, buttons[(size_t) index]->getPosition().y);

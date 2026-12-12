@@ -62,7 +62,7 @@ static bool compare(const MediaFile &a, const MediaFile &b) {
     return Utility::toLower(aa) < Utility::toLower(bb);
 }
 
-bool Filer::getDir(const std::string &p) {
+bool Filer::getDir(const std::string &p, bool showWaitOverlay) {
     if (p.empty()) {
         mutex->lock();
         files.clear();
@@ -82,8 +82,9 @@ bool Filer::getDir(const std::string &p) {
     const auto requestedNetwork = pplay::Io::get()->getNetworkType(p);
     const bool p2playNetwork = requestedNetwork == pplay::Io::NetworkType::P2Play ||
                                requestedNetwork == pplay::Io::NetworkType::P2PlayEmbedded;
-    // Embedded startup also blocks in waitUntilEmbeddedReady(). Present the
-    // existing modal before entering that wait, just as for synchronous catalog reads.
+    // Embedded startup may block in waitUntilEmbeddedReady(). Startup restoration
+    // explicitly passes false so the renderer can show its first frame; ordinary
+    // navigation and module switches keep the modal for slow P2Play catalog reads.
     const bool waitForEmbeddedStartup = p2playNetwork && pplay::Io::get() != nullptr &&
         pplay::Io::get()->isEmbeddedNetwork(p) && !pplay::Io::get()->embeddedReady();
     const bool waitForP2PlayCatalog = waitForEmbeddedStartup || (p2playNetwork &&
@@ -91,7 +92,7 @@ bool Filer::getDir(const std::string &p) {
          pplay::P2Play::isTorrentBrowsePath(p) ||
          pplay::P2Play::isTagBrowsePath(p) ||
          pplay::P2Play::isTagBrowsePath(path)));
-    if (waitForP2PlayCatalog) {
+    if (showWaitOverlay && waitForP2PlayCatalog) {
         // Draw before acquiring the Filer mutex: the catalog request below is synchronous
         // and must not prevent the overlay's first frame from being presented.
         main->showWaitOverlay(pplay::tr("Wait"));
@@ -218,7 +219,7 @@ bool Filer::getDir(const std::string &p) {
     // The P2Play list name may have been populated by the directory worker.
     // Force a breadcrumb rebuild because the path itself did not change.
     crumbs->setPath(path, true);
-    if (waitForP2PlayCatalog) {
+    if (showWaitOverlay && waitForP2PlayCatalog) {
         main->hideWaitOverlay();
     }
 

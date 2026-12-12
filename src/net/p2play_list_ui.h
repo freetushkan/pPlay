@@ -14,6 +14,41 @@ namespace pplay::P2PlayListUi {
 
     constexpr int kTorrentBrowseLimit = 300;
 
+    // MediaMesh selector syntax: "*" includes every shard and "!name" excludes one.
+    // Keep the default subscription future-proof so new/custom shards are included.
+    inline std::vector<std::string> defaultSubscriptionShards() {
+        return {"*", "!anime"};
+    }
+
+    inline bool allShardsRequested(const std::vector<std::string> &requested) {
+        return std::find(requested.begin(), requested.end(), "*") != requested.end();
+    }
+
+    inline bool shardRequested(const std::vector<std::string> &requested, const std::string &shard) {
+        if (allShardsRequested(requested)) {
+            return std::find(requested.begin(), requested.end(), "!" + shard) == requested.end();
+        }
+        return std::find(requested.begin(), requested.end(), shard) != requested.end();
+    }
+
+    inline void toggleAllShards(std::vector<std::string> &requested) {
+        if (allShardsRequested(requested)) requested.clear();
+        else requested = {"*"};
+    }
+
+    inline void toggleShardSelection(std::vector<std::string> &requested, const std::string &shard) {
+        if (allShardsRequested(requested)) {
+            const std::string exclusion = "!" + shard;
+            const auto found = std::find(requested.begin(), requested.end(), exclusion);
+            if (found == requested.end()) requested.push_back(exclusion);
+            else requested.erase(found);
+            return;
+        }
+        const auto found = std::find(requested.begin(), requested.end(), shard);
+        if (found == requested.end()) requested.push_back(shard);
+        else requested.erase(found);
+    }
+
     // /api/lists/discover reports remote HAVE peers in "holders" and this node's
     // local copy separately in "subscribed". Show the total copies, including us.
     inline int holdersIncludingLocal(int remoteHolders, bool locallySubscribed) noexcept {
@@ -22,10 +57,15 @@ namespace pplay::P2PlayListUi {
         return count;
     }
 
+    inline std::string formatHolderCount(int remoteHolders, bool locallySubscribed,
+                                          const std::string &holdersLabel) {
+        return holdersLabel + ": " +
+               std::to_string(holdersIncludingLocal(remoteHolders, locallySubscribed));
+    }
+
     inline std::string formatListLabel(const std::string &name, int remoteHolders,
                                        bool locallySubscribed, const std::string &holdersLabel) {
-        return name + " (" + holdersLabel + ": " +
-               std::to_string(holdersIncludingLocal(remoteHolders, locallySubscribed)) + ")";
+        return name + " (" + formatHolderCount(remoteHolders, locallySubscribed, holdersLabel) + ")";
     }
 
     inline bool isTorrentHash(const std::string &hash) {

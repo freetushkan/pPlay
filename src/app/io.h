@@ -116,6 +116,8 @@ namespace pplay {
 
         // TS Silo: the token kept for the network of an url ("" if none)
         std::string siloToken(const std::string &url);
+        // Built-in P2Play: stable owner API token, never exposed in URLs or logs.
+        std::string ownerToken(const std::string &url);
 
         // the user and password set for the network of an url, whatever its type
         bool loginOf(const std::string &url, std::string *user, std::string *password);
@@ -133,7 +135,7 @@ namespace pplay {
         // Samba: the read ahead (MB)
         int smbBuffer(const std::string &url);
 
-        // MPV demux memory for this stream (10 MiB when a protocol has its own buffer).
+        // MPV demux memory (10 MiB for protocols with their own read-ahead / cache).
         int mpvBuffer(const std::string &url);
 
         // http(s) / ftp: the url with them (encoded), TS Silo: with its token, else as is

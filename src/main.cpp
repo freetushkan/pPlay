@@ -75,14 +75,19 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
     // The unused strips outside the shared UI/video viewport must be black.
     if (androidGlobalMarginsApplied) setClearColor(Color::Black);
 #endif
-#ifdef __ANDROID__
+#if defined(__ANDROID__)
     if (config->needsDpiScale()) {
-        const float dpiScale = Platform::interfaceScale();
-        config->getOption(OPT_UI_SCALE)->setFloat(dpiScale);
-        config->getOption(OPT_OSD_SCALE)->setFloat(dpiScale);
-        // Keep the menu density in step with the interface while respecting its
-        // existing 0.8..1.5 range.
-        config->getOption(OPT_MENU_SCALE)->setFloat(std::max(0.8f, std::min(1.5f, dpiScale)));
+        const Platform::InterfaceScales dpiScales = Platform::interfaceScales();
+        config->getOption(OPT_UI_SCALE)->setFloat(dpiScales.main);
+        config->getOption(OPT_OSD_SCALE)->setFloat(dpiScales.osd);
+        config->getOption(OPT_MENU_SCALE)->setFloat(dpiScales.menu);
+        config->save();
+    }
+#elif defined(__SWITCH__)
+    if (config->needsDpiScale()) {
+        config->getOption(OPT_UI_SCALE)->setFloat(1.4f);
+        config->getOption(OPT_OSD_SCALE)->setFloat(1.2f);
+        config->getOption(OPT_MENU_SCALE)->setFloat(1.1f);
         config->save();
     }
 #endif
@@ -173,8 +178,8 @@ Main::Main(const c2d::Vector2f &size, pplay::Io *io, PPLAYConfig *cfg) : C2DRend
 
     pplay::Utility::log(pplay::Utility::LogLevel::Debug, "Main: ui created");
 
-    showLast();
-    restoreSession();
+    showLast(false);
+    restoreSession(false);
     // Initial focus only: subsequent menu openings preserve the menu's own focus.
     menu_main->selectId(currentModuleIndex);
 }
@@ -550,7 +555,15 @@ bool Main::onInput(c2d::Input::Player *players) {
     }
 
     unsigned int keys = players[0].buttons;
+    const bool pendingMenuSelection = Menu::hasActiveSelectionPress();
+    if (!pplay::KeyActivation::shouldDispatch(
+            pendingMenuSelection, keys, Input::Button::Delay)) {
+        return true;
+    }
+    // A short press completes on release, when the button mask is zero. Dispatch
+    // that frame or the active gesture would keep consuming later navigation keys.
     if (keys == 0 || keys == Input::Button::Delay) {
+        if (pendingMenuSelection) Menu::routeInput(players);
         return true;
     }
     idleClock.restart();
@@ -600,7 +613,7 @@ void Main::onUpdate() {
     int heldMs = oldKeys ? (int) timer->getElapsedTime().asMilliseconds() : 0;
     const bool filerNavigation = filer != nullptr && filer->isVisible()
                                  && !player->isFullscreen() && !menu_main->isMenuVisible()
-                                 && !filer->isDetailsFocused();
+                                 && (!filer->isDetailsFocused() || filer->isBreadcrumbFocused());
     pplay::InputMap::setFilerNavigation(filerNavigation);
     // Keep pointer motion live; the usual key repeat would otherwise suppress swipes.
     const bool selectionPressPending = filer != nullptr && filer->isSelectionPressActive();
@@ -611,9 +624,16 @@ void Main::onUpdate() {
     bool held = oldKeys != 0 && heldMs >= REPEAT_DELAY / 2;
 
     player->updateFrame();
-    if (pplayIo->updateEmbedded() && currentModuleIndex > 0 &&
-        pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(currentModuleIndex))->getString()) ==
-                pplay::Io::NetworkType::P2PlayEmbedded) {
+    const bool embeddedChanged = pplayIo->updateEmbedded();
+    if (startupP2PlayRestorePending) {
+        if (embeddedChanged && pplayIo->embeddedReady()) {
+            startupP2PlayRestorePending = false;
+            show(MenuType::Network, false);
+            restoreSession(false);
+        }
+    } else if (embeddedChanged && currentModuleIndex > 0 &&
+               pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(currentModuleIndex))->getString()) ==
+                       pplay::Io::NetworkType::P2PlayEmbedded) {
         filer->refresh();
     }
 
@@ -783,7 +803,12 @@ void Main::onUpdate() {
     // media keys and other devices
     unsigned int other = pplay::InputMap::update();
     unsigned int pending = pplay::InputMap::takePending() | other | pplay::InputMap::takeMissed();
-    if (pending != 0) {
+    // Unlike Renderer::onUpdate(), this path must also dispatch zero-button frames
+    // while a menu waits for OK/Enter release. The renderer only forwards non-zero
+    // button states, so relying on it leaves Menu::selectionPress active forever.
+    const bool pendingMenuSelection = Menu::hasActiveSelectionPress();
+    if (pplay::KeyActivation::shouldDispatch(
+            pendingMenuSelection, pending, Input::Button::Delay)) {
         Input::Player *players = getInput()->getPlayers();
         unsigned int saved = players[0].buttons;
         players[0].buttons = pending;
@@ -808,7 +833,7 @@ void Main::onUpdate() {
         unsigned int savedButtons = pointerPlayers[0].buttons;
         Vector2f savedTouch = pointerPlayers[0].touch;
         pointerPlayers[0].buttons = Input::Touch
-                                    | (pointerStarted ? pplay::InputMap::PointerDown : 0);
+                                    | (pointerStarted ? static_cast<unsigned int>(pplay::InputMap::PointerDown) : 0u);
         pointerPlayers[0].touch = pplay::InputMap::pointerPosition();
         onInput(pointerPlayers);
         pointerPlayers[0].buttons = savedButtons;
@@ -925,7 +950,7 @@ void Main::pumpModal(Dialog *dialog, const std::function<bool()> &completed) {
             const unsigned int savedButtons = players[0].buttons;
             const Vector2f savedTouch = players[0].touch;
             players[0].buttons = Input::Touch |
-                (pointerStarted ? pplay::InputMap::PointerDown : 0);
+                (pointerStarted ? static_cast<unsigned int>(pplay::InputMap::PointerDown) : 0u);
             players[0].touch = pplay::InputMap::pointerPosition();
             onInput(players);
             players[0].buttons = savedButtons;
@@ -982,9 +1007,10 @@ StatusBox *Main::getStatus() {
 }
 
 void Main::openFile(const std::vector<std::string> &extensions, const std::string &directory,
-                    std::function<void(const std::string &)> onSelection) {
+                    std::function<void(const std::string &)> onSelection,
+                    std::function<bool(const std::string &)> includeFile) {
     if (openFileDialog != nullptr) {
-        openFileDialog->open(directory, extensions, std::move(onSelection));
+        openFileDialog->open(directory, extensions, std::move(onSelection), std::move(includeFile));
     }
 }
 

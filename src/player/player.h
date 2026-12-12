@@ -6,6 +6,10 @@
 #define PPLAY_PLAYER_H
 
 #include <atomic>
+#include <mutex>
+#include "playback_stats.h"
+#include <mutex>
+#include "playback_stats.h"
 #include "playback_watchdog.h"
 #include "worker.h"
 #include "menu_video_submenu.h"
@@ -133,7 +137,8 @@ public:
     void deselectMiniature();
     void moveMiniature(float dx, float dy, bool animate = true);
     void snapMiniatureToNearestEdge();
-    // detailsFocused=true puts a docked miniature on the opposite (left) edge.
+    void updateMiniatureControls();
+    // Temporarily move the miniature left while Details is expanded; restore its saved position on collapse.
     void alignMiniatureWithPanel(bool detailsFocused);
 
     // the saved copy of the file played (no network)
@@ -157,7 +162,10 @@ public:
     void setAudioNormalize(int mode);
 
     // "Add file..." of the audio / subtitles menus: pick a file in the filer
-    void pickExternalTrack(bool audio);
+    void pickExternalTrack(bool audio, bool fromOsd = false);
+
+    // Remove all saved external audio bindings for the current video.
+    void resetExternalAudioBindings();
 
     // void showMessage(const std::string &message);
 
@@ -207,6 +215,10 @@ public:
 
     // none of them could be shown
     void onPicturesFailed();
+
+    bool hasNetworkPlaybackStats() const;
+    bool isP2PlayPlayback() const;
+    pplay::PlaybackStats getNetworkPlaybackStats() const;
 
     const std::string &getTitle() const;
 
@@ -330,10 +342,12 @@ private:
     // each frame: the end of a switch, a hardware decoder given up by mpv, drops, a retry
     void updateDecoding();
 
+    void updatePlaybackStats();
+    void updateBufferingStatus();
+    static int playbackStatsThread(void *data);
+
     // player_controls.cpp: playback information (Start toggles it)
     void updateInfo();
-
-    void updateKeysInfo();
 
     // current track ("audio", "sub"): "#id lang «title» (external)", or "Off"
     // playing, paused, buffering... (the information overlay)
@@ -352,6 +366,9 @@ private:
     MiniatureDock miniatureDock = MiniatureDock::Right;
     // Offset from the bottom-right screen corner; independent of the vertical dock side.
     c2d::Vector2f miniaturePosition;
+    bool miniaturePanelPositionSaved = false;
+    c2d::Vector2f miniaturePanelSavedPosition;
+    MiniatureDock miniaturePanelSavedDock = MiniatureDock::Right;
     bool pointerDown = false;
     bool pointerDragging = false;
     c2d::Vector2f pointerStart;
@@ -362,12 +379,14 @@ private:
     c2d::TweenPosition *tweenPosition = nullptr;
 
     c2d::Text *info_text = nullptr;
-    c2d::Text *info_keys = nullptr;
     c2d::C2DClock infoClock;
+    c2d::Text *miniatureMoveArrows[4] = {nullptr, nullptr, nullptr, nullptr};
+    c2d::Text *miniatureCorners[4] = {nullptr, nullptr, nullptr, nullptr};
 
     MenuVideoSubmenu *menuVideoStreams = nullptr;
     MenuVideoSubmenu *menuAudioStreams = nullptr;
     MenuVideoSubmenu *menuSubtitlesStreams = nullptr;
+    MenuVideoSubmenu *externalAudioChoiceMenu = nullptr;
     MenuVideoSubmenu *menuPlaylist = nullptr;
     // what menuPlaylist lists
     std::string playlistKey;
@@ -502,6 +521,10 @@ private:
     std::vector<pplay::ExternalTracks::Track> externalBindings;
     std::vector<pplay::ExternalTracks::Track> externalAll;
     std::string externalSelect[2]; // url to select once added (audio, subtitles)
+    bool externalSelectVideo = false;
+    bool externalAudioChoiceFromOsd = false;
+    bool externalAudioChoicePending = false;
+    std::vector<int> externalAudioChoiceIds;
     c2d::C2DThread *externalThread = nullptr;
     std::atomic<bool> externalDone{false};
     bool externalRestart = false;
@@ -516,6 +539,17 @@ private:
     ProgressWrite progressWrite, pendingProgressWrite;
     pplay::Worker *progressWorker = nullptr;
     std::atomic<bool> progressWriteDone{false};
+
+    // One low-priority request at a time; it runs only while the player OSD is visible.
+    pplay::Worker *statsWorker = nullptr;
+    std::atomic<bool> statsDone{false};
+    std::mutex statsResultMutex;
+    std::string statsRequestPath, statsResultPath, statsCacheKey, statsLastRequestPath;
+    pplay::PlaybackStats statsResult, statsCache;
+    bool statsResultOk = false;
+    bool bufferingStatusActive = false;
+    c2d::C2DClock statsRequestClock;
+    bool statsRequestClockStarted = false;
     void writeServerProgress(bool wait);
     void updateServerProgress();
     static int progressWriteThread(void *self);

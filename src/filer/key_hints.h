@@ -82,7 +82,9 @@ private:
     bool buttons = false;
     bool flatButtons = false;
     bool glyphsVisible = true;
+#ifdef __ANDROID__
     bool autoGlyphsVisible = true;
+#endif
     int focus = -1;
     float height = 0;
     c2d::Color lastAccent;

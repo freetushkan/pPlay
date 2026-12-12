@@ -974,6 +974,7 @@ GLOBALDEF int FtpClose(netbuf *nData) {
             /* potential problem - if buffer flush fails, how to notify user? */
             if (nData->buf != nullptr)
                 writeline(nullptr, 0, nData);
+            [[fallthrough]];
         case FTPLIB_READ:
             if (nData->buf)
                 free(nData->buf);

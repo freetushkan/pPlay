@@ -174,6 +174,9 @@ namespace {
 #endif
 
     bool isKeyboardMapped(SDL_Scancode scancode) {
+#if defined(NO_KEYBOARD) && !defined(__ANDROID__)
+        (void) scancode;
+#endif
 #if !defined(NO_KEYBOARD) || defined(__ANDROID__)
         const auto &mapping = g_inlineTextInput ? g_textKeyboard : g_keyboard;
         for (const auto &map: mapping) {
@@ -530,6 +533,7 @@ namespace {
     bool g_extraRepeat = false;
     bool g_repeat = false;
     bool g_filerNavigation = false;
+    bool g_textInputNavigation = false;
     unsigned int g_longPressHeld = 0;
     unsigned int g_currentHeld = 0;
     c2d::C2DClock *g_longPressReleaseClock = nullptr;
@@ -958,7 +962,15 @@ namespace pplay::InputMap {
         g_filerNavigation = active;
     }
 
+    void setTextInputNavigation(bool active) {
+        g_textInputNavigation = active;
+    }
+
     int repeatDelay(int heldMs) {
+        // Cursor movement should respond like text editing, not like slow list scrolling.
+        if (g_textInputNavigation) {
+            return heldMs < 150 ? 150 : 50;
+        }
         if (g_filerNavigation) {
             if (heldMs < 250) return 250;
             if (heldMs < 1500) return 120;

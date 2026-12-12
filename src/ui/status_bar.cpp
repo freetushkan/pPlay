@@ -175,7 +175,7 @@ StatusBar::StatusBar(Main *m) : Rectangle({0, 0, 64, 64}) {
     StatusBar::setPosition(safeLeft, 18 * sc);
 
     // a chip on the right: battery (Switch) and clock
-    chip = new RoundRect({10, std::round(26 * sc)});
+    chip = new RoundRect({10, static_cast<float>(std::round(26 * sc))});
     chip->setOrigin(Origin::Right);
     StatusBar::add(chip);
 
@@ -211,6 +211,7 @@ StatusBar::StatusBar(Main *m) : Rectangle({0, 0, 64, 64}) {
 }
 
 void StatusBar::updateBatteryLayout() {
+#if defined(__SWITCH__) || defined(__ANDROID__)
     bool showBattery = false;
 #ifdef __SWITCH__
     showBattery = true;
@@ -219,7 +220,6 @@ void StatusBar::updateBatteryLayout() {
     showBattery = preference == 1 ||
         (preference == -1 && pplay::Platform::isAndroidTouchDevice());
 #endif
-#if defined(__SWITCH__) || defined(__ANDROID__)
     if (battery != nullptr && (!batteryLayoutInitialized || batteryShown != showBattery)) {
         battery->setEnabled(showBattery);
         batteryShown = showBattery;
@@ -343,7 +343,8 @@ void StatusBar::onUpdate() {
         left = x - offlineText->getLocalBounds().width - 12 * sc.x;
     }
     offlineWidth = std::max(0.0f, timeText->getPosition().x - text.width - 16 * sc.x - left);
-    Vector2f chipSize = {std::round(right - left), std::round(text.height + 20 * sc.y)};
+    Vector2f chipSize = {static_cast<float>(std::round(right - left)),
+                         static_cast<float>(std::round(text.height + 20 * sc.y))};
     if (chip->getSize().x != chipSize.x || chip->getSize().y != chipSize.y) {
         chip->setSize(chipSize);
     }

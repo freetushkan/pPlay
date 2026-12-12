@@ -7,6 +7,8 @@
 #include <cmath>
 #include <random>
 #include <cstdio>
+#include <exception>
+#include <utility>
 
 #include "main.h"
 #include "player.h"
@@ -17,8 +19,148 @@
 #include "i18n.h"
 #include "filer.h"
 #include "io.h"
+#include "torrserve.h"
+#include "p2play.h"
 
 using namespace c2d;
+
+void Player::updatePlaybackStats() {
+    // Join and publish a completed sample on the main thread; never wait for the HTTP
+    // request from playback or OSD rendering.
+    if (statsWorker != nullptr && statsDone.load()) {
+        statsWorker->join();
+        delete statsWorker;
+        statsWorker = nullptr;
+        std::string resultPath;
+        pplay::PlaybackStats result;
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lock(statsResultMutex);
+            resultPath = std::move(statsResultPath);
+            result = statsResult;
+            ok = statsResultOk;
+            statsResultOk = false;
+        }
+        if (ok && resultPath == file.path && statsCacheKey == file.path) {
+            // TorrServer/P2Play may omit one status field for a poll. Update only
+            // fields present in this sample so a transient omission doesn't blank OSD.
+            if (result.connectedSeeders >= 0) {
+                statsCache.connectedSeeders = result.connectedSeeders;
+            }
+            if (std::isfinite(result.downloadBytesPerSecond) && result.downloadBytesPerSecond >= 0.0) {
+                statsCache.downloadBytesPerSecond = result.downloadBytesPerSecond;
+            }
+            if (result.cacheFilledBytes >= 0) {
+                statsCache.cacheFilledBytes = result.cacheFilledBytes;
+            }
+            if (result.cacheCapacityBytes > 0) {
+                statsCache.cacheCapacityBytes = result.cacheCapacityBytes;
+            }
+            if (result.cacheDetailsAvailable) {
+                // P2Play can report a real zero capacity when the cache is disabled.
+                statsCache.cacheCapacityBytes = result.cacheCapacityBytes;
+                statsCache.cacheDetailsAvailable = true;
+                statsCache.cacheActive = result.cacheActive;
+                statsCache.cacheStorage = result.cacheStorage;
+                statsCache.cachePieceLength = result.cachePieceLength;
+                statsCache.cachePieceCount = result.cachePieceCount;
+                statsCache.globalCacheStatsAvailable = result.globalCacheStatsAvailable;
+                statsCache.globalCacheBytes = result.globalCacheBytes;
+                statsCache.globalCacheCapacityBytes = result.globalCacheCapacityBytes;
+                statsCache.globalCachePieces = result.globalCachePieces;
+                statsCache.globalCacheEvicted = result.globalCacheEvicted;
+                statsCache.cacheReaders = result.cacheReaders;
+            }
+            if (osd != nullptr) osd->refreshNetworkStats();
+        }
+    }
+
+    const std::string path = file.path;
+    if (statsCacheKey != path) {
+        statsCacheKey = path;
+        statsCache = pplay::PlaybackStats{};
+        statsLastRequestPath.clear();
+        statsRequestClockStarted = false;
+    }
+
+    auto *io = pplay::Io::get();
+    const auto type = io != nullptr ? io->getDeviceType(path) : pplay::Io::DeviceType::Local;
+    const bool supported = !isSavedCopy() && !path.empty() &&
+        (type == pplay::Io::DeviceType::TorrServe || type == pplay::Io::DeviceType::P2Play);
+    if (!supported || mpv->isStopped()) {
+        if (statsWorker == nullptr) {
+            statsCache = pplay::PlaybackStats{};
+            statsCacheKey.clear();
+        }
+        return;
+    }
+
+    // Keep diagnostics current while either the compact OSD or the detailed information
+    // overlay is visible; when both are hidden, network polling stays idle.
+    const bool osdVisible = osd != nullptr && osd->isShown();
+    if (!pplay::shouldPollPlaybackStats(osdVisible, isInfoVisible())) return;
+    if (statsWorker != nullptr) return;
+    if (statsLastRequestPath == path && statsRequestClockStarted &&
+        statsRequestClock.getElapsedTime().asSeconds() < 2.0f) {
+        return;
+    }
+
+    statsRequestPath = path;
+    statsLastRequestPath = path;
+    statsRequestClock.restart();
+    statsRequestClockStarted = true;
+    statsDone.store(false);
+    try {
+        statsWorker = new pplay::Worker(playbackStatsThread, this);
+    } catch (const std::exception &exception) {
+        statsDone.store(true);
+        pplay::Utility::log(pplay::Utility::LogLevel::Error,
+                            "Player: could not start OSD stats request: " + std::string(exception.what()));
+    }
+}
+
+void Player::updateBufferingStatus() {
+    const bool buffering = mpv != nullptr && !mpv->isStopped() && !userPaused && mpv->isPausedForCache();
+    if (buffering == bufferingStatusActive) return;
+    bufferingStatusActive = buffering;
+    if (main == nullptr || main->getStatus() == nullptr) return;
+    if (buffering) {
+        main->getStatus()->show("Wait", "Buffering", true);
+    } else {
+        main->getStatus()->hideIfMessage("Buffering");
+    }
+}
+
+int Player::playbackStatsThread(void *data) {
+    auto *self = static_cast<Player *>(data);
+    const std::string path = self->statsRequestPath;
+    pplay::PlaybackStats result;
+    std::string error;
+    auto *io = pplay::Io::get();
+    const int timeout = io != nullptr
+        ? std::max(1, std::min(4, io->networkTimeout(path))) : 4;
+    bool ok = false;
+    if (io != nullptr) {
+        const auto type = io->getDeviceType(path);
+        if (type == pplay::Io::DeviceType::TorrServe) {
+            ok = pplay::TorrServe::getPlaybackStats(path, timeout, &result, &error);
+        } else if (type == pplay::Io::DeviceType::P2Play) {
+            ok = pplay::P2Play::getPlaybackStats(path, timeout, &result, &error);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(self->statsResultMutex);
+        self->statsResultPath = path;
+        self->statsResult = result;
+        self->statsResultOk = ok;
+    }
+    if (!ok && !error.empty()) {
+        pplay::Utility::log(pplay::Utility::LogLevel::Debug,
+                            "Player: OSD network stats unavailable: " + error);
+    }
+    self->statsDone.store(true);
+    return 0;
+}
 
 void Player::onMpvEvent(mpv_event *event) {
     switch (event->event_id) {
@@ -357,16 +499,16 @@ void Player::writeServerProgress(bool wait) {
 
 void Player::updateWatchdog() {
     const double time = mpv->getTime();
-    if (time < 0) {
-        return;
-    }
     const bool paused = mpv->isPaused();
     const bool cachePaused = mpv->isPausedForCache();
     const double cache = mpv->getCacheDuration();
     const long frame = mpv->getFrameNumber();
     const bool video = mpv->hasMovingVideo();
-    // (not the pause of a decoder switch)
-    userPaused = paused && !switchPaused;
+    // Cache pauses and decoder switches are automatic. Preserve explicit pause intent
+    // while either internal state is active; otherwise track the actual pause property.
+    if (!switchPaused && !cachePaused) {
+        userPaused = paused;
+    }
 
     auto state = [&]() {
         char buf[192];
@@ -385,8 +527,9 @@ void Player::updateWatchdog() {
     const int timeout = pplay::Io::get()->networkTimeout(file.path);
     const double stallSec = playbackStarted ? (double) std::max(timeout * 2, 20)
                                              : (double) std::max(timeout * 10, 300);
+    const bool pauseRequested = userPaused || switchPaused;
     const auto sample = playbackWatchdog.update(
-            {time, frame, video, paused, cachePaused, cache},
+            {time, frame, video, pauseRequested, cachePaused, cache},
             watchClock.getElapsedTime().asSeconds(), stallSec);
     if (sample.timeMoved) {
         lastTime = sample.position;
@@ -404,8 +547,9 @@ void Player::updateWatchdog() {
         return;
     }
     if (sample.stalled) {
-        pplay::Utility::log(pplay::Utility::LogLevel::Info, "Player: stalled, " + state());
-        if (!scheduleReload("stalled " + std::to_string((int) stallSec) + " s", true)) {
+        const std::string reason = time < 0.0 ? "initial buffering stalled " : "stalled ";
+        pplay::Utility::log(pplay::Utility::LogLevel::Info, "Player: " + reason + state());
+        if (!scheduleReload(reason + std::to_string((int) stallSec) + " s", true)) {
             pplay::Utility::log(pplay::Utility::LogLevel::Info, "Player: stalled, no retry left");
             stalledStop = true;
             stop();

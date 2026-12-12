@@ -66,6 +66,9 @@ jobs:
           elif [[ "$SOURCE_BRANCH" == "feat/typed-category-tags-consumer" ]]; then
             CORE_SHA="3dae86488ce8eadccae20da631e9dedb949a73fa"
             CORE_SOURCE="P2Play strict typed tags and History endpoint"
+          elif [[ "$SOURCE_BRANCH" == "feat/player-osd-network-stats" ]]; then
+            CORE_SHA="8c60aca9c9c20bfb6755f5c2182ae6b15167ce6c"
+            CORE_SOURCE="P2Play current DHT bootstrap nodes and Android torrent discovery"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
             CORE_SOURCE="latest P2Play/master"
@@ -110,14 +113,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      - name: Prepare pinned libcross2d dependency
+        run: bash ci/prepare-libcross2d.sh
 
       - name: Create build environment
         run: |
           exec > >(tee -a job.log) 2>&1
-          sudo apt -yq update || true
-          sudo apt -yq install git build-essential cmake curl git file patch
+          sudo apt-get -yq update
+          sudo apt-get -yq install git build-essential cmake curl git file patch
 
           git clone -b switch https://github.com/freetushkan/libsmb2.git
           git clone --depth 1 https://github.com/freetushkan/pacman-packages /tmp/pacman-packages
@@ -126,8 +130,20 @@ jobs:
           chown -R builder:builder /tmp/pacman-packages
 
           # Install system and devkitPro dependencies
-          sudo apt -yq update || true
-          sudo apt -yq install git build-essential cmake curl meson ninja-build nasm fakeroot zstd patch
+          sudo apt-get -yq update
+          # devkitpro's dpkg path-excludes remove locale man directories; preserve the
+          # directories required by fakeroot's packaged alternatives before unpacking.
+          sudo mkdir -p /usr/share/man/man1 /usr/share/man/es/man1 /usr/share/man/fr/man1 /usr/share/man/sv/man1
+          sudo apt-get \
+            -o Dpkg::Options::=--path-include=/usr/share/man/man1/fakeroot-sysv.1.gz \
+            -o Dpkg::Options::=--path-include=/usr/share/man/man1/faked-sysv.1.gz \
+            -o Dpkg::Options::=--path-include=/usr/share/man/es/man1/fakeroot-sysv.1.gz \
+            -o Dpkg::Options::=--path-include=/usr/share/man/es/man1/faked-sysv.1.gz \
+            -o Dpkg::Options::=--path-include=/usr/share/man/fr/man1/fakeroot-sysv.1.gz \
+            -o Dpkg::Options::=--path-include=/usr/share/man/fr/man1/faked-sysv.1.gz \
+            -o Dpkg::Options::=--path-include=/usr/share/man/sv/man1/fakeroot-sysv.1.gz \
+            -o Dpkg::Options::=--path-include=/usr/share/man/sv/man1/faked-sysv.1.gz \
+            -yq install git build-essential cmake curl meson ninja-build nasm fakeroot zstd patch
 
           # sudo dkp-pacman -S --noconfirm switch-lwext4 switch-ntfs-3g
 
@@ -218,6 +234,7 @@ jobs:
             -DOPTION_SMB2=ON \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
+            -DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
             -DCMAKE_CXX_FLAGS="-D_GNU_SOURCE=1" \
             -DCMAKE_C_FLAGS="-D_GNU_SOURCE=1" \
             -DCMAKE_BUILD_TYPE=Release ..
@@ -259,13 +276,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      - name: Prepare pinned libcross2d dependency
+        run: bash ci/prepare-libcross2d.sh
 
       - name: Create build environment
         run: |
           exec > >(tee -a job.log) 2>&1
-          sudo apt-get update || true
+          sudo apt-get update
           sudo apt-get install -y \
             pacman-package-manager wget cmake git gettext smpq \
             makepkg libarchive-tools build-essential autoconf \
@@ -273,6 +291,10 @@ jobs:
             alien rpm debhelper patch
           pip3 install meson glad2 --break-system-packages
 
+          # Keep /opt package-compatible while leaving the CI dependency cache writable by the runner.
+          sudo chmod 755 /opt
+          sudo mkdir -p /opt/compiled_libs
+          sudo chown "$(id -un):$(id -gn)" /opt/compiled_libs
           sudo tee -a /etc/pacman.conf > /dev/null <<TEXT
           [pacbrew]
           SigLevel = Optional TrustAll
@@ -290,7 +312,8 @@ jobs:
           # Fix missing header
           sudo mkdir -p /opt/pacbrew/ps4/openorbis/include/sys
           echo '#include <endian.h>' | sudo tee /opt/pacbrew/ps4/openorbis/include/sys/endian.h > /dev/null
-
+          export OPENORBIS=/opt/pacbrew/ps4/openorbis
+          bash ci/patch-openorbis-toolchain.sh
 
       - name: Restore PS4 build dependency cache
         id: ps4-cache
@@ -385,13 +408,23 @@ jobs:
             -DOPTION_SMB2=ON \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
+            -DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
             -DCMAKE_BUILD_TYPE=Release ..
 
       - name: Build pPlay
         run: |
           exec > >(tee -a job.log) 2>&1
           cd cmake-build
-          make pplay_ps4_release -j$(nproc) VERBOSE=1
+          make pplay_ps4_release -j$(nproc)
+
+      - name: Upload PS4 build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pPlay-PS4-build-log
+          path: job.log
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -420,14 +453,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      - name: Prepare pinned libcross2d dependency
+        run: bash ci/prepare-libcross2d.sh
 
       - name: Create build environment
         run: |
           exec > >(tee -a job.log) 2>&1
-          sudo apt update || true
-          sudo apt install -y bash clang-18 lld-18 build-essential \
+          sudo apt-get update
+          sudo apt-get install -y bash clang-18 lld-18 build-essential \
             cmake python3-pip ninja-build pacman-package-manager \
             makepkg libarchive-tools zstd patch
           pip3 install meson --break-system-packages
@@ -439,12 +473,14 @@ jobs:
           sudo mkdir -p /opt/ps5-payload-sdk
           wget -nv https://github.com/ps5-payload-dev/pacbrew-repo/releases/download/${PS5_SDK_VERSION}/ps5-payload-dev.tar.gz
           sudo tar -xzf ps5-payload-dev.tar.gz -C /
+          sudo chmod 755 /opt
+          sudo mkdir -p /opt/compiled_libs
+          sudo chown "$(id -un):$(id -gn)" /opt/compiled_libs
           echo "PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk" >> $GITHUB_ENV
 
           # Setup pacman packages
           sudo mkdir -p /var/lib/pacman
           sudo pacman-key --init
-          sudo pacman -Sy || true
 
       - name: Restore PS5 build dependency cache
         id: ps5-cache
@@ -521,13 +557,14 @@ jobs:
             -DPS5_PAYLOAD_SDK=/opt/ps5-payload-sdk \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
+            -DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
             -DCMAKE_BUILD_TYPE=Release ..
 
       - name: Build pPlay
         run: |
           exec > >(tee -a job.log) 2>&1
           cd cmake-build
-          make pplay_ps5_release pplay_loader -j$(nproc) VERBOSE=1
+          make pplay_ps5_release pplay_loader -j$(nproc)
           # Preserve the exact unstripped payload ELF for crash.log address resolution.
           cp pplay.elf pplay.debug
           readelf -S pplay.debug | grep -q '\.debug_info'
@@ -574,9 +611,10 @@ jobs:
       - name: Create build environment
         run: |
           exec > >(tee -a job.log) 2>&1
-          sudo apt-get update || true
+          sudo apt-get update
           sudo apt-get install -y pacman-package-manager libarchive-tools cmake make zstd
 
+          sudo chmod 755 /opt
           sudo tee -a /etc/pacman.conf > /dev/null <<TEXT
           [pacbrew]
           SigLevel = Optional TrustAll
@@ -597,6 +635,7 @@ jobs:
           exec > >(tee -a job.log) 2>&1
           set -eux
           export OPENORBIS=/opt/pacbrew/ps4/openorbis
+          bash ci/patch-openorbis-toolchain.sh
           VERSION_MAJOR=$(sed -n 's/^set(VERSION_MAJOR "\(.*\)")/\1/p' CMakeLists.txt)
           VERSION_MINOR=$(sed -n 's/^set(VERSION_MINOR "\(.*\)")/\1/p' CMakeLists.txt)
 
@@ -618,7 +657,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DPKG_DIR="${PKG_ROOT}" \
             -DPKG_VERSION="${VERSION_MAJOR}.${VERSION_MINOR}"
-          cmake --build build-launcher --verbose
+          cmake --build build-launcher
           cp build-launcher/*.pkg release/
           ls -lh release
 
@@ -645,7 +684,7 @@ jobs:
         run: |
           apt_packages=(
             build-essential git cmake ninja-build nasm pkg-config patch curl file zip ca-certificates
-            python3-pip python3-jinja2
+            python3-venv python3-jinja2
             zlib1g-dev libbz2-dev liblzma-dev libpng-dev libexpat1-dev libfontconfig-dev
             libfreetype-dev libbrotli-dev uuid-dev libssl-dev libgl-dev libglm-dev
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev
@@ -653,7 +692,9 @@ jobs:
             libpulse-dev libasound2-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev
           )
           for attempt in 1 2 3; do
-            if apt-get update && apt-get install -y "${apt_packages[@]}"; then
+            if apt-get update && apt-get \
+              -o 'Dpkg::Options::=--path-include=/usr/share/man/*' \
+              install -y "${apt_packages[@]}"; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
@@ -665,12 +706,15 @@ jobs:
             rm -rf /var/lib/apt/lists/*
             sleep "$((attempt * 5))"
           done
-          pip3 install meson==1.6.1
+          python3 -m venv "$RUNNER_TEMP/pplay-meson"
+          "$RUNNER_TEMP/pplay-meson/bin/python" -m pip install --disable-pip-version-check --no-cache-dir meson==1.6.1
+          echo "$RUNNER_TEMP/pplay-meson/bin" >> "$GITHUB_PATH"
 
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      - name: Prepare pinned libcross2d dependency
+        run: bash ci/prepare-libcross2d.sh
 
       - name: Restore static dependency cache
         id: linux-cache
@@ -726,6 +770,7 @@ jobs:
             -DOPTION_SMB2=ON \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
+            -DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
             -DCMAKE_BUILD_TYPE=Release ..
 
       - name: Build pPlay
@@ -741,8 +786,15 @@ jobs:
 
       - name: Run playback, network-path and input regression tests
         run: |
+          exec > >(tee -a job.log) 2>&1
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/ui tests/file_picker_path.cpp -o /tmp/pplay-file-picker-path
+          /tmp/pplay-file-picker-path
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/playback_stats_polling.cpp -o /tmp/pplay-playback-stats-polling
+          /tmp/pplay-playback-stats-polling
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/playback_watchdog.cpp -o /tmp/pplay-playback-watchdog
           /tmp/pplay-playback-watchdog
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/subtitle_position.cpp -o /tmp/pplay-subtitle-position
+          /tmp/pplay-subtitle-position
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Isrc/net tests/p2play_activity.cpp -o /tmp/pplay-p2play-activity
           /tmp/pplay-p2play-activity
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/details_directory_type.cpp -o /tmp/pplay-details-directory-type
@@ -753,24 +805,34 @@ jobs:
           /tmp/pplay-details-cache
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer tests/details_poster_order.cpp -o /tmp/pplay-details-poster-order
           /tmp/pplay-details-poster-order
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer -Isrc/app -isystem libcross2d/include tests/filer_pointer_activation.cpp -o /tmp/pplay-filer-pointer-activation
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc -Isrc/filer -Isrc/app -isystem "$LIBCROSS2D_SOURCE_DIR/include" tests/filer_pointer_activation.cpp -o /tmp/pplay-filer-pointer-activation
           /tmp/pplay-filer-pointer-activation
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/miniature_panel_dock.cpp -o /tmp/pplay-miniature-panel-dock
+          /tmp/pplay-miniature-panel-dock
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer tests/breadcrumb_focus.cpp -o /tmp/pplay-breadcrumb-focus
+          /tmp/pplay-breadcrumb-focus
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc tests/key_activation.cpp -o /tmp/pplay-key-activation
+          /tmp/pplay-key-activation
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/input_text_mapping.cpp -o /tmp/pplay-input-text-mapping
           /tmp/pplay-input-text-mapping
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/text_editing.cpp -o /tmp/pplay-text-editing
           /tmp/pplay-text-editing
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net -Isrc/filer/Browser tests/p2play_marks.cpp -o /tmp/pplay-p2play-marks
+          /tmp/pplay-p2play-marks
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/p2play_list_ui.cpp -o /tmp/pplay-p2play-list-ui
           /tmp/pplay-p2play-list-ui
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/p2play_metadata_wait.cpp -o /tmp/pplay-p2play-metadata-wait
+          /tmp/pplay-p2play-metadata-wait
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net -Isrc/filer tests/p2play_service_help.cpp -o /tmp/pplay-p2play-service-help
+          /tmp/pplay-p2play-service-help
+          bash ci/run-gradle-group-test.sh
+          bash ci/summarize-diagnostics-test.sh
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/net_time_check.cpp -o /tmp/pplay-net-time-check
           /tmp/pplay-net-time-check
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/modal_bounds.cpp -o /tmp/pplay-modal-bounds
           /tmp/pplay-modal-bounds
-          python3 tests/torrserve_file_sizes.py
-          python3 tests/pplay_ui_regressions.py
-          python3 tests/torrserve_network_switch.py
-          python3 tests/p2play_wait_overlay.py
-          python3 tests/p2play_catalog_metadata.py "$P2PLAY_EMBEDDED_SOURCE_DIR"
-          python3 tests/menu_network_focus.py
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/android_dpi_scale.cpp -o /tmp/pplay-android-dpi-scale
+          /tmp/pplay-android-dpi-scale
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/menus tests/menu_layout.cpp -o /tmp/pplay-menu-layout
           /tmp/pplay-menu-layout
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/ui tests/focus_navigator.cpp -o /tmp/pplay-focus-navigator
@@ -798,12 +860,7 @@ jobs:
 
       - name: Build diagnostics summary
         if: always()
-        run: |
-          if [ -f "$GITHUB_WORKSPACE/ci/summarize-diagnostics.sh" ]; then
-            bash "$GITHUB_WORKSPACE/ci/summarize-diagnostics.sh" "pPlay Linux" "$GITHUB_WORKSPACE/job.log"
-          else
-            echo "Diagnostics summary skipped: repository checkout did not complete."
-          fi
+        run: bash ci/summarize-diagnostics.sh "pPlay Linux" job.log
   android:
     needs: resolve-p2play
     runs-on: ubuntu-24.04
@@ -811,16 +868,17 @@ jobs:
       P2PLAY_CORE_SHA: ${{ needs.resolve-p2play.outputs.core_sha }}
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
       # mpv-android's build scripts (ffmpeg, mpv, libass...), SDL2, libpng
-      MPV_ANDROID_REV: 255901dd586fa750000fa0075f69d6ffdd26cd9c
+      MPV_ANDROID_REV: 2353421a51399e751780e90ef594dd72f781ef26
       SDL_TAG: release-2.32.10
-      PNG_TAG: v1.6.59
+      PNG_REV: cd952f49f95bb27154ae77dbb103032d95f6e580
       GLM_TAG: 1.0.3
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      - name: Prepare pinned libcross2d dependency
+        run: bash ci/prepare-libcross2d.sh
 
       - uses: actions/setup-java@v6
         with:
@@ -839,25 +897,30 @@ jobs:
       - name: Create build environment
         run: |
           exec > >(tee -a job.log) 2>&1
-          sudo apt-get update || true
-          sudo apt-get install -y autoconf pkgconf libtool ninja-build python3-pip gperf nasm wget unzip patch
-          sudo pip3 install meson --break-system-packages
+          sudo apt-get update
+          sudo apt-get install -y autoconf pkgconf libtool ninja-build python3-pip python3-venv gperf nasm wget unzip patch
+          python3 -m venv "$RUNNER_TEMP/pplay-meson"
+          "$RUNNER_TEMP/pplay-meson/bin/python" -m pip install --disable-pip-version-check meson
+          echo "$RUNNER_TEMP/pplay-meson/bin" >> "$GITHUB_PATH"
 
-          git clone https://github.com/mpv-android/mpv-android.git "$RUNNER_TEMP/mpv-android"
+          git clone https://github.com/freetushkan/mpv-android.git "$RUNNER_TEMP/mpv-android"
           git -C "$RUNNER_TEMP/mpv-android" checkout "$MPV_ANDROID_REV"
           git clone --depth 1 -b "$SDL_TAG" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL"
-          git clone --depth 1 -b "$PNG_TAG" https://github.com/pnggroup/libpng.git "$RUNNER_TEMP/libpng"
+          git init "$RUNNER_TEMP/libpng"
+          git -C "$RUNNER_TEMP/libpng" remote add origin https://github.com/pnggroup/libpng.git
+          git -C "$RUNNER_TEMP/libpng" fetch --depth 1 origin "$PNG_REV"
+          git -C "$RUNNER_TEMP/libpng" checkout --detach FETCH_HEAD
           git clone --depth 1 -b "$GLM_TAG" https://github.com/g-truc/glm.git "$RUNNER_TEMP/glm"
 
-      - name: Cache Android native dependency prefix
-        uses: actions/cache@v6
+      - name: Restore Android native dependency prefix
+        id: android-native-prefix-cache
+        uses: actions/cache/restore@v6
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/mpv-android/buildscripts/prefix
-          # v3 is pinned to MPV_ANDROID_REV, SDL_TAG and PNG_TAG; bump only if
+          # v5 is pinned to MPV_ANDROID_REV, SDL_TAG and the immutable PNG_REV; bump only if
           # cached native prefix contents or their build recipe change.
-          save-always: true
-          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_TAG }}-v3
+          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_REV }}-v5
 
       - name: Restore embedded P2Play Boost headers cache
         id: p2play-boost-cache
@@ -888,6 +951,14 @@ jobs:
             export ANDROID_KEYSTORE="$RUNNER_TEMP/pplay.keystore"
           fi
           bash ci/android-build.sh "$RUNNER_TEMP/mpv-android" "$RUNNER_TEMP/SDL" "$RUNNER_TEMP/libpng" "$RUNNER_TEMP/glm"
+
+      - name: Save Android native dependency prefix
+        if: steps.android-native-prefix-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/mpv-android/buildscripts/prefix
+          key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_REV }}-v5
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

@@ -16,6 +16,14 @@
 
 using namespace c2d;
 
+namespace {
+    std::string externalTrackPathKey(const std::string &path) {
+        auto *io = pplay::Io::get();
+        const std::string original = io != nullptr ? io->originalPath(path) : path;
+        return pplay::Paths::normalizePath(pplay::Paths::normalizeSmbPathSeparators(original));
+    }
+}
+
 void Player::applyLanguages() {
     if (!mpv->isAvailable()) {
         return;
@@ -38,11 +46,17 @@ void Player::applyLanguages() {
 }
 
 void Player::startExternalTracks() {
+    // Auto-restored tracks open their disambiguation dialog over the video/OSD.
+    externalAudioChoiceFromOsd = true;
     // the user bindings first (remembered selection), then the files found
+    externalAudioChoiceIds.clear();
+    externalAudioChoicePending = false;
+    externalSelectVideo = false;
     externalBindings = pplay::ExternalTracks::load(playingKey);
     for (auto &track: externalBindings) {
         if (track.selected) {
             externalSelect[track.audio ? 0 : 1] = pplay::ExternalTracks::toMpvUrl(track.path);
+            if (track.audio) externalSelectVideo = pplay::ExternalTracks::isVideo(track.path);
         }
         addExternalTrack(track);
     }
@@ -130,20 +144,30 @@ void Player::onExternalTracksAdded() {
     menusTrackBuildPending = true;
 
     std::vector<Mpv::TrackEntry> tracks = mpv->getTrackList();
+    externalAudioChoiceIds.clear();
+    externalAudioChoicePending = false;
     for (int t = 0; t < 2; t++) {
         bool audio = t == 0;
         const std::string type = audio ? "audio" : "sub";
         int current = audio ? mpv->getAid() : mpv->getSid();
         int target = -1;
         if (!externalSelect[t].empty()) {
-            // remembered or just picked
-            for (auto &track: tracks) {
+            // A video container can expose several audio entries with the same external
+            // filename. Keep their IDs and defer the exact aid choice until after updates.
+            std::vector<int> matches;
+            for (const auto &track : tracks) {
                 if (track.type == type && track.external && track.filename == externalSelect[t]) {
-                    target = track.id;
-                    externalSelect[t].clear();
-                    break;
+                    matches.push_back(track.id);
                 }
             }
+            if (audio && externalSelectVideo && matches.size() > 1) {
+                externalAudioChoiceIds = std::move(matches);
+                externalAudioChoicePending = true;
+            } else if (!matches.empty()) {
+                target = matches.front();
+            }
+            externalSelect[t].clear();
+            if (audio) externalSelectVideo = false;
         } else if (!hadWatchLater && !externalCarry[t].empty()) {
             for (auto &found: externalAll) {
                 if (found.audio != audio || found.title != externalCarry[t]) {
@@ -307,17 +331,66 @@ void Player::rememberSelection(bool audio, int trackId) {
     }
 }
 
-void Player::pickExternalTrack(bool audio) {
+void Player::resetExternalAudioBindings() {
+    const size_t oldSize = externalBindings.size();
+    externalBindings.erase(
+            std::remove_if(externalBindings.begin(), externalBindings.end(),
+                           [](const pplay::ExternalTracks::Track &track) { return track.audio; }),
+            externalBindings.end());
+
+    externalSelect[0].clear();
+    externalSelectVideo = false;
+    externalCarry[0].clear();
+    externalAudioChoiceIds.clear();
+    externalAudioChoicePending = false;
+
+    if (externalBindings.size() != oldSize) {
+        pplay::ExternalTracks::save(playingKey, externalBindings);
+        pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                            "Player: reset external audio bindings for " + file.name);
+    }
+}
+
+void Player::pickExternalTrack(bool audio, bool fromOsd) {
     if (mpv->isStopped()) {
         return;
     }
+    if (audio) externalAudioChoiceFromOsd = fromOsd;
     std::string directory = pplay::Paths::extractDirPath(file.path);
     auto *io = pplay::Io::get();
     if (io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play) {
         directory = pplay::P2Play::directoryForRestore(file.path);
     }
+
+    std::function<bool(const std::string &)> includeFile;
+    if (audio) {
+        std::vector<std::string> excludedAudioPaths;
+        auto addExcluded = [&excludedAudioPaths](const std::string &path) {
+            const std::string key = externalTrackPathKey(path);
+            if (!key.empty() && std::find(excludedAudioPaths.begin(), excludedAudioPaths.end(), key)
+                                    == excludedAudioPaths.end()) {
+                excludedAudioPaths.push_back(key);
+            }
+        };
+        // The current video's own audio streams are already available in mpv.
+        addExcluded(file.path);
+        // Don't offer manually bound files again, even if they are no longer selected.
+        for (const auto &track : externalBindings) {
+            if (track.audio) addExcluded(track.path);
+        }
+        // Auto-discovered external audio files have already been attached as well.
+        for (const auto &track : externalAll) {
+            if (track.audio) addExcluded(track.path);
+        }
+        includeFile = [excludedAudioPaths = std::move(excludedAudioPaths)](const std::string &path) {
+            const std::string key = externalTrackPathKey(path);
+            return std::find(excludedAudioPaths.begin(), excludedAudioPaths.end(), key)
+                   == excludedAudioPaths.end();
+        };
+    }
+
     main->openFile(
-            audio ? pplay::ExternalTracks::audioExtensions() : pplay::ExternalTracks::subtitleExtensions(),
+            audio ? pplay::ExternalTracks::audioTrackExtensions() : pplay::ExternalTracks::subtitleExtensions(),
             directory, [this, audio](const std::string &pickedPath) {
                 if (mpv->isStopped()) {
                     return;
@@ -339,6 +412,7 @@ void Player::pickExternalTrack(bool audio) {
 
                 std::string url = pplay::ExternalTracks::toMpvUrl(track.path);
                 externalSelect[audio ? 0 : 1] = url;
+                if (audio) externalSelectVideo = pplay::ExternalTracks::isVideo(pickedPath);
                 if (std::find(externalAdded.begin(), externalAdded.end(), url) != externalAdded.end()) {
                     if (externalPending == 0) {
                         onExternalTracksAdded();
@@ -346,7 +420,7 @@ void Player::pickExternalTrack(bool audio) {
                 } else {
                     addExternalTrack(track);
                 }
-            });
+            }, std::move(includeFile));
 }
 
 void Player::setVideoStream(int streamId) {

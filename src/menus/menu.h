@@ -8,6 +8,7 @@
 #include "cross2d/c2d.h"
 #include "highlight.h"
 #include "menu_button.h"
+#include "app/key_activation.h"
 
 class RoundRect;
 
@@ -27,6 +28,7 @@ public:
 
     // Route input to the topmost visible menu before the player or filer can consume it.
     static bool routeInput(c2d::Input::Player *players);
+    static bool hasActiveSelectionPress();
 
     void reset();
 
@@ -60,18 +62,18 @@ public:
 
     void updateSelectionState();
 
-    virtual void onOptionSelection(MenuItem *item) {};
+    virtual void onOptionSelection(MenuItem *) {};
 
     // A tap outside a submenu: hide it or return to its parent.
     virtual void onPointerBack() { setVisibility(c2d::Visibility::Hidden, true); }
 
     // left / right on an item: its value changed, false if it has none
-    virtual bool onOptionChange(MenuItem *item, int direction) { return false; }
+    virtual bool onOptionChange(MenuItem *, int) { return false; }
 
     // Pointer placed on a slider (0..1); false if this item has no direct slider action.
-    virtual bool onOptionSlider(MenuItem *item, float part) { return false; }
-    virtual std::string onOptionSliderPreview(MenuItem *item, float part) { return {}; }
-    virtual void onOptionSliderEnd(MenuItem *item) {}
+    virtual bool onOptionSlider(MenuItem *, float) { return false; }
+    virtual std::string onOptionSliderPreview(MenuItem *, float) { return {}; }
+    virtual void onOptionSliderEnd(MenuItem *) {}
 
     // A second click on the left side of a selected slider restores its default value.
     virtual void onOptionSliderReset(MenuItem *item) { onOptionSelection(item); }
@@ -145,6 +147,8 @@ private:
     c2d::Vector2f appliedMenuScaling = {1, 1};
     c2d::Vector2f pointerStart;
     c2d::Vector2f pointerLast;
+    c2d::C2DClock selectionPressClock;
+    pplay::KeyActivation::Press selectionPress;
 };
 
 #endif //PPLAY_MENU_H

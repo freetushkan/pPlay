@@ -98,9 +98,13 @@ void MenuVideoSubmenu::onOptionSelection(MenuItem *item) {
         updateSelectionHighlight();
         return;
     }
+    if (type == MENU_VIDEO_TYPE_AUD && item->id == MENU_TRACK_RESET) {
+        player->resetExternalAudioBindings();
+        return;
+    }
     if (item->id == MENU_TRACK_ADD && (type == MENU_VIDEO_TYPE_AUD || type == MENU_VIDEO_TYPE_SUB)) {
         setVisibility(Visibility::Hidden, true);
-        main->getPlayer()->pickExternalTrack(type == MENU_VIDEO_TYPE_AUD);
+        main->getPlayer()->pickExternalTrack(type == MENU_VIDEO_TYPE_AUD, fromOsd);
         return;
     }
     if (item->position == MenuItem::Position::Top) {
@@ -144,6 +148,11 @@ void MenuVideoSubmenu::onOptionSelection(MenuItem *item) {
                     main->getPlayer()->load(files[item->id]);
                 }
             }
+        }
+        if (closeOnSelection && type == MENU_VIDEO_TYPE_AUD && item->id != MENU_TRACK_ADD) {
+            setVisibility(Visibility::Hidden, true);
+            if (fromOsd) player->showOsd();
+            return;
         }
         updateSelectionHighlight();
     }
