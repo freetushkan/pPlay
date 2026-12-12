@@ -20,7 +20,6 @@ int main() {
     // then a later request returns a complete file list.
     {
         auto current = Clock::time_point{};
-        std::vector<int> statuses;
         std::vector<int> requestTimeouts, serverWaits;
         int calls = 0;
         std::string error = "stale";
