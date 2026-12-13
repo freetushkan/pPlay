@@ -10,7 +10,9 @@
 #include <deque>
 #include <fstream>
 #include <map>
+#ifdef PPLAY_ENABLE_P2PLAY
 #include <random>
+#endif
 #include <sstream>
 #include <json.hpp>
 #include "io.h"
@@ -40,9 +42,14 @@ namespace {
     const int NETWORK_INTS_END = 10;
 
     bool isIntField(int field) {
-        return (field >= NETWORK_INTS && field < NETWORK_INTS_END) || (field >= 14 && field < 16) || field == 16;
+        return (field >= NETWORK_INTS && field < NETWORK_INTS_END) ||
+#ifdef PPLAY_ENABLE_P2PLAY
+               (field >= 14 && field < 16) ||
+#endif
+               field == 16;
     }
 
+#ifdef PPLAY_ENABLE_P2PLAY
     std::string randomOwnerPassword() {
         static const char hex[] = "0123456789abcdef";
         std::random_device random;
@@ -62,6 +69,7 @@ namespace {
         for (int i = 0; i < 64; ++i) token.push_back(hex[nibble(random)]);
         return token;
     }
+#endif
 
     // the json keys of a network
     const char *networkKeys[] = {"url",      "last",    "name",       "type", "user",
@@ -172,31 +180,47 @@ namespace {
     bool networkFieldApplies(int field, pplay::Io::NetworkType type, const std::string &url,
                              const std::string &instance) {
         using NetworkType = pplay::Io::NetworkType;
+#ifndef PPLAY_ENABLE_P2PLAY
+        (void) instance;
+#endif
         switch (field) {
-            case 4: // retained so switching Built-in / External never loses external identity
-            case 5: // password may renew a Silo token; credentials stay in config, never in the URL
+            case 4:
+            case 5:
                 return type != NetworkType::Dlna;
-            case 7: // TLS verification is meaningful for HTTPS only
+            case 7:
                 return Utility::startWith(url, "https://");
-            case 8: // TorrServer list / viewed-mark refresh interval
+            case 8:
                 return type == NetworkType::TorrServe || type == NetworkType::TorrServeSilo;
-            case 9: // SMB read-ahead buffer
+            case 9:
                 return type == NetworkType::Smb || Utility::startWith(url, "smb://") ||
                        Utility::startWith(url, "smb2://");
-            case 16: // MPV demux buffer for ordinary network streams
-                return type != NetworkType::Smb && type != NetworkType::P2PlayEmbedded &&
-                       !(type == NetworkType::P2Play && instance == "Built-in") &&
-                       !Utility::startWith(url, "smb://") && !Utility::startWith(url, "smb2://");
-            case 10: // optional cached Silo API token
+            case 16:
+                return type != NetworkType::Smb
+#ifdef PPLAY_ENABLE_P2PLAY
+                       && type != NetworkType::P2PlayEmbedded &&
+                       !(type == NetworkType::P2Play && instance == "Built-in")
+#endif
+                       && !Utility::startWith(url, "smb://") && !Utility::startWith(url, "smb2://");
+            case 10:
                 return type == NetworkType::TorrServe || type == NetworkType::TorrServeSilo;
-            case 11: // P2Play instance selector
-            case 12: // remembered external endpoint while Built-in is selected
-            case 13: // password of the built-in owner
-            case 14: // embedded HTTP listener port
-            case 15: // restrict the embedded listener to localhost
+#ifdef PPLAY_ENABLE_P2PLAY
+            case 11:
+            case 12:
+            case 13:
+            case 14:
+            case 15:
                 return type == NetworkType::P2Play || type == NetworkType::P2PlayEmbedded;
-            case 17: // stable API token and data directory of the built-in owner
+            case 17:
                 return type == NetworkType::P2Play && instance == "Built-in";
+#else
+            case 11:
+            case 12:
+            case 13:
+            case 14:
+            case 15:
+            case 17:
+                return false;
+#endif
             default:
                 return true;
         }
@@ -251,6 +275,7 @@ const char *PPLAYConfig::networkTokenOption(int index) {
     return networkOptionName(index, 10);
 }
 
+#ifdef PPLAY_ENABLE_P2PLAY
 const char *PPLAYConfig::networkInstanceOption(int index) {
     return networkOptionName(index, 11);
 }
@@ -282,6 +307,7 @@ std::string PPLAYConfig::generateOwnerPassword() {
 std::string PPLAYConfig::generateOwnerToken() {
     return randomOwnerToken();
 }
+#endif
 
 // the user and password of an url (scheme://user[:password]@host...): smb "domain.user" as "domain\user"
 static bool credentialsOfUrl(const std::string &url, std::string *user, std::string *password) {
@@ -356,9 +382,11 @@ std::string PPLAYConfig::withNetworkCredentials(int index, const std::string &ur
     size_t start = 0, end = 0;
     userInfoOf(plain, &start, &end);
     pplay::Io::NetworkType type = pplay::Io::parseNetworkType(getOption(networkTypeOption(index))->getString());
+#ifdef PPLAY_ENABLE_P2PLAY
     const bool builtIn = type == pplay::Io::NetworkType::P2Play &&
                          getOption(networkInstanceOption(index))->getString() == "Built-in";
     if (builtIn) return plain;
+#endif
     // DLNA: no login
     if (user.empty() || plain.find("://") == std::string::npos || type == pplay::Io::NetworkType::Dlna) {
         return plain;
@@ -393,17 +421,23 @@ void PPLAYConfig::setNetworkUrl(int index, const std::string &url) {
     NetworksChanged changed;
     std::string user, password;
     const auto type = pplay::Io::parseNetworkType(getOption(networkTypeOption(index))->getString());
+#ifdef PPLAY_ENABLE_P2PLAY
     const bool builtIn = type == pplay::Io::NetworkType::P2Play &&
                          getOption(networkInstanceOption(index))->getString() == "Built-in";
+#else
+    const bool builtIn = false;
+#endif
     if (!builtIn && credentialsOfUrl(url, &user, &password)) {
         getOption(networkUserOption(index))->setString(user);
         getOption(networkPasswordOption(index))->setString(password);
     }
     const std::string plain = withoutCredentials(url);
     getOption(networkOption(index))->setString(plain);
+#ifdef PPLAY_ENABLE_P2PLAY
     if (type == pplay::Io::NetworkType::P2Play && !builtIn) {
         getOption(networkExternalUrlOption(index))->setString(plain);
     }
+#endif
     updateNetworkCredentials(index);
 }
 
@@ -598,15 +632,19 @@ void PPLAYConfig::allocateNetworks(int count) {
         addOption({networkUserOption(networkSlots), ""});
         addOption({networkPasswordOption(networkSlots), ""});
         addOption({networkTokenOption(networkSlots), ""});
+#ifdef PPLAY_ENABLE_P2PLAY
         addOption({networkInstanceOption(networkSlots), "External"});
         addOption({networkExternalUrlOption(networkSlots), ""});
         addOption({networkOwnerPasswordOption(networkSlots), ""});
         addOption({networkOwnerTokenOption(networkSlots), ""});
+#endif
         for (int s = NETWORK_INTS; s < NETWORK_INTS_END; s++) {
             addOption({networkOptionName(networkSlots, s), (int) 0});
         }
+#ifdef PPLAY_ENABLE_P2PLAY
         addOption({networkPortOption(networkSlots), 8660});
         addOption({networkLoopbackOption(networkSlots), 1});
+#endif
         addOption({networkBufferOption(networkSlots), (int) 150});
     }
 }
@@ -619,8 +657,10 @@ int PPLAYConfig::networkDefault(int field) {
                          : field == 9 ? "SMB_READ_BUFFER_MB"
                          : field == 16 ? OPT_CACHE_MB : nullptr;
     config::Option *option = global != nullptr ? getOption(global) : nullptr;
+#ifdef PPLAY_ENABLE_P2PLAY
     if (field == 14) return 8660;
     if (field == 15) return 1;
+#endif
     if (field == 16) return option != nullptr ? option->getInteger() : 150;
     return option != nullptr ? option->getInteger() : field == 6 ? 15 : field == 7 ? 1 : field == 8 ? 30 : 10;
 }
@@ -634,16 +674,20 @@ void PPLAYConfig::clearNetwork(int index) {
     getOption(networkUserOption(index))->setString("");
     getOption(networkPasswordOption(index))->setString("");
     getOption(networkTokenOption(index))->setString("");
+#ifdef PPLAY_ENABLE_P2PLAY
     getOption(networkInstanceOption(index))->setString("Built-in");
     getOption(networkExternalUrlOption(index))->setString("");
     getOption(networkOwnerPasswordOption(index))->setString(randomOwnerPassword());
     getOption(networkOwnerTokenOption(index))->setString(randomOwnerToken());
+#endif
     for (int s = NETWORK_INTS; s < NETWORK_INTS_END; s++) {
         getOption(networkOptionName(index, s))->setInteger(networkDefault(s));
     }
+#ifdef PPLAY_ENABLE_P2PLAY
     for (int s = 14; s < 16; s++) {
         getOption(networkOptionName(index, s))->setInteger(networkDefault(s));
     }
+#endif
     getOption(networkBufferOption(index))->setInteger(networkDefault(16));
 }
 
@@ -651,6 +695,7 @@ void PPLAYConfig::copyNetwork(int from, int to) {
     NetworksChanged changed;
     for (int s = 0; s < NETWORK_FIELDS; s++) {
         config::Option *source = getOption(networkOptionName(from, s)), *target = getOption(networkOptionName(to, s));
+        if (source == nullptr || target == nullptr) continue;
         if (!isIntField(s)) {
             target->setString(source->getString());
         } else {
@@ -826,7 +871,11 @@ bool PPLAYConfig::save() {
         nlohmann::ordered_json entry = nlohmann::ordered_json::object();
         const auto type = pplay::Io::parseNetworkType(getOption(networkTypeOption(i))->getString());
         const std::string url = getOption(networkOption(i))->getString();
+#ifdef PPLAY_ENABLE_P2PLAY
         const std::string instance = getOption(networkInstanceOption(i))->getString();
+#else
+        const std::string instance;
+#endif
         for (int s: {2, 3, 0, 4, 5, 10, 11, 12, 13, 17, 14, 15, 6, 7, 8, 9, 16, 1}) {
             if (!networkFieldApplies(s, type, url, instance)) {
                 continue;
@@ -1021,18 +1070,30 @@ void PPLAYConfig::sanitize() {
         // Normalize legacy public names while preserving their connection settings.
         const std::string storedType = getOption(networkTypeOption(i))->getString();
         const std::string legacyType = Utility::toLower(storedType);
+#ifndef PPLAY_ENABLE_P2PLAY
+        if (legacyType == "p2play" || legacyType == "p2play_embedded" ||
+            legacyType == "p2play-embedded") {
+            // Keep the disabled profile inert rather than treating it as TorrServer.
+            continue;
+        }
+#endif
+#ifdef PPLAY_ENABLE_P2PLAY
         const bool legacyEmbedded = legacyType == "p2play_embedded" || legacyType == "p2play-embedded";
+#endif
         pplay::Io::NetworkType type = pplay::Io::parseNetworkType(storedType);
         if (type == pplay::Io::NetworkType::Auto) type = pplay::Io::NetworkType::TorrServe;
+#ifdef PPLAY_ENABLE_P2PLAY
         const int embeddedPort = getOption(networkPortOption(i))->getInteger() < 1 ||
                                  getOption(networkPortOption(i))->getInteger() > 65535
                                  ? 8660 : getOption(networkPortOption(i))->getInteger();
         getOption(networkPortOption(i))->setInteger(embeddedPort);
         const std::string embeddedUrl = "http://127.0.0.1:" + std::to_string(embeddedPort);
+#endif
         if (type == pplay::Io::NetworkType::TorrServeSilo) {
             getOption(networkTypeOption(i))->setString("TorrServer.Silo");
         } else if (type == pplay::Io::NetworkType::TorrServe) {
             getOption(networkTypeOption(i))->setString("TorrServer");
+#ifdef PPLAY_ENABLE_P2PLAY
         } else if (type == pplay::Io::NetworkType::P2Play || type == pplay::Io::NetworkType::P2PlayEmbedded) {
             getOption(networkTypeOption(i))->setString("P2Play");
             if (legacyEmbedded) {
@@ -1074,6 +1135,7 @@ void PPLAYConfig::sanitize() {
                     getOption(networkOwnerPasswordOption(i))->setString(randomOwnerPassword());
                 }
             }
+#endif
         } else {
             getOption(networkTypeOption(i))->setString(pplay::Io::networkTypeName(type));
         }
@@ -1086,9 +1148,11 @@ void PPLAYConfig::sanitize() {
         clampNetwork(networkSyncOption(i), 10, 600);
         clampNetwork(networkSmbBufferOption(i), 1, 100);
         clampNetwork(networkBufferOption(i), 10, CACHE_MB_MAX);
+#ifdef PPLAY_ENABLE_P2PLAY
         int port = getOption(networkPortOption(i))->getInteger();
         if (port < 1 || port > 65535) getOption(networkPortOption(i))->setInteger(8660);
         clampNetwork(networkLoopbackOption(i), 0, 1);
+#endif
     }
     if (getOption(OPT_LAST_MODULE)->getString().empty()) {
         getOption(OPT_LAST_MODULE)->setString("LOCAL");

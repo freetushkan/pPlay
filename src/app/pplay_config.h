@@ -181,6 +181,7 @@ public:
     static const char *networkBufferOption(int index);
     // TS Silo: its api token (got with the user and password, or typed)
     static const char *networkTokenOption(int index);
+#ifdef PPLAY_ENABLE_P2PLAY
     static const char *networkInstanceOption(int index);
     static const char *networkExternalUrlOption(int index);
     static const char *networkOwnerPasswordOption(int index);
@@ -189,6 +190,7 @@ public:
     static const char *networkOwnerTokenOption(int index);
     static std::string generateOwnerPassword();
     static std::string generateOwnerToken();
+#endif
 
     // True only when neither the current nor legacy settings file existed on startup.
     bool needsDpiScale() const { return firstRun; }
