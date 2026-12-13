@@ -494,6 +494,7 @@ private:
     std::vector<std::string> pictureUrls;
     bool picturesFailed = false;
     std::string appliedAudioFilter;
+    bool audioFilterFileLoaded = false;
     bool audioFilterPending = false;
     c2d::C2DClock audioFilterRetryClock;
     bool volumeDirty = false;

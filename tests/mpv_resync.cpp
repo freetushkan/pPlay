@@ -1,5 +1,6 @@
 // Exercises the real Mpv property/event code with headless system libmpv.
 #include <chrono>
+#include <cmath>
 #include <thread>
 #include <iostream>
 #include <cassert>
@@ -43,6 +44,28 @@ int main(int argc, char **argv) {
     pump(m, 160);
     assert(!m.isStopped());
     assert(m.getDuration() > 0);
+
+    // Speed changes must be visible immediately, without waiting for the async observer.
+    assert(m.setSpeed(1.05) == "105%");
+    assert(std::fabs(m.getSpeed() - 1.05) < 0.001);
+    assert(m.setSpeed(1.10) == "110%");
+    assert(std::fabs(m.getSpeed() - 1.10) < 0.001);
+    assert(m.setSpeed(1.15) == "115%");
+    assert(std::fabs(m.getSpeed() - 1.15) < 0.001);
+
+    // A file-local/watch_later value cannot replace the last speed chosen in pPlay.
+    const char *watchLaterSpeed[] = {"set", "speed", "1.0", nullptr};
+    assert(mpv_command(m.getHandle(), watchLaterSpeed) >= 0);
+    assert(m.restoreSpeed() >= 0);
+    assert(std::fabs(m.getSpeed() - 1.15) < 0.001);
+
+    // Resetting to normal speed must also become the value restored on the next file.
+    assert(m.setSpeed(1.0) == "100%");
+    const char *staleWatchLaterSpeed[] = {"set", "speed", "1.05", nullptr};
+    assert(mpv_command(m.getHandle(), staleWatchLaterSpeed) >= 0);
+    assert(m.restoreSpeed() >= 0);
+    assert(std::fabs(m.getSpeed() - 1.0) < 0.001);
+
     assert(m.pause() >= 0);
     pump(m, 550);
     assert(m.isPaused());

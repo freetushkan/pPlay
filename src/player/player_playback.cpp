@@ -216,6 +216,9 @@ void Player::onMpvEvent(mpv_event *event) {
             pplay::Utility::log(pplay::Utility::LogLevel::Debug, "Player::onUpdate::event MPV_EVENT_START_FILE");
             texture->clearFrame();
             texture->setWaiting(true);
+            // Do not install a filter until watch_later options have been restored.
+            audioFilterFileLoaded = false;
+            audioFilterPending = false;
             // the previous file filter may not fit (channels): set again on audio start
             if (!appliedAudioFilter.empty()) {
                 const char *remove[] = {"af", "remove", "@pplaynorm", nullptr};
@@ -232,6 +235,9 @@ void Player::onMpvEvent(mpv_event *event) {
         case MPV_EVENT_FILE_LOADED:
             pplay::Utility::log(pplay::Utility::LogLevel::Debug, "Player::onUpdate::event MPV_EVENT_FILE_LOADED");
             onLoadEvent();
+            // Reconcile after per-file/watch_later options: old saved configs may
+            // still restore @pplaynorm even though new saves exclude the filter.
+            audioFilterFileLoaded = true;
             applyAudioFilter();
             pplay::History::touch(playingKey);
             // "Loading file..." kept until the playback starts (resume position may be long)
@@ -243,6 +249,8 @@ void Player::onMpvEvent(mpv_event *event) {
                                 std::string("Player::onUpdate::event MPV_EVENT_END_FILE")
                                         + (failed ? std::string(": ") + mpv_error_string(end->error) : ""));
             playingKey.clear();
+            audioFilterFileLoaded = false;
+            audioFilterPending = false;
             clearAudioScreen();
             onStopEvent(end->reason);
             main->getFiler()->refresh();
@@ -252,7 +260,9 @@ void Player::onMpvEvent(mpv_event *event) {
             if (main->isExiting()) main->setRunningStop();
             break;
         case MPV_EVENT_AUDIO_RECONFIG:
-            applyAudioFilter();
+            if (audioFilterFileLoaded) {
+                applyAudioFilter();
+            }
             break;
         case MPV_EVENT_PLAYBACK_RESTART:
             // the new file first frame is shown (mpv waits for it): visible again

@@ -25,7 +25,7 @@ void Player::setAudioNormalize(int mode) {
 }
 
 void Player::applyAudioFilter() {
-    if (!mpv->isAvailable()) {
+    if (!mpv->isAvailable() || !audioFilterFileLoaded) {
         return;
     }
     int mode = main->getConfig()->getOption(OPT_AUDIO_NORMALIZE)->getInteger();

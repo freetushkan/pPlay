@@ -284,11 +284,23 @@ int Mpv::seek(double position) {
 
 std::string Mpv::setSpeed(double speed) {
     std::string cmd = "no-osd set speed " + std::to_string(speed);
-    mpv_command_string(handle, cmd.c_str());
+    int res = mpv_command_string(handle, cmd.c_str());
+    if (res < 0) {
+        pplay::Utility::log(pplay::Utility::LogLevel::Error,
+                            std::string("Mpv::setSpeed: ") + mpv_error_string(res));
+        double currentSpeed = getSpeed();
+        return currentSpeed > 0.0
+               ? std::to_string((int) std::lround(currentSpeed * 100.0)) + "%"
+               : "—";
+    }
+
+    // The property observer is asynchronous. Update the cache from the value
+    // just accepted by MPV so the next 5% step is based on the new speed, not
+    // the previous observer sample.
+    lastSpeed = speed;
     refresh();
-    double currentSpeed = getSpeed();
-    lastSpeed = currentSpeed;
-    return std::to_string((int) (currentSpeed * 100.0)) + "%";
+    setKnown("speed", speed);
+    return std::to_string((int) std::lround(speed * 100.0)) + "%";
 }
 
 double Mpv::getSpeed() {
@@ -296,9 +308,17 @@ double Mpv::getSpeed() {
 }
 
 int Mpv::restoreSpeed() {
-    // 1 until set (an old watch later file may hold another one)
-    std::string cmd = "no-osd set speed " + std::to_string(lastSpeed > 0.0 ? lastSpeed : 1.0);
-    return mpv_command_string(handle, cmd.c_str());
+    // A watch_later file may contain an older speed. pPlay owns this setting:
+    // restore the last user choice (1x until changed) after each file is loaded.
+    const double speed = lastSpeed > 0.0 ? lastSpeed : 1.0;
+    std::string cmd = "no-osd set speed " + std::to_string(speed);
+    int res = mpv_command_string(handle, cmd.c_str());
+    if (res >= 0) {
+        lastSpeed = speed;
+        refresh();
+        setKnown("speed", speed);
+    }
+    return res;
 }
 
 int Mpv::setVid(int id) {
