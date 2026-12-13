@@ -9,8 +9,8 @@
 
 namespace pplay {
 
-constexpr bool shouldPollPlaybackStats(bool osdVisible, bool infoVisible) noexcept {
-    return osdVisible || infoVisible;
+constexpr bool shouldPollPlaybackStats(bool osdStatsVisible, bool infoStatsVisible) noexcept {
+    return osdStatsVisible || infoStatsVisible;
 }
 
 

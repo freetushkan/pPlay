@@ -103,10 +103,15 @@ void Player::updatePlaybackStats() {
         return;
     }
 
-    // Keep diagnostics current while either the compact OSD or the detailed information
-    // overlay is visible; when both are hidden, network polling stays idle.
-    const bool osdVisible = osd != nullptr && osd->isShown();
-    if (!pplay::shouldPollPlaybackStats(osdVisible, isInfoVisible())) return;
+    // Network chips exist only in the expanded OSD. The info overlay needs live
+    // network data only for P2Play, where it displays the torrent-cache summary.
+    const bool osdStatsVisible = osd != nullptr && osd->isExpanded();
+#ifdef __P2PLAY__
+    const bool infoStatsVisible = isInfoVisible() && isP2PlayPlayback();
+#else
+    const bool infoStatsVisible = false;
+#endif
+    if (!pplay::shouldPollPlaybackStats(osdStatsVisible, infoStatsVisible)) return;
     if (statsWorker != nullptr) return;
     if (statsLastRequestPath == path && statsRequestClockStarted &&
         statsRequestClock.getElapsedTime().asSeconds() < 2.0f) {
@@ -120,14 +125,24 @@ void Player::updatePlaybackStats() {
     statsDone.store(false);
 #if defined(__cpp_exceptions)
     try {
-        statsWorker = new pplay::Worker(playbackStatsThread, this);
+#endif
+        // Never run network I/O inline on the render thread if Switch cannot
+        // allocate another pthread. Missing one OSD sample is safer than blocking
+        // playback for the HTTP timeout.
+        statsWorker = new pplay::Worker(playbackStatsThread, this, false);
+        if (!statsWorker->isJoinable()) {
+            delete statsWorker;
+            statsWorker = nullptr;
+            statsDone.store(true);
+            pplay::Utility::log(pplay::Utility::LogLevel::Warning,
+                                "Player: skipping OSD stats sample; worker thread unavailable");
+        }
+#if defined(__cpp_exceptions)
     } catch (const std::exception &exception) {
         statsDone.store(true);
         pplay::Utility::log(pplay::Utility::LogLevel::Error,
                             "Player: could not start OSD stats request: " + std::string(exception.what()));
     }
-#else
-    statsWorker = new pplay::Worker(playbackStatsThread, this);
 #endif
 }
 

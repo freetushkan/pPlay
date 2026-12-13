@@ -18,7 +18,9 @@ namespace pplay {
 
     public:
 
-        Worker(int (*function)(void *), void *data);
+        Worker(int (*function)(void *), void *data, bool runInlineOnFailure = true);
+
+        bool isJoinable() const;
 
         // joined
         ~Worker();

@@ -8,17 +8,24 @@
 
 #ifdef __SWITCH__
 
-pplay::Worker::Worker(int (*fn)(void *), void *arg) : function(fn), data(arg) {
+pplay::Worker::Worker(int (*fn)(void *), void *arg, bool runInlineOnFailure) : function(fn), data(arg) {
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, pplay::Platform::threadStackSize());
     running = pthread_create(&handle, &attr, run, this) == 0;
     pthread_attr_destroy(&attr);
     if (!running) {
-        // not much to do: the work done here, the caller waits for it anyway
         Utility::log(Utility::LogLevel::Error, "Worker: pthread_create failed");
-        function(data);
+        // Preserve the legacy fallback for operations whose caller waits anyway.
+        // Latency-sensitive work can instead be skipped when no thread is available.
+        if (runInlineOnFailure) {
+            function(data);
+        }
     }
+}
+
+bool pplay::Worker::isJoinable() const {
+    return running;
 }
 
 void *pplay::Worker::run(void *self) {
@@ -40,8 +47,12 @@ pplay::Worker::~Worker() {
 
 #else
 
-pplay::Worker::Worker(int (*fn)(void *), void *arg) {
+pplay::Worker::Worker(int (*fn)(void *), void *arg, bool) {
     thread = new c2d::C2DThread(fn, arg);
+}
+
+bool pplay::Worker::isJoinable() const {
+    return thread != nullptr;
 }
 
 void pplay::Worker::join() {
