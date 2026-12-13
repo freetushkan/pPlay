@@ -208,7 +208,7 @@ bool MediaProbe::poll(MediaFile *file) {
         tried.insert(wanted.path);
         job = wanted;
         probed = done = delivered = failed = false;
-        thread = new pplay::Worker(run, this);
+        thread = new pplay::Worker(run, this, true, pplay::Worker::Stack::Large);
     } else if (thread == nullptr && !pending) {
         // the selection first: its delay not taken by these
         while (!background.empty() && tried.count(background.front().path) > 0) {
@@ -219,7 +219,7 @@ bool MediaProbe::poll(MediaFile *file) {
             background.pop_front();
             tried.insert(job.path);
             probed = done = delivered = failed = false;
-            thread = new pplay::Worker(run, this);
+            thread = new pplay::Worker(run, this, true, pplay::Worker::Stack::Large);
         }
     }
     return finished;

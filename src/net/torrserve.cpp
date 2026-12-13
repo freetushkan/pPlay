@@ -850,6 +850,7 @@ namespace {
     // root|hash with a list queued or running
     std::set<std::string> g_viewedPending;
     bool g_viewedBusy = false;
+    std::mutex g_workerMutex;
     pplay::Worker *g_viewedWorker = nullptr;
 
     // positions sent to the server in a thread (the player saves them on the main one)
@@ -1169,9 +1170,11 @@ namespace {
             }
             g_viewedBusy = true;
         }
+        std::lock_guard<std::mutex> workerLock(g_workerMutex);
         if (g_viewedWorker != nullptr) {
             g_viewedWorker->join();
-            delete (g_viewedWorker);
+            delete g_viewedWorker;
+            g_viewedWorker = nullptr;
         }
         g_viewedWorker = new pplay::Worker(viewedThread, nullptr);
     }
@@ -1559,6 +1562,19 @@ namespace pplay::TorrServe {
     }
 
     bool isSyncing() {
+        {
+            std::lock_guard<std::mutex> workerLock(g_workerMutex);
+            if (g_viewedWorker != nullptr && g_viewedWorker->isFinished()) {
+                g_viewedWorker->join();
+                delete g_viewedWorker;
+                g_viewedWorker = nullptr;
+            }
+            if (g_progressWorker != nullptr && g_progressWorker->isFinished()) {
+                g_progressWorker->join();
+                delete g_progressWorker;
+                g_progressWorker = nullptr;
+            }
+        }
         return g_viewedFetching > 0 || g_torrentsFetching.load() > 0;
     }
 
@@ -1673,17 +1689,20 @@ namespace pplay::TorrServe {
             }
             g_progressBusy = true;
         }
+        std::lock_guard<std::mutex> workerLock(g_workerMutex);
         if (g_progressWorker != nullptr) {
             g_progressWorker->join();
-            delete (g_progressWorker);
+            delete g_progressWorker;
+            g_progressWorker = nullptr;
         }
         g_progressWorker = new pplay::Worker(progressThread, nullptr);
     }
 
     void flushProgress() {
+        std::lock_guard<std::mutex> workerLock(g_workerMutex);
         if (g_progressWorker != nullptr) {
             g_progressWorker->join();
-            delete (g_progressWorker);
+            delete g_progressWorker;
             g_progressWorker = nullptr;
         }
     }

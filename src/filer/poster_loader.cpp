@@ -146,7 +146,9 @@ bool PosterLoader::poll(const c2d::Vector2i &maxSize, c2d::Texture **texture, st
     downloadContext = wantedContext;
     downloadDone = false;
     downloadOk = false;
-    thread = new pplay::Worker(downloadThread, this);
+    const auto stack = c2d::Utility::startWith(downloadUrl, "embedded:")
+        ? pplay::Worker::Stack::Large : pplay::Worker::Stack::Normal;
+    thread = new pplay::Worker(downloadThread, this, true, stack);
     return false;
 }
 
