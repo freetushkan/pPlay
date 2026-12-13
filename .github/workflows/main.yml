@@ -21,6 +21,7 @@ env:
   P2PLAY_CORE_MASTER_SHA: 1f30ceebd253cd4a71e3b978fcf0e8b70ac1f3dd
   P2PLAY_BOOST_VERSION: "1.86.0"
   P2PLAY_BOOST_INCLUDE_DIR: .cache/p2play-boost-headers
+  OPTION_P2PLAY: ${{ vars.PPLAY_ENABLE_P2PLAY == 'true' && 'ON' || 'OFF' }}
   # PR builds label artifacts with the source branch commit, not refs/pull/.../merge.
   PPLAY_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
 
@@ -39,6 +40,14 @@ jobs:
           SOURCE_BRANCH: ${{ github.head_ref || github.event.release.target_commitish || github.ref_name }}
         run: |
           set -euo pipefail
+
+          if [[ "$OPTION_P2PLAY" != "ON" ]]; then
+            echo "core_sha=" >> "$GITHUB_OUTPUT"
+            echo "core_source=disabled" >> "$GITHUB_OUTPUT"
+            echo "boost_cache_fingerprint=disabled" >> "$GITHUB_OUTPUT"
+            echo "P2Play integration disabled for this build."
+            exit 0
+          fi
 
           # PRs use the source branch (github.head_ref), not the synthetic refs/pull/... ref.
           # Only builds explicitly sourced from pPlay/master use the stable lock.
@@ -208,6 +217,7 @@ jobs:
           find /opt/compiled_libs/libusbhsfs -name "*.pkg.tar.*" -exec sudo dkp-pacman --noconfirm -U {} \;
 
       - name: Restore embedded P2Play Boost headers cache
+        if: env.OPTION_P2PLAY == 'ON'
         id: p2play-boost-cache
         uses: actions/cache/restore@v6
         continue-on-error: true
@@ -215,9 +225,10 @@ jobs:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
       - name: Prepare embedded P2Play core
+        if: env.OPTION_P2PLAY == 'ON'
         run: bash ci/prepare-p2play-embedded.sh
       - name: Save embedded P2Play Boost headers cache
-        if: steps.p2play-boost-cache.outputs.cache-hit != 'true'
+        if: env.OPTION_P2PLAY == 'ON' && steps.p2play-boost-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         continue-on-error: true
         with:
@@ -232,6 +243,7 @@ jobs:
           cmake -G "Unix Makefiles" \
             -DPLATFORM_SWITCH=ON \
             -DOPTION_SMB2=ON \
+            -DOPTION_P2PLAY="$OPTION_P2PLAY" \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
             -DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
@@ -373,6 +385,7 @@ jobs:
           find /opt/compiled_libs/libmpv -name "*.pkg.tar.*" -exec sudo pacman --noconfirm -U {} \;
 
       - name: Restore embedded P2Play Boost headers cache
+        if: env.OPTION_P2PLAY == 'ON'
         id: p2play-boost-cache
         uses: actions/cache/restore@v6
         continue-on-error: true
@@ -380,9 +393,10 @@ jobs:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
       - name: Prepare embedded P2Play core
+        if: env.OPTION_P2PLAY == 'ON'
         run: bash ci/prepare-p2play-embedded.sh
       - name: Save embedded P2Play Boost headers cache
-        if: steps.p2play-boost-cache.outputs.cache-hit != 'true'
+        if: env.OPTION_P2PLAY == 'ON' && steps.p2play-boost-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         continue-on-error: true
         with:
@@ -406,6 +420,7 @@ jobs:
           cmake -G "Unix Makefiles" \
             -DPLATFORM_PS4=ON \
             -DOPTION_SMB2=ON \
+            -DOPTION_P2PLAY="$OPTION_P2PLAY" \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
             -DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
@@ -530,6 +545,7 @@ jobs:
           find /opt/compiled_libs/libmpv -name "*.pkg.tar.*" -exec sudo pacman --noconfirm -U {} \;
 
       - name: Restore embedded P2Play Boost headers cache
+        if: env.OPTION_P2PLAY == 'ON'
         id: p2play-boost-cache
         uses: actions/cache/restore@v6
         continue-on-error: true
@@ -537,9 +553,10 @@ jobs:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
       - name: Prepare embedded P2Play core
+        if: env.OPTION_P2PLAY == 'ON'
         run: bash ci/prepare-p2play-embedded.sh
       - name: Save embedded P2Play Boost headers cache
-        if: steps.p2play-boost-cache.outputs.cache-hit != 'true'
+        if: env.OPTION_P2PLAY == 'ON' && steps.p2play-boost-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         continue-on-error: true
         with:
@@ -555,6 +572,7 @@ jobs:
             -DPLATFORM_PS5=ON \
             -DOPTION_SMB2=ON \
             -DPS5_PAYLOAD_SDK=/opt/ps5-payload-sdk \
+            -DOPTION_P2PLAY="$OPTION_P2PLAY" \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
             -DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
@@ -741,6 +759,7 @@ jobs:
           key: linux-static-${{ hashFiles('ci/linux-static-deps.sh', 'ci/mpv-mkv-noindex-seek.patch') }}
 
       - name: Restore embedded P2Play Boost headers cache
+        if: env.OPTION_P2PLAY == 'ON'
         id: p2play-boost-cache
         uses: actions/cache/restore@v6
         continue-on-error: true
@@ -748,9 +767,10 @@ jobs:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
       - name: Prepare embedded P2Play core
+        if: env.OPTION_P2PLAY == 'ON'
         run: bash ci/prepare-p2play-embedded.sh
       - name: Save embedded P2Play Boost headers cache
-        if: steps.p2play-boost-cache.outputs.cache-hit != 'true'
+        if: env.OPTION_P2PLAY == 'ON' && steps.p2play-boost-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         continue-on-error: true
         with:
@@ -768,6 +788,7 @@ jobs:
             -DOPTION_LINUX_STATIC=ON \
             -DLINUX_STATIC_PREFIX="$PPLAY_STATIC" \
             -DOPTION_SMB2=ON \
+            -DOPTION_P2PLAY="$OPTION_P2PLAY" \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
             -DLIBCROSS2D_SOURCE_DIR="$LIBCROSS2D_SOURCE_DIR" \
@@ -795,8 +816,10 @@ jobs:
           /tmp/pplay-playback-watchdog
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/subtitle_position.cpp -o /tmp/pplay-subtitle-position
           /tmp/pplay-subtitle-position
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Isrc/net tests/p2play_activity.cpp -o /tmp/pplay-p2play-activity
-          /tmp/pplay-p2play-activity
+          if [[ "$OPTION_P2PLAY" == "ON" ]]; then
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Isrc/net tests/p2play_activity.cpp -o /tmp/pplay-p2play-activity
+            /tmp/pplay-p2play-activity
+          fi
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/details_directory_type.cpp -o /tmp/pplay-details-directory-type
           /tmp/pplay-details-directory-type
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/format_rate.cpp -o /tmp/pplay-format-rate
@@ -817,14 +840,16 @@ jobs:
           /tmp/pplay-input-text-mapping
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/text_editing.cpp -o /tmp/pplay-text-editing
           /tmp/pplay-text-editing
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net -Isrc/filer/Browser tests/p2play_marks.cpp -o /tmp/pplay-p2play-marks
-          /tmp/pplay-p2play-marks
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/p2play_list_ui.cpp -o /tmp/pplay-p2play-list-ui
-          /tmp/pplay-p2play-list-ui
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/p2play_metadata_wait.cpp -o /tmp/pplay-p2play-metadata-wait
-          /tmp/pplay-p2play-metadata-wait
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net -Isrc/filer tests/p2play_service_help.cpp -o /tmp/pplay-p2play-service-help
-          /tmp/pplay-p2play-service-help
+          if [[ "$OPTION_P2PLAY" == "ON" ]]; then
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net -Isrc/filer/Browser tests/p2play_marks.cpp -o /tmp/pplay-p2play-marks
+            /tmp/pplay-p2play-marks
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/p2play_list_ui.cpp -o /tmp/pplay-p2play-list-ui
+            /tmp/pplay-p2play-list-ui
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/p2play_metadata_wait.cpp -o /tmp/pplay-p2play-metadata-wait
+            /tmp/pplay-p2play-metadata-wait
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net -Isrc/filer tests/p2play_service_help.cpp -o /tmp/pplay-p2play-service-help
+            /tmp/pplay-p2play-service-help
+          fi
           bash ci/run-gradle-group-test.sh
           bash ci/summarize-diagnostics-test.sh
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/net_time_check.cpp -o /tmp/pplay-net-time-check
@@ -923,6 +948,7 @@ jobs:
           key: android-prefix-${{ env.MPV_ANDROID_REV }}-${{ env.SDL_TAG }}-${{ env.PNG_REV }}-v5
 
       - name: Restore embedded P2Play Boost headers cache
+        if: env.OPTION_P2PLAY == 'ON'
         id: p2play-boost-cache
         uses: actions/cache/restore@v6
         continue-on-error: true
@@ -930,9 +956,10 @@ jobs:
           path: ${{ env.P2PLAY_BOOST_INCLUDE_DIR }}
           key: p2play-boost-${{ env.P2PLAY_BOOST_VERSION }}-${{ needs.resolve-p2play.outputs.boost_cache_fingerprint }}-v2
       - name: Prepare embedded P2Play core
+        if: env.OPTION_P2PLAY == 'ON'
         run: bash ci/prepare-p2play-embedded.sh
       - name: Save embedded P2Play Boost headers cache
-        if: steps.p2play-boost-cache.outputs.cache-hit != 'true'
+        if: env.OPTION_P2PLAY == 'ON' && steps.p2play-boost-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         continue-on-error: true
         with:

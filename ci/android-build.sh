@@ -17,7 +17,7 @@ PNG="$(realpath "$3")"
 GLM="$(realpath "$4")"
 
 # One workflow-resolved core SHA / Boost header tree is shared by both Android ABIs.
-if [[ "${P2PLAY_EMBEDDED_PREPARED:-0}" != "1" ]]; then
+if [[ "${OPTION_P2PLAY:-OFF}" == "ON" && "${P2PLAY_EMBEDDED_PREPARED:-0}" != "1" ]]; then
     source "$ROOT/ci/prepare-p2play-embedded.sh"
 fi
 
@@ -180,6 +180,7 @@ TOOLCHAIN
 		-DPLATFORM_ANDROID=ON -DANDROID_ABI="$abi" \
 		-DOPTION_BUILTIN_LIBCONFIG=ON -DOPTION_SMB2=ON \
 		-DANDROID_ASSETS_PATH="$ROOT/android/app/src/main/assets" \
+        -DOPTION_P2PLAY="${OPTION_P2PLAY:-OFF}" \
         -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
         -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
 		-DCMAKE_C_FLAGS="-isystem $prefix/include" -DCMAKE_CXX_FLAGS="-isystem $prefix/include" \

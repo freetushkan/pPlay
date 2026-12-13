@@ -18,6 +18,7 @@ set(PLATFORM_ANDROID OFF CACHE BOOL "Android platform target (the native part of
 # BUILD OPTIONS
 ####################
 set(OPTION_SMB2 OFF CACHE BOOL "Build with smb2 support")
+option(OPTION_P2PLAY "Build P2Play integration and embedded engine" OFF)
 set(OPTION_LINUX_STATIC OFF CACHE BOOL "Linux: link the static libraries of ci/linux-static-deps.sh")
 set(LINUX_STATIC_PREFIX "/opt/pplay-static" CACHE PATH "Linux: ci/linux-static-deps.sh prefix")
 set(P2PLAY_EMBEDDED_SOURCE_DIR "" CACHE PATH "Pinned P2Play source checkout for embedded mode")
@@ -125,6 +126,18 @@ file(GLOB PPLAY_SRC
         src/media/*.c*
     )
 
+# The network client, embedded host and interactive Filer workflows are excluded
+# from release builds unless P2Play is explicitly enabled.
+if (NOT OPTION_P2PLAY)
+    list(FILTER PPLAY_SRC EXCLUDE REGEX "src/net/p2play\\.cpp$")
+    list(FILTER PPLAY_SRC EXCLUDE REGEX "src/net/p2play_embedded\\.cpp$")
+    list(FILTER PPLAY_SRC EXCLUDE REGEX "src/filer/p2play_dialog_workflow\\.cpp$")
+    list(APPEND PPLAY_SRC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/net/p2play_disabled.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/filer/p2play_dialog_disabled.cpp
+    )
+endif ()
+
 # includes
 set(PPLAY_INC
         src
@@ -152,6 +165,9 @@ set(PPLAY_CFLAGS
         #-DM_PI=3.14159265358979323846
         #-DM_SQRT2=1.41421356237309504880
     )
+if (OPTION_P2PLAY)
+    list(APPEND PPLAY_CFLAGS -DPPLAY_ENABLE_P2PLAY)
+endif ()
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     list(APPEND PPLAY_CFLAGS -Wall -Wextra -Wpedantic)
 endif ()
@@ -173,8 +189,10 @@ set(PPLAY_LDFLAGS
 if (PLATFORM_SWITCH)
     list(APPEND PPLAY_SRC
             ${CMAKE_CURRENT_SOURCE_DIR}/src/switch/crashlog.cpp
-            ${P2PLAY_EMBEDDED_SOURCE_DIR}/compat/switch/switch_compat.c
         )
+    if (OPTION_P2PLAY)
+        list(APPEND PPLAY_SRC ${P2PLAY_EMBEDDED_SOURCE_DIR}/compat/switch/switch_compat.c)
+    endif ()
     #####################
     # SWITCH PLATORM
     #####################
@@ -291,22 +309,24 @@ endif ()
 #####################
 # Embedded P2Play core: static library only (p2playd is never built into pPlay).
 #####################
-if (P2PLAY_EMBEDDED_SOURCE_DIR STREQUAL "")
-    message(FATAL_ERROR "Prepare the pinned P2Play core first: ci/prepare-p2play-embedded.sh")
-endif ()
-if (NOT EXISTS "${P2PLAY_EMBEDDED_SOURCE_DIR}/src/core/p2play.h")
-    message(FATAL_ERROR "P2PLAY_EMBEDDED_SOURCE_DIR does not contain the P2Play core")
-endif ()
-if (NOT EXISTS "${P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR}/boost/version.hpp")
-    message(FATAL_ERROR "P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR must point to patched Boost headers")
-endif ()
-set(BOOST_INCLUDE_DIR "${P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR}" CACHE PATH "" FORCE)
-set(P2P_EMBEDDED_ONLY ON CACHE BOOL "Build only p2play_core for embedding in another application" FORCE)
-add_subdirectory("${P2PLAY_EMBEDDED_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/p2play-core" EXCLUDE_FROM_ALL)
+if (OPTION_P2PLAY)
+    if (P2PLAY_EMBEDDED_SOURCE_DIR STREQUAL "")
+        message(FATAL_ERROR "OPTION_P2PLAY=ON requires ci/prepare-p2play-embedded.sh")
+    endif ()
+    if (NOT EXISTS "${P2PLAY_EMBEDDED_SOURCE_DIR}/src/core/p2play.h")
+        message(FATAL_ERROR "P2PLAY_EMBEDDED_SOURCE_DIR does not contain the P2Play core")
+    endif ()
+    if (NOT EXISTS "${P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR}/boost/version.hpp")
+        message(FATAL_ERROR "P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR must point to patched Boost headers")
+    endif ()
+    set(BOOST_INCLUDE_DIR "${P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR}" CACHE PATH "" FORCE)
+    set(P2P_EMBEDDED_ONLY ON CACHE BOOL "Build only p2play_core for embedding in another application" FORCE)
+    add_subdirectory("${P2PLAY_EMBEDDED_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/p2play-core" EXCLUDE_FROM_ALL)
 
-if (PLATFORM_SWITCH)
-    # The Switch executable is a PIE; its embedded static libraries must be PIC.
-    set_target_properties(p2play_core torrent-rasterbar PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    if (PLATFORM_SWITCH)
+        # The Switch executable is a PIE; its embedded static libraries must be PIC.
+        set_target_properties(p2play_core torrent-rasterbar PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    endif ()
 endif ()
 
 #####################
@@ -348,7 +368,9 @@ if (PLATFORM_ANDROID)
     target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "LINKER:-z,max-page-size=16384")
 endif ()
 target_link_libraries(${CMAKE_PROJECT_NAME} cross2d ${PPLAY_LDFLAGS} ${PLATFORM_LIBS})
-target_link_libraries(${CMAKE_PROJECT_NAME} p2play_core)
+if (OPTION_P2PLAY)
+    target_link_libraries(${CMAKE_PROJECT_NAME} p2play_core)
+endif ()
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE 
     APP_VERSION="${APP_VERSION}"
     APP_VERSION_FULL="${APP_VERSION_FULL}"

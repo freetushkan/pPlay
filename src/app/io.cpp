@@ -92,7 +92,11 @@ bool Io::waitUntilEmbeddedReady(int timeoutSeconds) {
 }
 
 const std::vector<std::string> &Io::networkTypeNames() {
+#ifdef PPLAY_ENABLE_P2PLAY
     static const std::vector<std::string> names = {"TorrServer", "Samba", "FTP", "HTTP", "WebDAV", "DLNA", "P2Play"};
+#else
+    static const std::vector<std::string> names = {"TorrServer", "Samba", "FTP", "HTTP", "WebDAV", "DLNA"};
+#endif
     return names;
 }
 
@@ -225,6 +229,12 @@ std::vector<c2d::Io::File> Io::list(const DeviceType &type, const std::string &p
                             "Io::Local path=" + path + " entries=" + std::to_string(files.size()));
         return files;
     }
+#ifndef PPLAY_ENABLE_P2PLAY
+    if (type == DeviceType::P2Play) {
+        if (error != nullptr) *error = "P2Play support is disabled in this build";
+        return files;
+    }
+#endif
     std::string failed;
     if (type == DeviceType::Http || type == DeviceType::WebDav) {
         files = type == DeviceType::Http ? Http::listIndex(path, timeout, &failed)
@@ -235,11 +245,15 @@ std::vector<c2d::Io::File> Io::list(const DeviceType &type, const std::string &p
                             "Io::" + networkTypeName(getNetworkType(path)) + " path=" + path
                                     + " entries=" + std::to_string(files.size()));
     } else if (type == DeviceType::P2Play) {
+#ifndef PPLAY_ENABLE_P2PLAY
+        failed = "P2Play support is disabled in this build";
+#else
         if (isEmbeddedNetwork(path) && !waitUntilEmbeddedReady(timeout)) {
             failed = "Embedded P2Play did not become ready; check the owner password and server settings";
         } else {
             files = pplay::P2Play::getDirList(path, timeout, &failed);
         }
+#endif
         pplay::Utility::log(pplay::Utility::LogLevel::Info,
                             "Io::P2Play path=" + path + " entries=" + std::to_string(files.size()));
     } else if (type == DeviceType::Ftp) {
@@ -485,10 +499,15 @@ bool Io::tlsVerify(const std::string &url, const std::string &context) {
 }
 
 bool Io::isEmbeddedNetwork(const std::string &path) {
+#ifndef PPLAY_ENABLE_P2PLAY
+    (void) path;
+    return false;
+#else
     const int index = findNetwork(path, false);
     return index > 0 &&
            parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(index))->getString()) == NetworkType::P2Play &&
            config->getOption(PPLAYConfig::networkInstanceOption(index))->getString() == "Built-in";
+#endif
 }
 
 int Io::networkSync(const std::string &root) {
