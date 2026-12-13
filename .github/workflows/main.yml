@@ -864,6 +864,8 @@ jobs:
           /tmp/pplay-focus-navigator
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/ui tests/scroll_state.cpp -o /tmp/pplay-scroll-state
           /tmp/pplay-scroll-state
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/ui tests/dialog_scroll_layout.cpp -o /tmp/pplay-dialog-scroll-layout
+          /tmp/pplay-dialog-scroll-layout
 
       - name: Build AppImage
         run: |
