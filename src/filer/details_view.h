@@ -104,7 +104,8 @@ public:
     bool isAtTop() const { return scrollState.offset() <= 0.5f; }
 
     void setFocused(bool focused);
-    void setPanelRect(const c2d::FloatRect &rect);
+    void setPanelRect(const c2d::FloatRect &rect, bool reflow);
+
 
     struct ContextAction {
         Action action = Action::None;
@@ -146,6 +147,8 @@ private:
     void hidePoster();
 
     void layout();
+
+    void updateViewport();
 
     void scrollBy(float delta);
 

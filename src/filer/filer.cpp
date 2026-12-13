@@ -1976,6 +1976,7 @@ void Filer::setDetailsPanelFocus(bool focused) {
 
 void Filer::updateDetailsPanel() {
     if (details == nullptr || detailsCard == nullptr) return;
+    bool tweenFinished = false;
     if (detailsPanelTweening) {
         const float t = std::min(1.0f, detailsPanelTweenClock.getElapsedTime().asSeconds() / 0.30f);
         const float eased = t * t * (3.0f - 2.0f * t);
@@ -1984,6 +1985,7 @@ void Filer::updateDetailsPanel() {
         detailsPanelScrimAlpha = detailsPanelFromAlpha + (detailsPanelTargetAlpha - detailsPanelFromAlpha) * eased;
         if (t >= 1.0f) {
             detailsPanelTweening = false;
+            tweenFinished = true;
             detailsPanelWidth = detailsPanelTargetWidth;
             detailsPanelX = detailsPanelTargetX;
             detailsPanelScrimAlpha = detailsPanelTargetAlpha;
@@ -1993,9 +1995,14 @@ void Filer::updateDetailsPanel() {
     detailsCard->setPosition(detailsPanelX + detailsPanelInset, detailsPanelCrumbHeight);
     detailsCard->setSize(std::max(1.0f, detailsPanelWidth - 2.0f * detailsPanelInset),
                          std::max(1.0f, detailsPanelCardHeight));
-    if (std::fabs(detailsPanelAppliedWidth - detailsPanelWidth) > 0.25f ||
-        std::fabs(detailsPanelAppliedX - detailsPanelX) > 0.25f) {
-        details->setPanelRect({detailsPanelX, detailsPanelCrumbHeight, detailsPanelWidth, detailsPanelHeight});
+    const bool rectChanged = std::fabs(detailsPanelAppliedWidth - detailsPanelWidth) > 0.25f ||
+                             std::fabs(detailsPanelAppliedX - detailsPanelX) > 0.25f;
+    if (rectChanged || tweenFinished) {
+        // Update only the clip viewport during the tween. Rewrapping the entire
+        // details text every frame can create extreme CPU and memory pressure
+        // on consoles; rebuild it once, at the final panel width.
+        details->setPanelRect({detailsPanelX, detailsPanelCrumbHeight, detailsPanelWidth, detailsPanelHeight},
+                              !detailsPanelTweening);
         detailsPanelAppliedWidth = detailsPanelWidth;
         detailsPanelAppliedX = detailsPanelX;
     }

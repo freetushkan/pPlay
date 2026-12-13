@@ -786,13 +786,16 @@ DetailsView::Action DetailsView::onPointerUp(const Vector2f &) {
     return Action::None;
 }
 
-void DetailsView::setPanelRect(const FloatRect &rect) {
+void DetailsView::setPanelRect(const FloatRect &rect, bool reflow) {
     setPosition(rect.left, rect.top);
     setSize(rect.width, rect.height);
-    // The panel width changes during the expansion tween. Reflow the title,
-    // poster and details text with the new geometry instead of leaving the
-    // old narrow layout visible until the next file/scroll interaction.
-    layout();
+    // Keep the clipping viewport in sync while the panel moves, but defer text
+    // wrapping and glyph-geometry rebuilds until the tween has finished.
+    if (reflow) {
+        layout();
+    } else {
+        updateViewport();
+    }
 }
 
 void DetailsView::setFocused(bool value) {
@@ -1141,22 +1144,27 @@ void DetailsView::hidePoster() {
     layout();
 }
 
-void DetailsView::layout() {
-    Vector2f scaling = main->getScaling();
-    float margin = MARGIN * scaling.x;
-    // the clock is over the panel (the path line)
-    float top = MARGIN * scaling.y;
-    float width = getSize().x - margin * 2;
-    float gap = margin / 2;
+void DetailsView::updateViewport() {
+    const Vector2f scaling = main->getScaling();
+    const float margin = MARGIN * scaling.x;
+    const float top = MARGIN * scaling.y;
 
-    // Keep the details controls at a stable bottom inset; the movable player
-    // miniature no longer reserves a dynamic strip in this panel.
+    // The viewport and its clipping bounds are cheap to update every frame;
+    // the text layout itself is deliberately not part of this operation.
     const float limit = main->getSize().y - margin - getPosition().y;
     const float viewHeight = std::max(1.0f, limit - top);
-    // clipped at the panel edge, the top margin scrolls with the content
     contentTop = top;
     view->setPosition(0, 0);
     view->setSize(getSize().x, viewHeight + top);
+    content->setSize(getSize().x, contentHeight);
+    updateScroll();
+}
+
+void DetailsView::layout() {
+    const float margin = MARGIN * main->getScaling().x;
+    const float width = getSize().x - margin * 2;
+    const float gap = margin / 2;
+    updateViewport();
 
     // title, the poster with the details right of it (narrow) or below
     float y = 0;
