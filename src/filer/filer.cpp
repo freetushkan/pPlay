@@ -1775,8 +1775,9 @@ void Filer::onUpdate() {
             run(DetailsView::Action::ContextMenu);
         }
     }
-    applyP2PlayManageListsRefresh();
     const bool playerFullscreen = main->getPlayer()->isFullscreen();
+#ifdef PPLAY_ENABLE_P2PLAY
+    applyP2PlayManageListsRefresh();
     if (playerWasFullscreen && !playerFullscreen && pplay::P2Play::isHistoryPath(path)) {
         const std::string selectedPath = getSelection().path;
         const int previousIndex = item_index;
@@ -1815,6 +1816,7 @@ void Filer::onUpdate() {
                                 "Filer: cannot start P2Play activity refresh: " + std::string(error.what()));
         }
     }
+#endif
 
     if (fadeDirection != 0) {
         float step = std::min(0.1f, fadeClock.restart().asSeconds()) * 255 / 0.5f;
