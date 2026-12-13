@@ -789,6 +789,10 @@ DetailsView::Action DetailsView::onPointerUp(const Vector2f &) {
 void DetailsView::setPanelRect(const FloatRect &rect) {
     setPosition(rect.left, rect.top);
     setSize(rect.width, rect.height);
+    // The panel width changes during the expansion tween. Reflow the title,
+    // poster and details text with the new geometry instead of leaving the
+    // old narrow layout visible until the next file/scroll interaction.
+    layout();
 }
 
 void DetailsView::setFocused(bool value) {
