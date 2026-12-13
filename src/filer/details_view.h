@@ -113,6 +113,7 @@ public:
     void onPointerMove(const c2d::Vector2f &position);
     Action onPointerUp(const c2d::Vector2f &position);
     void cancelPointer();
+    bool scrollWheelAt(const c2d::Vector2f &position, int vertical);
 
     void onUpdate() override;
 

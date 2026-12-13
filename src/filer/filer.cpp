@@ -380,6 +380,29 @@ void Filer::setSelection(int index) {
     main->syncLastLocation();
 }
 
+bool Filer::scrollWheelAt(const Vector2f &position, int vertical, int horizontal) {
+    if (!isVisible() || vertical == 0 || main->getMenuMain()->isMenuVisible() ||
+        main->getPlayer()->isFullscreen()) return false;
+    const auto pointer = pplay::PointerTransform::fromParent(position).child(*this);
+    if (pointer.child(*details).contains(*details)) {
+        if (details->scrollWheelAt(position, vertical)) return true;
+        return false;
+    }
+    if (!pointer.child(*list).contains(list->getLocalBounds())) return false;
+    mutex->lock();
+    const int count = static_cast<int>(files.size());
+    const int oldIndex = item_index;
+    const int oldTop = top;
+    const float oldOffset = scrollOffset;
+    pointerStartRow = item_index - top;
+    mutex->unlock();
+    if (count <= item_max) return false;
+    scrollList(-static_cast<float>(vertical) * item_height * 3.0f);
+    const bool changed = oldIndex != item_index || oldTop != top || std::fabs(oldOffset - scrollOffset) > 0.1f;
+    if (changed) setSelection(item_index);
+    return changed;
+}
+
 void Filer::scrollList(float delta) {
     if (delta == 0.0f) {
         return;

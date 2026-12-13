@@ -51,6 +51,7 @@ public:
 
     virtual std::vector<MediaFile> getFilesSnapshot() const;
     virtual bool selectByPath(const std::string &targetPath);
+    bool scrollWheelAt(const c2d::Vector2f &position, int vertical, int horizontal);
 
     // Copy the current listing and focus state into a freshly constructed filer
     // after the interface scale changes.

@@ -18,6 +18,7 @@ namespace pplay::InputMap {
         PointerContext = BIT(0),
         PointerUp = BIT(22),
         PointerDown = BIT(23),
+        PointerWheel = BIT(21),
         PlayPause = BIT(24),
         Stop = BIT(25),
         Next = BIT(26),
@@ -65,6 +66,7 @@ namespace pplay::InputMap {
     c2d::Vector2f pointerPosition();
     bool takePointerUp(c2d::Vector2f *position);
     bool takePointerContext(c2d::Vector2f *position);
+    bool takePointerWheel(c2d::Vector2f *position, int *vertical, int *horizontal);
 
     // auto repeat (ms): first repeat, then three speeds by hold time
 #define REPEAT_DELAY 500

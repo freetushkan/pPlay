@@ -94,6 +94,7 @@ public:
 
     static const std::vector<Dialog *> &all();
     static bool routeInput(c2d::Input::Player *players);
+    static bool routeWheel(const c2d::Vector2f &position, int vertical, int horizontal);
     static bool anyVisible();
 
     bool onInput(c2d::Input::Player *players) override;
@@ -148,6 +149,8 @@ private:
     void scrollContent(float delta);
     void jumpToEnd();
     void ensureSelectionVisible();
+    void updateBodyRows();
+    bool scrollWheelAt(const c2d::Vector2f &position, int vertical, int horizontal);
     void moveSelection(int direction);
     void moveSelection(int direction, TextInputNextFocused target);
     void applySliderValue(RowView &row, float value, bool commit);

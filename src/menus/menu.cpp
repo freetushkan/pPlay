@@ -94,6 +94,34 @@ bool Menu::routeInput(c2d::Input::Player *players) {
     return false;
 }
 
+bool Menu::routeWheel(const Vector2f &position, int vertical, int horizontal) {
+    auto &menus = menuRegistry();
+    for (auto it = menus.rbegin(); it != menus.rend(); ++it) {
+        Menu *menu = *it;
+        if (menu == nullptr || !menu->isVisible()) continue;
+        const auto pointer = pplay::PointerTransform::fromParent(position).child(*menu);
+        if (pointer.contains(*menu)) return menu->scrollWheelAt(position, vertical, horizontal);
+    }
+    return false;
+}
+
+bool Menu::scrollWheelAt(const Vector2f &position, int vertical, int horizontal) {
+    if (vertical == 0 || topButtonCount() <= visibleSlots()) return false;
+    const auto pointer = pplay::PointerTransform::fromParent(position).child(*this);
+    if (!pointer.contains(*this)) return false;
+    const Vector2f local = pointer.localPosition();
+    if (local.y < menuTop() || local.y >= menuBottom()) return false;
+    const float height = itemHeight();
+    const float previous = scrollOffset;
+    const float maximum = static_cast<float>(std::max(0, topButtonCount() - visibleSlots())) * height;
+    scrollOffset = std::max(0.0f, std::min(maximum,
+        scrollOffset - static_cast<float>(vertical) * height * 3.0f));
+    if (std::fabs(scrollOffset - previous) < 0.1f) return false;
+    updateScroll();
+    updateFocusHighlight();
+    return true;
+}
+
 bool Menu::hasActiveSelectionPress() {
     for (Menu *menu : menuRegistry()) {
         if (menu != nullptr && menu->selectionPress.active) return true;

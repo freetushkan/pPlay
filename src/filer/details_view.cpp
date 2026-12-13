@@ -1166,6 +1166,17 @@ void DetailsView::layout() {
     scrollBy(0);
 }
 
+bool DetailsView::scrollWheelAt(const Vector2f &position, int vertical) {
+    if (vertical == 0 || view == nullptr || !view->isVisible()) return false;
+    const auto pointer = pplay::PointerTransform::fromParent(position).child(*this);
+    if (!pointer.child(*view).contains(*view)) return false;
+    scrollState.configure(contentHeight, view->getSize().y - contentTop);
+    if (!scrollState.canScroll(1.0f)) return false;
+    const float previous = scrollState.offset();
+    scrollBy(-static_cast<float>(vertical) * std::max(24.0f, 3.0f * main->getFontSize(Main::FontSize::Medium)));
+    return std::fabs(scrollState.offset() - previous) > 0.1f;
+}
+
 void DetailsView::scrollBy(float delta) {
     scrollState.configure(contentHeight, view->getSize().y - contentTop);
     scrollState.scrollBy(delta);

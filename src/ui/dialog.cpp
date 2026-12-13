@@ -157,6 +157,38 @@ bool Dialog::routeInput(Input::Player *players) {
     return false;
 }
 
+bool Dialog::routeWheel(const Vector2f &position, int vertical, int horizontal) {
+    auto &dialogs = dialogRegistry();
+    for (auto it = dialogs.rbegin(); it != dialogs.rend(); ++it) {
+        Dialog *dialog = *it;
+        if (dialog != nullptr && dialog->isVisible()) {
+            return dialog->scrollWheelAt(position, vertical, horizontal);
+        }
+    }
+    return false;
+}
+
+bool Dialog::scrollWheelAt(const Vector2f &position, int vertical, int horizontal) {
+    if (vertical == 0 && horizontal == 0) return false;
+    const auto pointer = pplay::PointerTransform::fromParent(position).child(*this);
+    if (!pointer.contains(*this)) return false;
+    if (vertical != 0 && !contentViews.empty() && pointer.child(*contentClip).contains(*contentClip)) {
+        const float before = contentScrollState.offset();
+        scrollContent(-static_cast<float>(vertical) * std::max(1.0f, rowHeight + rowGap) * 3.0f);
+        return std::fabs(contentScrollState.offset() - before) > 0.1f;
+    }
+    const Vector2f local = pointer.localPosition();
+    if (vertical == 0 || bodyRowCount <= visibleSlots ||
+        local.y < bodyTop || local.y >= bodyBottom ||
+        local.x < dialogLeft || local.x >= dialogLeft + dialogWidth) return false;
+    const float previous = scrollOffset;
+    const float maximum = static_cast<float>(std::max(0, bodyRowCount - visibleSlots));
+    scrollOffset = std::max(0.0f, std::min(maximum, scrollOffset - static_cast<float>(vertical) * 3.0f));
+    if (std::fabs(scrollOffset - previous) < 0.1f) return false;
+    updateBodyRows();
+    return true;
+}
+
 bool Dialog::anyVisible() {
     const auto &dialogs = dialogRegistry();
     return std::any_of(dialogs.begin(), dialogs.end(),
@@ -1046,6 +1078,10 @@ void Dialog::ensureSelectionVisible() {
         scrollOffset = static_cast<float>(slot - visibleSlots + 1);
     scrollOffset = std::max(0.0f, std::min(scrollOffset,
         static_cast<float>(std::max(0, bodyRowCount - visibleSlots))));
+    updateBodyRows();
+}
+
+void Dialog::updateBodyRows() {
     const float step = rowHeight + rowGap;
     for (auto &row : rows) {
         if (row.bodySlot < 0) continue;
@@ -1362,20 +1398,7 @@ bool Dialog::onInput(Input::Player *players) {
                 scrollOffset = std::max(0.0f, std::min(
                     static_cast<float>(std::max(0, bodyRowCount - visibleSlots)),
                     scrollOffset - dy / step));
-                const float rowStep = rowHeight + rowGap;
-                for (auto &row : rows) {
-                    if (row.bodySlot < 0) continue;
-                    const float y = bodyTop + (static_cast<float>(row.bodySlot) - scrollOffset) * rowStep;
-                    positionRow(row, row.layoutX, y, row.layoutWidth);
-                    const bool visible = pplay::DialogScrollLayout::fullyVisible(
-                        y, rowHeight, bodyTop, bodyBottom);
-                    if (row.background != nullptr) row.background->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
-                    row.button->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
-                    if (row.shortcutIcon != nullptr) row.shortcutIcon->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
-                    if (row.input != nullptr) row.input->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
-                    for (auto *line : row.labelLines) line->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
-                    if (row.valueText != nullptr) row.valueText->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
-                }
+                updateBodyRows();
             }
             pointerLast = point;
         }

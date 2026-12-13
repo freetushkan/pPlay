@@ -514,6 +514,34 @@ bool Main::onInput(c2d::Input::Player *players) {
     // Keyboard/controller actions and explicit pointer-context gestures are
     // queued by InputMap and injected into the shared player stream.
     players[0].buttons |= pplay::InputMap::takePending();
+    if (players[0].buttons & pplay::InputMap::PointerWheel) {
+        Vector2f wheelPosition;
+        int vertical = 0, horizontal = 0;
+        if (pplay::InputMap::takePointerWheel(&wheelPosition, &vertical, &horizontal)) {
+            wheelPosition = pplay::DesktopWindow::mapPointer(wheelPosition);
+#ifdef __ANDROID__
+            if (androidGlobalMarginsApplied) {
+                wheelPosition.x = pplay::SafeArea::toLogicalX(
+                    wheelPosition.x, {horizontalInsets.x, getSize().x});
+            }
+#endif
+            bool handled = false;
+            if (Dialog::anyVisible()) {
+                handled = Dialog::routeWheel(wheelPosition, vertical, horizontal);
+            } else {
+                handled = Menu::routeWheel(wheelPosition, vertical, horizontal);
+                if (!handled && filer != nullptr)
+                    handled = filer->scrollWheelAt(wheelPosition, vertical, horizontal);
+            }
+            players[0].buttons &= ~pplay::InputMap::PointerWheel;
+            if (!handled) {
+                if (vertical != 0)
+                    players[0].buttons |= vertical > 0 ? Input::Up : Input::Down;
+                if (horizontal != 0)
+                    players[0].buttons |= horizontal > 0 ? Input::Right : Input::Left;
+            }
+        }
+    }
     if (players[0].buttons & pplay::InputMap::PointerContext) {
         pplay::InputMap::takePointerContext(&players[0].touch);
     }
