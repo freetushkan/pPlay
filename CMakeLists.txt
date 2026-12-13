@@ -129,14 +129,8 @@ file(GLOB PPLAY_SRC
 # The network client, embedded host and interactive Filer workflows are excluded
 # from release builds unless P2Play is explicitly enabled.
 if (NOT OPTION_P2PLAY)
-    list(FILTER PPLAY_SRC EXCLUDE REGEX "src/net/p2play\\.cpp$")
-    list(FILTER PPLAY_SRC EXCLUDE REGEX "src/net/p2play_embedded\\.cpp$")
-    list(FILTER PPLAY_SRC EXCLUDE REGEX "src/filer/p2play_dialog_workflow\\.cpp$")
-    list(FILTER PPLAY_SRC EXCLUDE REGEX "src/filer/p2play_dialog\\.cpp$")
-    list(APPEND PPLAY_SRC
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/net/p2play_disabled.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/filer/p2play_dialog_disabled.cpp
-    )
+    list(FILTER PPLAY_SRC EXCLUDE REGEX "src/net/p2play.*\\.cpp$")
+    list(FILTER PPLAY_SRC EXCLUDE REGEX "src/filer/p2play_dialog.*\\.cpp$")
 endif ()
 
 # includes

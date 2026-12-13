@@ -201,8 +201,10 @@ public:
 
 private:
 
+#ifdef PPLAY_ENABLE_P2PLAY
     // A built-in P2Play module selected at startup is restored after its worker is ready.
     bool startupP2PlayRestorePending = false;
+#endif
 
     // the sleep timer (PS5) ran out, until a key
     bool sleepAsked = false;

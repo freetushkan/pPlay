@@ -19,7 +19,9 @@
 #include "saved.h"
 #include "folder_marks.h"
 #include "torrserve.h"
+#ifdef PPLAY_ENABLE_P2PLAY
 #include "p2play.h"
+#endif
 #include "playlists.h"
 #include "menu_main_items.h"
 #include "i18n.h"
@@ -449,7 +451,9 @@ void Main::applyConfig() {
     static bool accessApplied = false;
     if (accessApplied && access != appliedAccess) {
         pplay::TorrServe::forgetFailures();
+#ifdef PPLAY_ENABLE_P2PLAY
         pplay::P2Play::forgetFailures();
+#endif
         if (filer != nullptr) {
             filer->refresh();
         }
@@ -653,6 +657,7 @@ void Main::onUpdate() {
     bool held = oldKeys != 0 && heldMs >= REPEAT_DELAY / 2;
 
     player->updateFrame();
+#ifdef PPLAY_ENABLE_P2PLAY
     const bool embeddedChanged = pplayIo->updateEmbedded();
     if (startupP2PlayRestorePending) {
         if (embeddedChanged && pplayIo->embeddedReady()) {
@@ -665,6 +670,7 @@ void Main::onUpdate() {
                        pplay::Io::NetworkType::P2PlayEmbedded) {
         filer->refresh();
     }
+#endif
 
     // the TorrServer marks asked for a while: shown (not over a full screen video), kept while
     // it lasts
@@ -720,12 +726,16 @@ void Main::onUpdate() {
         std::string name, url = pplay::Platform::takeViewed(&name);
         if (!url.empty()) {
             pplay::Utility::log(pplay::Utility::LogLevel::Info, "Main: opened from another app: " + url);
+#ifdef PPLAY_ENABLE_P2PLAY
             if (url.rfind("torrs://", 0) == 0 || url.rfind("magnet:", 0) == 0)
                 filer->openP2PlayLink(url, name);
             else if (url.rfind("pplay://network", 0) == 0)
                 menu_main->importNetworkLink(url);
             else
                 openLink(url, name);
+#else
+            openLink(url, name);
+#endif
         }
         // media session: updated on state change or a seek
         static std::string lastTitle;

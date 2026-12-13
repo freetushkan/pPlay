@@ -12,7 +12,9 @@
 #include "platform.h"
 #include "pplay_config.h"
 #include "io.h"
+#ifdef PPLAY_ENABLE_P2PLAY
 #include "p2play.h"
+#endif
 
 using namespace c2d;
 using namespace pplay;
@@ -29,9 +31,8 @@ static std::string networkModuleName(int index) {
     return "NETWORK" + std::to_string(index);
 }
 
+#ifdef PPLAY_ENABLE_P2PLAY
 static std::string p2playRestoreLocation(const std::string &root, const std::string &sourcePath) {
-    // A media file is not a stable Filer location. Resolve it to its owning torrent
-    // folder, then reject History, catalog and transient action directories.
     const std::string path = pplay::P2Play::directoryForRestore(sourcePath);
     if (!pplay::P2Play::isLibraryListingPath(path) &&
         !pplay::P2Play::isLibraryDirectoryPath(path)) {
@@ -39,18 +40,19 @@ static std::string p2playRestoreLocation(const std::string &root, const std::str
     }
     return path;
 }
+#endif
 
 void Main::showLast(bool showWaitOverlay) {
     setCurrentModuleIndex(parseNetworkModule(config->getOption(OPT_LAST_MODULE)->getString(), config->getNetworkCount()));
+#ifdef PPLAY_ENABLE_P2PLAY
     if (!showWaitOverlay && currentModuleIndex > 0) {
         const std::string networkRoot = config->getOption(PPLAYConfig::networkOption(currentModuleIndex))->getString();
         if (pplayIo->isEmbeddedNetwork(networkRoot) && !pplayIo->embeddedReady()) {
-            // Let the first frame render while the embedded core starts. The listing
-            // and any saved playback session are restored when onUpdate sees it ready.
             startupP2PlayRestorePending = true;
             return;
         }
     }
+#endif
 #ifdef __SWITCH__
     if (config->getOption(OPT_LAST_MODULE)->getString() == "USB") {
         show(MenuType::Usb, showWaitOverlay);
@@ -69,7 +71,9 @@ void Main::showLast(bool showWaitOverlay) {
 }
 
 void Main::show(MenuType type, bool showWaitOverlay) {
+#ifdef PPLAY_ENABLE_P2PLAY
     if (showWaitOverlay) startupP2PlayRestorePending = false;
+#endif
     if (player->getMpv()->isStopped() && player->isFullscreen()) {
         player->setFullscreen(false);
     }
@@ -178,18 +182,24 @@ void Main::show(MenuType type, bool showWaitOverlay) {
         std::string root = Paths::ensureTrailingSlash(network);
         const char *lastOption = PPLAYConfig::networkLastOption(currentModuleIndex);
         std::string path = config->getOption(lastOption)->getString();
+#ifdef PPLAY_ENABLE_P2PLAY
         const auto networkType = pplayIo->getNetworkType(root);
         const bool p2playNetwork = networkType == pplay::Io::NetworkType::P2Play ||
                                    networkType == pplay::Io::NetworkType::P2PlayEmbedded;
+#endif
         if (pplayIo->getDeviceType(path) == pplay::Io::DeviceType::Local ||
             !c2d::Utility::startWith(path, root) || path.empty()) {
             path = root;
         }
+#ifdef PPLAY_ENABLE_P2PLAY
         if (p2playNetwork) {
             path = p2playRestoreLocation(root, path);
             config->getOption(lastOption)->setString(path);
         }
         std::string dirPath = p2playNetwork ? path : std::string();
+#else
+        std::string dirPath;
+#endif
         if (dirPath.empty()) dirPath = Paths::extractDirPath(path);
         if (!filer->getDir(dirPath, showWaitOverlay)) {
             if (!filer->getDir(root, showWaitOverlay)) {
@@ -318,12 +328,16 @@ void Main::keepSession() {
                 config->getOption(OPT_LAST_MODULE)->setString(networkModuleName(module));
                 const std::string networkRoot = Paths::ensureTrailingSlash(
                     config->getOption(PPLAYConfig::networkOption(module))->getString());
+#ifdef PPLAY_ENABLE_P2PLAY
                 const auto networkType = pplayIo->getNetworkType(networkRoot);
                 const bool p2playNetwork = networkType == pplay::Io::NetworkType::P2Play ||
                                            networkType == pplay::Io::NetworkType::P2PlayEmbedded;
                 const std::string lastLocation = p2playNetwork
                     ? p2playRestoreLocation(networkRoot, path) : path;
                 config->getOption(PPLAYConfig::networkLastOption(module))->setString(lastLocation);
+#else
+                config->getOption(PPLAYConfig::networkLastOption(module))->setString(path);
+#endif
             } else if (module == MODULE_SAVED) {
                 config->getOption(OPT_LAST_MODULE)->setString("SAVED");
                 config->getOption(OPT_LAST_SAVED_PATH)->setString(path);
@@ -338,7 +352,9 @@ void Main::keepSession() {
 }
 
 void Main::restoreSession(bool showWaitOverlay) {
+#ifdef PPLAY_ENABLE_P2PLAY
     if (startupP2PlayRestorePending && !showWaitOverlay) return;
+#endif
     std::string session = config->getOption(OPT_REST_SESSION)->getString();
     if (session.size() < 3) {
         return;
@@ -364,9 +380,11 @@ void Main::restoreSession(bool showWaitOverlay) {
     bool away = filer->getSelection().path != path;
     if (away) {
         setCurrentModuleIndex(moduleOf(path));
-        std::string resumeDir = pplay::Io::get()->getDeviceType(path) == pplay::Io::DeviceType::P2Play
-                                    ? pplay::P2Play::libraryDirectoryForFile(path)
-                                    : std::string();
+        std::string resumeDir;
+#ifdef PPLAY_ENABLE_P2PLAY
+        if (pplay::Io::get()->getDeviceType(path) == pplay::Io::DeviceType::P2Play)
+            resumeDir = pplay::P2Play::libraryDirectoryForFile(path);
+#endif
         if (resumeDir.empty()) resumeDir = Paths::extractDirPath(path);
         if (filer->getDir(resumeDir, showWaitOverlay)) {
             filer->selectByPath(path);
@@ -402,8 +420,8 @@ void Main::syncLastLocation() {
     if (currentModuleIndex == 0) return;
     MediaFile selected = filer->getSelection();
     std::string selectedPath = selected.path.empty() ? filer->getPath() + "/.." : selected.path;
-    // P2Play stores only the native library location. Every other virtual catalog
-    // (and temporary local file-picker path) collapses to the configured server root.
+    const std::string currentPath = filer->getPath();
+#ifdef PPLAY_ENABLE_P2PLAY
     bool p2playNetwork = false;
     std::string p2playRoot;
     if (currentModuleIndex > 0) {
@@ -413,12 +431,14 @@ void Main::syncLastLocation() {
         p2playNetwork = type == pplay::Io::NetworkType::P2Play ||
                         type == pplay::Io::NetworkType::P2PlayEmbedded;
     }
-    const std::string currentPath = filer->getPath();
     const bool keepLibraryLocation = p2playNetwork &&
         (pplay::P2Play::isLibraryListingPath(currentPath) ||
          pplay::P2Play::isLibraryDirectoryPath(currentPath));
     std::string path = Paths::normalizePath(
         p2playNetwork ? (keepLibraryLocation ? currentPath : p2playRoot) : selectedPath);
+#else
+    std::string path = Paths::normalizePath(selectedPath);
+#endif
 
     if (currentModuleIndex > 0) {
         pplay::Utility::log(
