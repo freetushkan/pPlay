@@ -2,6 +2,7 @@
 #define PPLAY_TORRSERVE_PLAYBACK_STATS_H
 
 #include <cmath>
+#include <utility>
 
 #include <json.hpp>
 

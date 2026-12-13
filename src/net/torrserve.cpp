@@ -23,6 +23,7 @@
 #include "io.h"
 #include "net_http.h"
 #include "torrserve.h"
+#include "torrserve_playback_stats.h"
 #include "dlna.h"
 #include "i18n.h"
 #include "saved.h"
