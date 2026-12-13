@@ -105,6 +105,16 @@ bool Menu::routeWheel(const Vector2f &position, int vertical, int horizontal) {
     return false;
 }
 
+bool Menu::pointerOverVisibleMenu(const Vector2f &position) {
+    auto &menus = menuRegistry();
+    for (auto it = menus.rbegin(); it != menus.rend(); ++it) {
+        Menu *menu = *it;
+        if (menu == nullptr || !menu->isVisible()) continue;
+        if (pplay::PointerTransform::fromParent(position).child(*menu).contains(*menu)) return true;
+    }
+    return false;
+}
+
 bool Menu::scrollWheelAt(const Vector2f &position, int vertical, int horizontal) {
     if (vertical == 0 || topButtonCount() <= visibleSlots()) return false;
     const auto pointer = pplay::PointerTransform::fromParent(position).child(*this);

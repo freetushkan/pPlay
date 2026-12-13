@@ -29,6 +29,7 @@ public:
     // Route input to the topmost visible menu before the player or filer can consume it.
     static bool routeInput(c2d::Input::Player *players);
     static bool routeWheel(const c2d::Vector2f &position, int vertical, int horizontal);
+    static bool pointerOverVisibleMenu(const c2d::Vector2f &position);
     static bool hasActiveSelectionPress();
 
     void reset();

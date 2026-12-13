@@ -529,8 +529,9 @@ bool Main::onInput(c2d::Input::Player *players) {
             if (Dialog::anyVisible()) {
                 handled = Dialog::routeWheel(wheelPosition, vertical, horizontal);
             } else {
+                const bool overMenu = Menu::pointerOverVisibleMenu(wheelPosition);
                 handled = Menu::routeWheel(wheelPosition, vertical, horizontal);
-                if (!handled && filer != nullptr)
+                if (!handled && !overMenu && filer != nullptr)
                     handled = filer->scrollWheelAt(wheelPosition, vertical, horizontal);
             }
             players[0].buttons &= ~pplay::InputMap::PointerWheel;
