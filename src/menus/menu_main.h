@@ -52,7 +52,9 @@ public:
 
     void showNetworkUsers(int index, const std::string &select = "");
     void showNetworkUserDetails(int index, const std::string &userId);
+#ifdef PPLAY_ENABLE_P2PLAY
     bool importNetworkLink(const std::string &url);
+#endif
 
 private:
 

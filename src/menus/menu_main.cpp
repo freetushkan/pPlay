@@ -16,7 +16,9 @@
 #include "i18n.h"
 #include "saved.h"
 #include "playlists.h"
+#ifdef PPLAY_ENABLE_P2PLAY
 #include "p2play.h"
+#endif
 #include "net_http.h"
 #include "format_rate.h"
 
@@ -585,7 +587,8 @@ void MenuMain::showNetwork(int index, const std::string &select) {
         if (pplay::Io::get()->isEmbeddedNetwork(context)) {
             pplay::Io::get()->setCurrentNetwork(index);
             ready = pplay::Io::get()->waitUntilEmbeddedReady(timeout);
-        }
+        }#ifdef PPLAY_ENABLE_P2PLAY
+
         if (ready) {
             // A successful engine-settings response proves owner-level access and
             // also implies user-management access. Otherwise query the current rank
@@ -595,14 +598,17 @@ void MenuMain::showNetwork(int index, const std::string &select) {
             showEngineSettings = pplay::P2Play::getEngineSettings(context, timeout, &settings, &error);
             showUserManagement = showEngineSettings;
             // Only follow an authorization denial with a rank query. A timeout,
-            // DNS failure or offline server should not double the menu-open delay.
+            // DNS failure or offline server should not double the menu-open delay.#ifdef PPLAY_ENABLE_P2PLAY
+
             if (!showUserManagement && error.find("403") != std::string::npos) {
                 int rank = 0;
                 error.clear();
                 showUserManagement = pplay::P2Play::getCurrentUserRank(context, timeout, &rank, &error)
                                      && rank >= 50;
             }
+#endif
         }
+#endif
     }
     addNetworkMenus(index, showEngineSettings, showUserManagement);
     MenuMainOptionsSubmenu *submenu = getMenuMainOptionsSubmenu(networkKey(index));
@@ -620,11 +626,13 @@ void MenuMain::showNetworkEngineSettings(int index, const std::string &section, 
     const std::string context = config->getOption(PPLAYConfig::networkOption(index))->getString();
     const int timeout = config->getOption(PPLAYConfig::networkTimeoutOption(index))->getInteger();
     if (pplay::Io::get()->isEmbeddedNetwork(context)) {
-        pplay::Io::get()->setCurrentNetwork(index);
+        pplay::Io::get()->setCurrentNetwork(index);#ifdef PPLAY_ENABLE_P2PLAY
+
         if (!pplay::Io::get()->waitUntilEmbeddedReady(timeout)) {
             main->getStatus()->show("Error", pplay::tr("Embedded P2Play did not become ready; check the owner password."));
             return;
         }
+#endif
     }
     pplay::P2Play::EngineSettings settings;
     std::string error;
@@ -731,6 +739,7 @@ void MenuMain::showNetworkEngineSettings(int index, const std::string &section, 
     submenu->setVisibility(Visibility::Visible, true);
 }
 
+#ifdef PPLAY_ENABLE_P2PLAY
 bool MenuMain::importNetworkLink(const std::string &url) {
     const std::string prefix = "pplay://network";
     if (url.compare(0, prefix.size(), prefix) != 0 ||
@@ -812,6 +821,7 @@ bool MenuMain::importNetworkLink(const std::string &url) {
     main->getStatus()->show("Info", pplay::tr("Network imported"));
     return true;
 }
+#endif
 
 void MenuMain::showNetworkUsers(int index, const std::string &select) {
     if (index < 1 || index > main->getConfig()->getNetworkCount()) return;
@@ -822,11 +832,13 @@ void MenuMain::showNetworkUsers(int index, const std::string &select) {
     const std::string context = configuredUrl;
     const int timeout = main->getConfig()->getOption(PPLAYConfig::networkTimeoutOption(index))->getInteger();
     if (pplay::Io::get()->isEmbeddedNetwork(configuredUrl)) {
-        pplay::Io::get()->setCurrentNetwork(index);
+        pplay::Io::get()->setCurrentNetwork(index);#ifdef PPLAY_ENABLE_P2PLAY
+
         if (!pplay::Io::get()->waitUntilEmbeddedReady(timeout)) {
             main->getStatus()->show("Error", pplay::tr("Embedded P2Play did not become ready; check the owner password."));
             return;
         }
+#endif
     }
     std::vector<pplay::P2Play::ServerUser> users;
     int actorRank = 0;
