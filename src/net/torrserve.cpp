@@ -92,6 +92,7 @@ namespace {
             if (found != g_siloProtocol.end()) return found->second;
         }
 
+#ifdef PPLAY_ENABLE_P2PLAY
         const auto product = publicProbe(root + "api/p2play/version");
         const auto productJson = nlohmann::json::parse(product.body, nullptr, false);
         if (product.ok() && productJson.is_object() &&
@@ -100,6 +101,7 @@ namespace {
             g_siloProtocol[root] = false;
             return false;
         }
+#endif
 
         const auto silo = publicProbe(root + "api/system/ping");
         const auto json = nlohmann::json::parse(silo.body, nullptr, false);

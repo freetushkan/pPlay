@@ -1062,6 +1062,7 @@ void Filer::run(DetailsView::Action action) {
         case Action::DeletePlaylist:
             deletePlaylist(selection);
             break;
+#ifdef PPLAY_ENABLE_P2PLAY
         case Action::RefreshMetadata: {
             if (details->requestCatalogMetadataRefresh()) {
                 main->getStatus()->show("Info", pplay::tr("Updating metadata…"));
@@ -1078,6 +1079,7 @@ void Filer::run(DetailsView::Action action) {
             }
             break;
         }
+#endif
 #ifdef PPLAY_ENABLE_P2PLAY
         case Action::DeleteP2PlayPoster: {
             if (details->requestDeleteTorrentPoster()) {

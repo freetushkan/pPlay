@@ -361,6 +361,7 @@ void Player::updateInfo() {
     out.precision(2);
     out << mpv->getSpeed() << "x\n";
 
+#ifdef PPLAY_ENABLE_P2PLAY
     // P2Play's torrent-cache fill is additional information, shown below the
     // established MPV cache line. Avoid per-piece and per-reader counters here:
     // they are transient diagnostics and can repeat while playback is paused.
@@ -395,6 +396,7 @@ void Player::updateInfo() {
             out << "\n";
         }
     }
+#endif
     info_text->setString(out.str());
 }
 

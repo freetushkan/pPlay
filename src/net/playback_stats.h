@@ -3,7 +3,9 @@
 
 #include <cstdint>
 #include <string>
+#ifdef PPLAY_ENABLE_P2PLAY
 #include <vector>
+#endif
 
 namespace pplay {
 
@@ -12,11 +14,13 @@ constexpr bool shouldPollPlaybackStats(bool osdVisible, bool infoVisible) noexce
 }
 
 
+#ifdef PPLAY_ENABLE_P2PLAY
 struct PlaybackCacheReader {
     std::string id;
     int64_t start = -1;
     int64_t end = -1;
 };
+#endif
 
 // Unknown values remain negative so the player can display a dash until a sample arrives.
 struct PlaybackStats {
@@ -25,6 +29,7 @@ struct PlaybackStats {
     int64_t cacheFilledBytes = -1;
     int64_t cacheCapacityBytes = -1;
 
+#ifdef PPLAY_ENABLE_P2PLAY
     // P2Play's detailed /cache diagnostics. They are optional for older external servers.
     bool cacheDetailsAvailable = false;
     bool cacheActive = false;
@@ -37,6 +42,7 @@ struct PlaybackStats {
     int64_t globalCachePieces = -1;
     int64_t globalCacheEvicted = -1;
     std::vector<PlaybackCacheReader> cacheReaders;
+#endif
 };
 
 } // namespace pplay

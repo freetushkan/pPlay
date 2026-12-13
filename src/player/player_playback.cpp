@@ -20,7 +20,9 @@
 #include "filer.h"
 #include "io.h"
 #include "torrserve.h"
+#ifdef PPLAY_ENABLE_P2PLAY
 #include "p2play.h"
+#endif
 
 using namespace c2d;
 
@@ -56,6 +58,7 @@ void Player::updatePlaybackStats() {
             if (result.cacheCapacityBytes > 0) {
                 statsCache.cacheCapacityBytes = result.cacheCapacityBytes;
             }
+#ifdef PPLAY_ENABLE_P2PLAY
             if (result.cacheDetailsAvailable) {
                 // P2Play can report a real zero capacity when the cache is disabled.
                 statsCache.cacheCapacityBytes = result.cacheCapacityBytes;
@@ -71,6 +74,7 @@ void Player::updatePlaybackStats() {
                 statsCache.globalCacheEvicted = result.globalCacheEvicted;
                 statsCache.cacheReaders = result.cacheReaders;
             }
+#endif
             if (osd != nullptr) osd->refreshNetworkStats();
         }
     }
@@ -86,7 +90,11 @@ void Player::updatePlaybackStats() {
     auto *io = pplay::Io::get();
     const auto type = io != nullptr ? io->getDeviceType(path) : pplay::Io::DeviceType::Local;
     const bool supported = !isSavedCopy() && !path.empty() &&
-        (type == pplay::Io::DeviceType::TorrServe || type == pplay::Io::DeviceType::P2Play);
+        (type == pplay::Io::DeviceType::TorrServe
+#ifdef PPLAY_ENABLE_P2PLAY
+         || type == pplay::Io::DeviceType::P2Play
+#endif
+        );
     if (!supported || mpv->isStopped()) {
         if (statsWorker == nullptr) {
             statsCache = pplay::PlaybackStats{};
@@ -148,8 +156,10 @@ int Player::playbackStatsThread(void *data) {
         const auto type = io->getDeviceType(path);
         if (type == pplay::Io::DeviceType::TorrServe) {
             ok = pplay::TorrServe::getPlaybackStats(path, timeout, &result, &error);
+#ifdef PPLAY_ENABLE_P2PLAY
         } else if (type == pplay::Io::DeviceType::P2Play) {
             ok = pplay::P2Play::getPlaybackStats(path, timeout, &result, &error);
+#endif
         }
     }
     {
