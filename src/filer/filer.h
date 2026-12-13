@@ -24,7 +24,9 @@
 class Main;
 
 class MediaProbe;
+#ifdef PPLAY_ENABLE_P2PLAY
 class P2PlayDialog;
+#endif
 class AddToPlaylistDialog;
 class FilerContextDialog;
 struct DialogItem;
@@ -78,9 +80,11 @@ public:
 
     // the media information cache was cleared
     void clearMediaInfo();
+#ifdef PPLAY_ENABLE_P2PLAY
     void openP2PlayLink(const std::string &url, const std::string &name);
     void searchP2Play(const std::string &entryPath);
     void showP2PlayRecord(const MediaFile &file);
+#endif
     void applySafeInsets();
 
     // "<Empty>" entry of an empty directory
@@ -127,6 +131,7 @@ private:
     // the selected entry of the opened playlist
     void removeFromPlaylist();
 
+#ifdef PPLAY_ENABLE_P2PLAY
     // Native P2Play library management actions shown by the virtual directory.
     void runP2PlayLibraryAction(const MediaFile &file);
     void ensureP2PlayDialog();
@@ -177,6 +182,7 @@ private:
         None, Search, SearchLists, ManageLists, ManagePolicy, SortFilter, Add,
         TorrentDetails, PosterSearch, SetMark
     };
+#endif
 
     virtual void enter(int index);
 
@@ -227,13 +233,15 @@ private:
     int item_max;
     int item_index = 0;
     std::vector<int> item_index_prev;
-    // Actual navigation parents are not always textual path parents (for example
-    // P2Play's virtual directories), so keep the path paired with the selection.
+    // Keep actual navigation parents paired with their selections; virtual filesystems
+    // need not use the textual URL parent.
     std::vector<std::string> path_prev;
     c2d::C2DMutex *mutex;
 
     bool dirty = false;
+#ifdef PPLAY_ENABLE_P2PLAY
     bool playerWasFullscreen = false;
+#endif
     c2d::RectangleShape *cover = nullptr;
     // 1: covering (then hidden), -1: uncovering, 0: still
     int fadeDirection = 0;
@@ -243,6 +251,7 @@ private:
     unsigned int torrentsGeneration = 0;
     unsigned int durationsGeneration = 0;
 
+#ifdef PPLAY_ENABLE_P2PLAY
     // One modal surface owns native P2Play workflows. Service rows never become
     // Filer paths and therefore cannot be persisted as a last location.
     P2PlayDialog *p2playDialog = nullptr;
@@ -279,6 +288,7 @@ private:
     std::thread libraryActivityThread;
     std::atomic<bool> libraryActivityRunning{false};
     c2d::C2DClock libraryActivityClock;
+#endif
 
     // the files with a kept position but no duration (no progress line): probed in turn
     void queueDurations();

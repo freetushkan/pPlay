@@ -22,23 +22,18 @@ namespace pplay::DetailsDirectoryType {
                });
     }
 
-    // Called only for a path whose device type has already been identified as P2Play.
-    // Every virtual root/management/catalog directory is service UI; only a torrent
-    // root and its real nested content directories get an object type label.
+#ifdef PPLAY_ENABLE_P2PLAY
     inline Kind p2playDirectory(const std::vector<std::string> &parts) {
         if (parts.empty()) return Kind::Service;
         if (parts[0] != ".p2play") return Kind::Unrelated;
         if (parts.size() < 2) return Kind::Service;
-
-        if (parts[1] == "library" && parts.size() >= 3 && isTorrentHash(parts[2])) {
-            if (parts.size() <= 4) return Kind::Torrent;
-            return Kind::Directory;
-        }
-        if (parts[1] == "direct" && parts.size() == 3 && isTorrentHash(parts[2])) {
+        if (parts[1] == "library" && parts.size() >= 3 && isTorrentHash(parts[2]))
+            return parts.size() <= 4 ? Kind::Torrent : Kind::Directory;
+        if (parts[1] == "direct" && parts.size() == 3 && isTorrentHash(parts[2]))
             return Kind::Torrent;
-        }
         return Kind::Service;
     }
+#endif
 
     // TorrServer exposes a virtual tree of torrents. The server root is a listing,
     // each first-level folder is a torrent, and [all files] is a service shortcut.

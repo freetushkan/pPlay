@@ -18,9 +18,11 @@
 #include "round_rect.h"
 #include "utility.h"
 #include "torrserve.h"
+#ifdef PPLAY_ENABLE_P2PLAY
 #include "p2play.h"
 #include "p2play_list_ui.h"
 #include "p2play_dialog.h"
+#endif
 #include "saved.h"
 #include "pplay_config.h"
 #include "platform.h"
@@ -100,6 +102,7 @@ private:
     Handler handler;
 };
 
+#ifdef PPLAY_ENABLE_P2PLAY
 namespace {
     bool opensImmediately(const MediaFile &file) {
         std::string action;
@@ -112,6 +115,7 @@ namespace {
                pplay::P2Play::libraryAction(file.path, &action);
     }
 }
+#endif
 
 Filer::Filer(Main *m, const std::string &, const c2d::FloatRect &rect) : Rectangle(m->getScaled(rect)) {
 
@@ -216,10 +220,12 @@ void Filer::setVisibility(Visibility visibility, bool tweenPlay) {
         pointerDetailsFocusedAtDown = false;
     }
 
+#ifdef PPLAY_ENABLE_P2PLAY
     // A modal opened from this filer must not outlive the filer view it belongs to.
     if (visibility != Visibility::Visible && p2playDialog != nullptr && p2playDialog->isVisible()) {
         closeP2PlayDialog();
     }
+#endif
     if (visibility != Visibility::Visible && contextMenu != nullptr && contextMenu->isVisible()) {
         contextMenu->close();
     }
@@ -303,11 +309,12 @@ void Filer::setMediaInfo(const MediaFile &target, const MediaInfo &mediaInfo) {
 }
 
 void Filer::requestMediaProbe(const MediaFile &file) {
+    if (probe == nullptr || file.mediaInfo.duration > 0) return;
+#ifdef PPLAY_ENABLE_P2PLAY
     auto *io = pplay::Io::get();
-    if (probe != nullptr && (io == nullptr || io->getDeviceType(file.path) != pplay::Io::DeviceType::P2Play)
-        && file.mediaInfo.duration <= 0) {
-        probe->requestDuration(file);
-    }
+    if (io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play) return;
+#endif
+    probe->requestDuration(file);
 }
 
 long Filer::mediaDuration(const std::string &targetPath) const {
@@ -350,18 +357,22 @@ void Filer::setSelection(int index) {
         items[i]->setFile(file);
         items[i]->setVisibility(Visibility::Visible);
         if (fileIndex == item_index) {
+#ifdef PPLAY_ENABLE_P2PLAY
             if (file.type == Io::Type::Directory) {
                 pplay::P2Play::rememberCatalogListNameFromPath(file.path, file.name);
             }
+#endif
             pplay::Utility::log(pplay::Utility::LogLevel::Info,
                                 "Filer: selection commit index=" + std::to_string(fileIndex) +
                                 " name=" + file.name + " path=" + file.path +
                                 " type=" + std::to_string((int) file.type));
             details->setFile(file);
+            bool needsProbe = true;
+#ifdef PPLAY_ENABLE_P2PLAY
             auto *io = pplay::Io::get();
-            const bool p2playFile = io != nullptr &&
-                io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play;
-            if (!p2playFile &&
+            needsProbe = io == nullptr || io->getDeviceType(file.path) != pplay::Io::DeviceType::P2Play;
+#endif
+            if (needsProbe &&
                 (main->getConfig()->getOption(OPT_MEDIA_PROBE)->getInteger() != 0 || details->isFocused())) {
                 probe->request(file);
             }
@@ -720,10 +731,12 @@ bool Filer::onInput(c2d::Input::Player *players) {
                 // once, after the list gesture has finished.
                 const MediaFile selected = getSelection();
                 details->setFile(selected);
+                bool needsProbe = true;
+#ifdef PPLAY_ENABLE_P2PLAY
                 auto *io = pplay::Io::get();
-                const bool p2playFile = io != nullptr &&
-                    io->getDeviceType(selected.path) == pplay::Io::DeviceType::P2Play;
-                if (!p2playFile &&
+                needsProbe = io == nullptr || io->getDeviceType(selected.path) != pplay::Io::DeviceType::P2Play;
+#endif
+                if (needsProbe &&
                     (main->getConfig()->getOption(OPT_MEDIA_PROBE)->getInteger() != 0 || details->isFocused())) {
                     probe->request(selected);
                 }
@@ -935,15 +948,20 @@ void Filer::run(DetailsView::Action action) {
     MediaFile selection = getSelection();
     switch (action) {
         case Action::ContextMenu: {
+#ifdef PPLAY_ENABLE_P2PLAY
             if (opensImmediately(selection)) {
                 run(Action::Open);
             } else {
                 openContextMenu();
             }
+#else
+            openContextMenu();
+#endif
             break;
         }
         case Action::Open: {
             details->setFocused(false);
+#ifdef PPLAY_ENABLE_P2PLAY
             std::string libraryAction;
             if (pplay::P2Play::isSearchPromptPath(selection.path)) {
                 searchP2Play(selection.path);
@@ -951,7 +969,9 @@ void Filer::run(DetailsView::Action action) {
                 showP2PlayRecord(selection);
             } else if (pplay::P2Play::libraryAction(selection.path, &libraryAction)) {
                 runP2PlayLibraryAction(selection);
-            } else if (selection.type == Io::Type::Directory) {
+            } else
+#endif
+            if (selection.type == Io::Type::Directory) {
                 enter(item_index);
             } else if (pplay::Utility::isMedia(selection)) {
                 if (!player->getMpv()->isStopped()
@@ -1058,6 +1078,7 @@ void Filer::run(DetailsView::Action action) {
             }
             break;
         }
+#ifdef PPLAY_ENABLE_P2PLAY
         case Action::DeleteP2PlayPoster: {
             if (details->requestDeleteTorrentPoster()) {
                 main->getStatus()->show("Info", pplay::tr("Deleting torrent poster…"));
@@ -1099,6 +1120,7 @@ void Filer::run(DetailsView::Action action) {
             }
             break;
         }
+#endif
         case Action::RemoveFromPlaylist:
             removeFromPlaylist();
             break;
@@ -1107,6 +1129,7 @@ void Filer::run(DetailsView::Action action) {
     }
 }
 
+#ifdef PPLAY_ENABLE_P2PLAY
 namespace {
     std::string p2playTorrentSummary(const pplay::P2Play::TorrentInfo &torrent,
                                      const std::string &provenance = {}) {
@@ -1390,6 +1413,8 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
     }
 }
 
+#endif
+
 void Filer::resetProgress(const MediaFile &file) {
     if (!DetailsView::isResettable(file)) {
         return;
@@ -1407,9 +1432,11 @@ void Filer::resetProgress(const MediaFile &file) {
     if (device == pplay::Io::DeviceType::TorrServe && pplay::TorrServe::isFileViewed(file.path)) {
         main->getStatus()->show("Info", "Removing TorrServer watched state");
         pplay::TorrServe::remFileViewed(file.path);
+#ifdef PPLAY_ENABLE_P2PLAY
     } else if (device == pplay::Io::DeviceType::P2Play) {
         std::string error;
         pplay::P2Play::resetFileProgress(file.path, pplay::Io::get()->networkTimeout(file.path), &error);
+#endif
     }
     forgetPlayback(file.path);
     dirty = true;
@@ -1567,8 +1594,10 @@ void Filer::removeFromPlaylist() {
 }
 
 void Filer::markWatched(const MediaFile &file) {
+#ifdef PPLAY_ENABLE_P2PLAY
     if (pplay::Io::get()->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
         !pplay::P2Play::isLibraryFilePath(file.path)) return;
+#endif
     if (file.type != Io::Type::File || isPlaceholder(file)) {
         return;
     }
@@ -1587,20 +1616,24 @@ void Filer::markWatched(const MediaFile &file) {
     const auto device = pplay::Io::get()->getDeviceType(file.path);
     if (device == pplay::Io::DeviceType::TorrServe) {
         pplay::TorrServe::setFileViewed(file.path, (double) duration);
+#ifdef PPLAY_ENABLE_P2PLAY
     } else if (device == pplay::Io::DeviceType::P2Play) {
         std::string error;
         pplay::P2Play::setFileViewed(file.path, true, pplay::Io::get()->networkTimeout(file.path), &error);
+#endif
     }
     main->getStatus()->show("Info", "Marked as watched");
     dirty = true;
 }
 
 void Filer::markFolder(const MediaFile &dir, bool watched) {
+#ifdef PPLAY_ENABLE_P2PLAY
     auto *io = pplay::Io::get();
     if (io != nullptr && io->getDeviceType(dir.path) == pplay::Io::DeviceType::P2Play &&
         !pplay::P2Play::isLibraryDirectoryPath(dir.path)) return;
     std::map<std::string, std::map<int, pplay::P2Play::PlaybackProgress>> p2playCache;
     std::set<std::string> p2playLoaded;
+#endif
     std::vector<c2d::Io::File> list = pplay::FolderMarks::files(dir.path);
     if (list.empty()) {
         return;
@@ -1613,6 +1646,7 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
         bool local = pplay::Utility::isWatchLaterExist(url);
         const auto device = pplay::Io::get()->getDeviceType(path);
         bool server = device == pplay::Io::DeviceType::TorrServe && pplay::TorrServe::isFileViewed(path);
+#ifdef PPLAY_ENABLE_P2PLAY
         if (device == pplay::Io::DeviceType::P2Play) {
             std::string hash;
             int index = -1;
@@ -1632,6 +1666,7 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
                 }
             }
         }
+#endif
         // the opened file: no more saves over the change
         if (player->isPlaying(file.path) || player->isPlaying(path)) {
             player->forgetProgress();
@@ -1645,10 +1680,12 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
             pplay::Utility::setWatchLaterWatched(url, duration > 0 ? (double) duration : 0);
             if (device == pplay::Io::DeviceType::TorrServe) {
                 pplay::TorrServe::setFileViewed(path, duration > 0 ? (double) duration : 0);
+#ifdef PPLAY_ENABLE_P2PLAY
             } else if (device == pplay::Io::DeviceType::P2Play) {
                 std::string error;
                 pplay::P2Play::setFileViewed(path, true, pplay::Io::get()->networkTimeout(path), &error);
             }
+#endif
         } else {
             if (!local && !server) {
                 continue;
@@ -1656,10 +1693,12 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
             pplay::Utility::deleteWatchLater(url);
             if (server && device == pplay::Io::DeviceType::TorrServe) {
                 pplay::TorrServe::remFileViewed(path);
+#ifdef PPLAY_ENABLE_P2PLAY
             } else if (server && device == pplay::Io::DeviceType::P2Play) {
                 std::string error;
                 pplay::P2Play::resetFileProgress(path, pplay::Io::get()->networkTimeout(path), &error);
             }
+#endif
             forgetPlayback(path);
         }
         count++;
@@ -1673,10 +1712,12 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
 
 void Filer::queueDurations() {
     const auto sourceType = pplay::Io::get()->getDeviceType(path);
+#ifdef PPLAY_ENABLE_P2PLAY
     if (sourceType == pplay::Io::DeviceType::P2Play && !pplay::P2Play::isLibraryDirectoryPath(path)) {
         probe->clearBackground();
         return;
     }
+#endif
     durationsGeneration = sourceType == pplay::Io::DeviceType::TorrServe
                                   ? pplay::TorrServe::viewedGeneration() : 0;
     const int mode = main->getConfig()->getOption(OPT_TS_PROGRESS)->getInteger();
@@ -1775,8 +1816,8 @@ void Filer::onUpdate() {
             run(DetailsView::Action::ContextMenu);
         }
     }
-    const bool playerFullscreen = main->getPlayer()->isFullscreen();
 #ifdef PPLAY_ENABLE_P2PLAY
+    const bool playerFullscreen = main->getPlayer()->isFullscreen();
     applyP2PlayManageListsRefresh();
     if (playerWasFullscreen && !playerFullscreen && pplay::P2Play::isHistoryPath(path)) {
         const std::string selectedPath = getSelection().path;
@@ -1954,6 +1995,7 @@ void Filer::updateDetailsPanel() {
 }
 
 Filer::~Filer() {
+#ifdef PPLAY_ENABLE_P2PLAY
     // The activity worker owns only a copied path and the P2Play API/cache; join it
     // before this Filer (and its atomic completion flag) goes away.
     if (libraryActivityThread.joinable()) {
@@ -1964,6 +2006,7 @@ Filer::~Filer() {
     closeP2PlayDialog();
     delete p2playDialog;
     p2playDialog = nullptr;
+#endif
     if (addToPlaylistDialog != nullptr) {
         addToPlaylistDialog->close();
         delete addToPlaylistDialog;
