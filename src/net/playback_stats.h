@@ -3,7 +3,7 @@
 
 #include <cstdint>
 #include <string>
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 #include <vector>
 #endif
 
@@ -14,7 +14,7 @@ constexpr bool shouldPollPlaybackStats(bool osdVisible, bool infoVisible) noexce
 }
 
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 struct PlaybackCacheReader {
     std::string id;
     int64_t start = -1;
@@ -29,7 +29,7 @@ struct PlaybackStats {
     int64_t cacheFilledBytes = -1;
     int64_t cacheCapacityBytes = -1;
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     // P2Play's detailed /cache diagnostics. They are optional for older external servers.
     bool cacheDetailsAvailable = false;
     bool cacheActive = false;

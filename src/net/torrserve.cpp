@@ -92,7 +92,7 @@ namespace {
             if (found != g_siloProtocol.end()) return found->second;
         }
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         const auto product = publicProbe(root + "api/p2play/version");
         const auto productJson = nlohmann::json::parse(product.body, nullptr, false);
         if (product.ok() && productJson.is_object() &&
