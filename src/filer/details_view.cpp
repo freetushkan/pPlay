@@ -427,6 +427,8 @@ void DetailsView::setFile(const MediaFile &f) {
             applyCatalogDetails(*cachedCatalogDetails, false);
         }
     }
+#else
+    }
 #endif
 
     updateHints();
