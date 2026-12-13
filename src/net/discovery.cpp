@@ -326,6 +326,13 @@ namespace pplay::Discovery {
         if (g_searching) {
             return false;
         }
+        // A completed std::thread still owns a joinable handle on Switch until
+        // joined. Reap it as soon as its result becomes available.
+        if (g_thread != nullptr) {
+            g_thread->join();
+            delete g_thread;
+            g_thread = nullptr;
+        }
         if (type != g_type) {
             start(type);
             return false;

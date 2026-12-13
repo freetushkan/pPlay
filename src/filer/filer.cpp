@@ -1838,11 +1838,19 @@ void Filer::onUpdate() {
     }
     playerWasFullscreen = playerFullscreen;
 
+    // Reap completed std::threads promptly: an exited thread remains joinable
+    // and retains its libnx thread handle until join().
+    if (!p2playManageListsRefreshRunning.load() && p2playManageListsThread.joinable()) {
+        p2playManageListsThread.join();
+    }
+    if (!libraryActivityRunning.load() && libraryActivityThread.joinable()) {
+        libraryActivityThread.join();
+    }
+
     // Mirror the Web-UI's periodic library refresh without blocking the render
     // thread. getLibrary() updates the per-account activity cache atomically.
     if (!playerFullscreen && isVisible() && pplay::P2Play::isLibraryListingPath(path) &&
         !libraryActivityRunning.load() && libraryActivityClock.getElapsedTime().asSeconds() >= 30.0f) {
-        if (libraryActivityThread.joinable()) libraryActivityThread.join();
         const std::string refreshPath = path;
         const int timeout = std::max(5, std::min(30, pplay::Io::get()->networkTimeout(path)));
         libraryActivityRunning.store(true);
