@@ -829,7 +829,11 @@ void DetailsView::updateHints() {
     std::string open = file.type == Io::Type::Directory ? "Open" : "Play";
     bool resume = false, watched = false;
     // a kept position: where it goes on
-    if (file.type == Io::Type::File && !empty && !untrackedP2Play) {
+    if (file.type == Io::Type::File && !empty
+#ifdef __P2PLAY__
+        && !untrackedP2Play
+#endif
+    ) {
         double position = pplay::TorrServe::keptPosition(file.path,
             main->getConfig()->getOption(OPT_TS_PROGRESS)->getInteger());
 #ifdef __P2PLAY__
