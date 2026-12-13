@@ -1,4 +1,29 @@
 #include "filer.h"
+#include "p2play_dialog.h"
+
+using namespace c2d;
+
+P2PlayWaitScope::P2PlayWaitScope(Main *) {}
+P2PlayWaitScope::~P2PlayWaitScope() = default;
+void P2PlayWaitScope::hide() {}
+
+P2PlayDialog::P2PlayDialog(Main *owner, const FloatRect &rect, Handler)
+    : Dialog(owner, rect) {}
+void P2PlayDialog::open(const std::string &title, const std::vector<DialogItem> &items,
+                        const std::string &selection, bool preserveSelection, bool) {
+    Dialog::open(title, items, selection, preserveSelection);
+}
+void P2PlayDialog::openContent(const std::string &title, const std::vector<DialogItem> &items,
+                               const std::vector<DialogContentBlock> &content,
+                               const std::string &selection, bool preserveSelection) {
+    Dialog::open(title, items, content, selection, preserveSelection);
+}
+void P2PlayDialog::onUpdate() { Dialog::onUpdate(); }
+void P2PlayDialog::onOptionSelection(DialogItem *) {}
+bool P2PlayDialog::onOptionChange(DialogItem *, int) { return false; }
+bool P2PlayDialog::onOptionSliderChange(DialogItem *, float, bool) { return false; }
+void P2PlayDialog::onTextInputChange(DialogItem *, const std::string &) {}
+void P2PlayDialog::onPointerBack() {}
 
 using namespace c2d;
 void Filer::ensureP2PlayDialog() {}
@@ -34,3 +59,4 @@ void Filer::addP2PlayFile(const std::string &) {}
 void Filer::showP2PlayCatalogRecord(const std::string &, const std::string &) {}
 void Filer::searchP2Play(const std::string &) {}
 void Filer::showP2PlayRecord(const MediaFile &) {}
+

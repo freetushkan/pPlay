@@ -132,6 +132,7 @@ if (NOT OPTION_P2PLAY)
     list(FILTER PPLAY_SRC EXCLUDE REGEX "src/net/p2play\\.cpp$")
     list(FILTER PPLAY_SRC EXCLUDE REGEX "src/net/p2play_embedded\\.cpp$")
     list(FILTER PPLAY_SRC EXCLUDE REGEX "src/filer/p2play_dialog_workflow\\.cpp$")
+    list(FILTER PPLAY_SRC EXCLUDE REGEX "src/filer/p2play_dialog\\.cpp$")
     list(APPEND PPLAY_SRC
         ${CMAKE_CURRENT_SOURCE_DIR}/src/net/p2play_disabled.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/filer/p2play_dialog_disabled.cpp

@@ -1,4 +1,5 @@
 #include <cassert>
+#include <initializer_list>
 #include "dialog_scroll_layout.h"
 int main() {
     for (float rowHeight : {38.0f,46.0f,62.0f,79.0f}) {
