@@ -218,6 +218,7 @@ void Player::onMpvEvent(mpv_event *event) {
         case MPV_EVENT_FILE_LOADED:
             pplay::Utility::log(pplay::Utility::LogLevel::Debug, "Player::onUpdate::event MPV_EVENT_FILE_LOADED");
             onLoadEvent();
+            applyAudioFilter();
             pplay::History::touch(playingKey);
             // "Loading file..." kept until the playback starts (resume position may be long)
             break;

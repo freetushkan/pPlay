@@ -99,8 +99,9 @@ const std::vector<std::string> &Io::networkTypeNames() {
 std::string Io::networkTypeName(NetworkType type) {
     switch (type) {
         case NetworkType::TorrServe:
-        case NetworkType::TorrServeSilo:
             return "TorrServer";
+        case NetworkType::TorrServeSilo:
+            return "TorrServer.Silo";
         case NetworkType::P2Play:
             return "P2Play";
         case NetworkType::P2PlayEmbedded:
@@ -122,8 +123,10 @@ std::string Io::networkTypeName(NetworkType type) {
 
 Io::NetworkType Io::parseNetworkType(const std::string &name) {
     const std::string n = c2d::Utility::toLower(name);
-    if (n == "torrserver.matrix" || n == "torrserver.silo" || n == "torrserver" ||
-        n == "torrserve" || n == "ts_matrix" || n == "ts_silo" || n == "silo") {
+    if (n == "torrserver.silo" || n == "ts_silo" || n == "silo") {
+        return NetworkType::TorrServeSilo;
+    }
+    if (n == "torrserver.matrix" || n == "torrserver" || n == "torrserve" || n == "ts_matrix") {
         return NetworkType::TorrServe;
     }
     if (n == "p2play" || n == "p2play_embedded" || n == "p2play-embedded") {
@@ -461,7 +464,8 @@ bool Io::credentialsOf(const std::string &url, std::string *user, std::string *p
     // Dialect is discovered from TorrServer's public endpoints. Silo uses a Bearer token;
     // MatriX uses Basic credentials.
     NetworkType type = parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(index))->getString());
-    if (type == NetworkType::Dlna || (type == NetworkType::TorrServe && TorrServe::isSiloServer(url))) {
+    if (type == NetworkType::Dlna || type == NetworkType::TorrServeSilo ||
+        (type == NetworkType::TorrServe && TorrServe::isSiloServer(url))) {
         return false;
     }
     return loginOf(url, user, password) && !user->empty();
@@ -518,7 +522,9 @@ int Io::mpvBuffer(const std::string &url) {
 std::string Io::withCredentials(const std::string &url) {
     std::string user, password;
     bool http = c2d::Utility::startWith(url, "http://") || c2d::Utility::startWith(url, "https://");
-    if (http && getNetworkType(url) == NetworkType::TorrServe && TorrServe::isSiloServer(url)) {
+    const NetworkType networkType = getNetworkType(url);
+    if (http && (networkType == NetworkType::TorrServeSilo ||
+                 (networkType == NetworkType::TorrServe && TorrServe::isSiloServer(url)))) {
         // its user (in its paths) not sent, its token instead
         std::string token = TorrServe::tokenOf(url);
         std::string plain = url;

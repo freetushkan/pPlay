@@ -80,6 +80,12 @@ namespace {
     bool isSilo(const std::string &path) {
         const std::string root = probeRoot(apiRoot(path));
         if (root.empty()) return false;
+        auto *io = pplay::Io::get();
+        if (io != nullptr && io->getNetworkType(path) == pplay::Io::NetworkType::TorrServeSilo) {
+            std::lock_guard<std::mutex> lock(g_protocolMutex);
+            g_siloProtocol[root] = true;
+            return true;
+        }
         {
             std::lock_guard<std::mutex> lock(g_protocolMutex);
             auto found = g_siloProtocol.find(root);

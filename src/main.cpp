@@ -639,7 +639,16 @@ void Main::onUpdate() {
 
     // the TorrServer marks asked for a while: shown (not over a full screen video), kept while
     // it lasts
-    if (pplay::TorrServe::isSyncing() && !(player->isFullscreen() && !player->getMpv()->isStopped())) {
+    const auto activeNetworkType = currentModuleIndex > 0 &&
+        currentModuleIndex <= config->getNetworkCount()
+        ? pplay::Io::parseNetworkType(
+            config->getOption(PPLAYConfig::networkTypeOption(currentModuleIndex))->getString())
+        : pplay::Io::NetworkType::Auto;
+    const bool torrServerModuleActive =
+        activeNetworkType == pplay::Io::NetworkType::TorrServe ||
+        activeNetworkType == pplay::Io::NetworkType::TorrServeSilo;
+    if (torrServerModuleActive && pplay::TorrServe::isSyncing() &&
+        !(player->isFullscreen() && !player->getMpv()->isStopped())) {
         if (!syncing) {
             syncing = true;
             syncClock.restart();
@@ -648,6 +657,7 @@ void Main::onUpdate() {
             statusBox->show("Wait", "Syncing with TorrServer");
         }
     } else {
+        if (syncing) statusBox->hideIfMessage("Syncing with TorrServer");
         syncing = false;
     }
 

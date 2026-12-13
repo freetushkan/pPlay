@@ -7,6 +7,7 @@
 
 #include "dialog.h"
 #include "dialog_shortcut_layout.h"
+#include "dialog_scroll_layout.h"
 #include "focus_navigator.h"
 #include "text_input.h"
 #include "clip_rect.h"
@@ -939,7 +940,8 @@ void Dialog::layoutRows() {
             const float width = available * row.contentWidth / std::max(1.0f, baseWidth);
             row.bodySlot = slot;
             positionRow(row, x, y, width);
-            const bool visible = y + rowHeight > bodyTop && y < bodyBottom;
+            const bool visible = pplay::DialogScrollLayout::fullyVisible(
+                y, rowHeight, bodyTop, bodyBottom);
             if (row.background != nullptr) row.background->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
             row.button->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
             if (row.shortcutIcon != nullptr) row.shortcutIcon->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
@@ -1049,7 +1051,8 @@ void Dialog::ensureSelectionVisible() {
         if (row.bodySlot < 0) continue;
         const float y = bodyTop + (static_cast<float>(row.bodySlot) - scrollOffset) * step;
         positionRow(row, row.layoutX, y, row.layoutWidth);
-        const bool visible = y + rowHeight > bodyTop && y < bodyBottom;
+        const bool visible = pplay::DialogScrollLayout::fullyVisible(
+            y, rowHeight, bodyTop, bodyBottom);
         if (row.background != nullptr) row.background->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
         row.button->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
         if (row.shortcutIcon != nullptr) row.shortcutIcon->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
@@ -1364,7 +1367,8 @@ bool Dialog::onInput(Input::Player *players) {
                     if (row.bodySlot < 0) continue;
                     const float y = bodyTop + (static_cast<float>(row.bodySlot) - scrollOffset) * rowStep;
                     positionRow(row, row.layoutX, y, row.layoutWidth);
-                    const bool visible = y + rowHeight > bodyTop && y < bodyBottom;
+                    const bool visible = pplay::DialogScrollLayout::fullyVisible(
+                        y, rowHeight, bodyTop, bodyBottom);
                     if (row.background != nullptr) row.background->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
                     row.button->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
                     if (row.shortcutIcon != nullptr) row.shortcutIcon->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);

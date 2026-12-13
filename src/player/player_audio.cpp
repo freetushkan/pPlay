@@ -34,7 +34,11 @@ void Player::applyAudioFilter() {
         // decoded channels ("5.1(side)", "stereo"... or "fl-fr-fc-lfe-sl-sr")
         std::string layout = mpv->getString("audio-params/channels");
         if (layout.empty()) {
-            return; // audio not started yet: on its reconfig event
+            // Track replacement can deliver FILE_LOADED before the new audio layout is
+            // observable. Keep a throttled retry pending in addition to AUDIO_RECONFIG.
+            if (!audioFilterPending) audioFilterRetryClock.restart();
+            audioFilterPending = true;
+            return;
         }
         static const std::pair<const char *, const char *> layouts[] = {
                 {"mono", "fc"},
@@ -102,6 +106,7 @@ void Player::applyAudioFilter() {
     }
 
     if (chain == appliedAudioFilter) {
+        audioFilterPending = false;
         return;
     }
     if (!appliedAudioFilter.empty()) {
@@ -109,6 +114,7 @@ void Player::applyAudioFilter() {
         mpv_command(mpv->getHandle(), remove);
     }
     appliedAudioFilter = chain;
+    if (chain.empty()) audioFilterPending = false;
     if (!chain.empty()) {
         std::string filter = "@pplaynorm:lavfi=[" + chain + "]";
         const char *add[] = {"af", "add", filter.c_str(), nullptr};
@@ -118,6 +124,10 @@ void Player::applyAudioFilter() {
                                     + (res < 0 ? std::string(": ") + mpv_error_string(res) : ""));
         if (res < 0) {
             appliedAudioFilter.clear();
+            audioFilterPending = true;
+            audioFilterRetryClock.restart();
+        } else {
+            audioFilterPending = false;
         }
     }
 }

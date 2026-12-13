@@ -1029,7 +1029,9 @@ void PPLAYConfig::sanitize() {
                                  ? 8660 : getOption(networkPortOption(i))->getInteger();
         getOption(networkPortOption(i))->setInteger(embeddedPort);
         const std::string embeddedUrl = "http://127.0.0.1:" + std::to_string(embeddedPort);
-        if (type == pplay::Io::NetworkType::TorrServe || type == pplay::Io::NetworkType::TorrServeSilo) {
+        if (type == pplay::Io::NetworkType::TorrServeSilo) {
+            getOption(networkTypeOption(i))->setString("TorrServer.Silo");
+        } else if (type == pplay::Io::NetworkType::TorrServe) {
             getOption(networkTypeOption(i))->setString("TorrServer");
         } else if (type == pplay::Io::NetworkType::P2Play || type == pplay::Io::NetworkType::P2PlayEmbedded) {
             getOption(networkTypeOption(i))->setString("P2Play");

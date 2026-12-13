@@ -434,6 +434,10 @@ void Player::refreshPlaybackQueue() {
 }
 
 void Player::onUpdate() {
+    if (audioFilterPending && audioFilterRetryClock.getElapsedTime().asMilliseconds() >= 250) {
+        audioFilterRetryClock.restart();
+        applyAudioFilter();
+    }
     if (miniatureSelected && miniatureSnapPending &&
         miniatureMoveClock.getElapsedTime().asMilliseconds() >= 350) {
         miniatureSnapPending = false;
