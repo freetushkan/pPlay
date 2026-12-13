@@ -201,7 +201,7 @@ public:
 
 private:
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     // A built-in P2Play module selected at startup is restored after its worker is ready.
     bool startupP2PlayRestorePending = false;
 #endif

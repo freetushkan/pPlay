@@ -10,7 +10,7 @@
 #include <deque>
 #include <fstream>
 #include <map>
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 #include <random>
 #endif
 #include <sstream>
@@ -43,13 +43,13 @@ namespace {
 
     bool isIntField(int field) {
         return (field >= NETWORK_INTS && field < NETWORK_INTS_END) ||
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
                (field >= 14 && field < 16) ||
 #endif
                field == 16;
     }
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     std::string randomOwnerPassword() {
         static const char hex[] = "0123456789abcdef";
         std::random_device random;
@@ -180,7 +180,7 @@ namespace {
     bool networkFieldApplies(int field, pplay::Io::NetworkType type, const std::string &url,
                              const std::string &instance) {
         using NetworkType = pplay::Io::NetworkType;
-#ifndef PPLAY_ENABLE_P2PLAY
+#ifndef __P2PLAY__
         (void) instance;
 #endif
         switch (field) {
@@ -196,14 +196,14 @@ namespace {
                        Utility::startWith(url, "smb2://");
             case 16:
                 return type != NetworkType::Smb
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
                        && type != NetworkType::P2PlayEmbedded &&
                        !(type == NetworkType::P2Play && instance == "Built-in")
 #endif
                        && !Utility::startWith(url, "smb://") && !Utility::startWith(url, "smb2://");
             case 10:
                 return type == NetworkType::TorrServe || type == NetworkType::TorrServeSilo;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
             case 11:
             case 12:
             case 13:
@@ -275,7 +275,7 @@ const char *PPLAYConfig::networkTokenOption(int index) {
     return networkOptionName(index, 10);
 }
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 const char *PPLAYConfig::networkInstanceOption(int index) {
     return networkOptionName(index, 11);
 }
@@ -382,7 +382,7 @@ std::string PPLAYConfig::withNetworkCredentials(int index, const std::string &ur
     size_t start = 0, end = 0;
     userInfoOf(plain, &start, &end);
     pplay::Io::NetworkType type = pplay::Io::parseNetworkType(getOption(networkTypeOption(index))->getString());
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     const bool builtIn = type == pplay::Io::NetworkType::P2Play &&
                          getOption(networkInstanceOption(index))->getString() == "Built-in";
     if (builtIn) return plain;
@@ -421,7 +421,7 @@ void PPLAYConfig::setNetworkUrl(int index, const std::string &url) {
     NetworksChanged changed;
     std::string user, password;
     const auto type = pplay::Io::parseNetworkType(getOption(networkTypeOption(index))->getString());
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     const bool builtIn = type == pplay::Io::NetworkType::P2Play &&
                          getOption(networkInstanceOption(index))->getString() == "Built-in";
 #else
@@ -433,7 +433,7 @@ void PPLAYConfig::setNetworkUrl(int index, const std::string &url) {
     }
     const std::string plain = withoutCredentials(url);
     getOption(networkOption(index))->setString(plain);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (type == pplay::Io::NetworkType::P2Play && !builtIn) {
         getOption(networkExternalUrlOption(index))->setString(plain);
     }
@@ -632,7 +632,7 @@ void PPLAYConfig::allocateNetworks(int count) {
         addOption({networkUserOption(networkSlots), ""});
         addOption({networkPasswordOption(networkSlots), ""});
         addOption({networkTokenOption(networkSlots), ""});
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         addOption({networkInstanceOption(networkSlots), "External"});
         addOption({networkExternalUrlOption(networkSlots), ""});
         addOption({networkOwnerPasswordOption(networkSlots), ""});
@@ -641,7 +641,7 @@ void PPLAYConfig::allocateNetworks(int count) {
         for (int s = NETWORK_INTS; s < NETWORK_INTS_END; s++) {
             addOption({networkOptionName(networkSlots, s), (int) 0});
         }
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         addOption({networkPortOption(networkSlots), 8660});
         addOption({networkLoopbackOption(networkSlots), 1});
 #endif
@@ -657,7 +657,7 @@ int PPLAYConfig::networkDefault(int field) {
                          : field == 9 ? "SMB_READ_BUFFER_MB"
                          : field == 16 ? OPT_CACHE_MB : nullptr;
     config::Option *option = global != nullptr ? getOption(global) : nullptr;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (field == 14) return 8660;
     if (field == 15) return 1;
 #endif
@@ -674,7 +674,7 @@ void PPLAYConfig::clearNetwork(int index) {
     getOption(networkUserOption(index))->setString("");
     getOption(networkPasswordOption(index))->setString("");
     getOption(networkTokenOption(index))->setString("");
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     getOption(networkInstanceOption(index))->setString("Built-in");
     getOption(networkExternalUrlOption(index))->setString("");
     getOption(networkOwnerPasswordOption(index))->setString(randomOwnerPassword());
@@ -683,7 +683,7 @@ void PPLAYConfig::clearNetwork(int index) {
     for (int s = NETWORK_INTS; s < NETWORK_INTS_END; s++) {
         getOption(networkOptionName(index, s))->setInteger(networkDefault(s));
     }
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     for (int s = 14; s < 16; s++) {
         getOption(networkOptionName(index, s))->setInteger(networkDefault(s));
     }
@@ -871,7 +871,7 @@ bool PPLAYConfig::save() {
         nlohmann::ordered_json entry = nlohmann::ordered_json::object();
         const auto type = pplay::Io::parseNetworkType(getOption(networkTypeOption(i))->getString());
         const std::string url = getOption(networkOption(i))->getString();
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         const std::string instance = getOption(networkInstanceOption(i))->getString();
 #else
         const std::string instance;
@@ -1070,19 +1070,19 @@ void PPLAYConfig::sanitize() {
         // Normalize legacy public names while preserving their connection settings.
         const std::string storedType = getOption(networkTypeOption(i))->getString();
         const std::string legacyType = Utility::toLower(storedType);
-#ifndef PPLAY_ENABLE_P2PLAY
+#ifndef __P2PLAY__
         if (legacyType == "p2play" || legacyType == "p2play_embedded" ||
             legacyType == "p2play-embedded") {
             // Keep the disabled profile inert rather than treating it as TorrServer.
             continue;
         }
 #endif
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         const bool legacyEmbedded = legacyType == "p2play_embedded" || legacyType == "p2play-embedded";
 #endif
         pplay::Io::NetworkType type = pplay::Io::parseNetworkType(storedType);
         if (type == pplay::Io::NetworkType::Auto) type = pplay::Io::NetworkType::TorrServe;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         const int embeddedPort = getOption(networkPortOption(i))->getInteger() < 1 ||
                                  getOption(networkPortOption(i))->getInteger() > 65535
                                  ? 8660 : getOption(networkPortOption(i))->getInteger();
@@ -1093,7 +1093,7 @@ void PPLAYConfig::sanitize() {
             getOption(networkTypeOption(i))->setString("TorrServer.Silo");
         } else if (type == pplay::Io::NetworkType::TorrServe) {
             getOption(networkTypeOption(i))->setString("TorrServer");
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         } else if (type == pplay::Io::NetworkType::P2Play || type == pplay::Io::NetworkType::P2PlayEmbedded) {
             getOption(networkTypeOption(i))->setString("P2Play");
             if (legacyEmbedded) {
@@ -1148,7 +1148,7 @@ void PPLAYConfig::sanitize() {
         clampNetwork(networkSyncOption(i), 10, 600);
         clampNetwork(networkSmbBufferOption(i), 1, 100);
         clampNetwork(networkBufferOption(i), 10, CACHE_MB_MAX);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         int port = getOption(networkPortOption(i))->getInteger();
         if (port < 1 || port > 65535) getOption(networkPortOption(i))->setInteger(8660);
         clampNetwork(networkLoopbackOption(i), 0, 1);

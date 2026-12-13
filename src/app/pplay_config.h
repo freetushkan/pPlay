@@ -181,7 +181,7 @@ public:
     static const char *networkBufferOption(int index);
     // TS Silo: its api token (got with the user and password, or typed)
     static const char *networkTokenOption(int index);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     static const char *networkInstanceOption(int index);
     static const char *networkExternalUrlOption(int index);
     static const char *networkOwnerPasswordOption(int index);

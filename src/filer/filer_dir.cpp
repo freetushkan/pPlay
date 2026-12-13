@@ -11,7 +11,7 @@
 #include "saved.h"
 #include "playlists.h"
 #include "torrserve.h"
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 #include "p2play.h"
 #endif
 
@@ -81,7 +81,7 @@ bool Filer::getDir(const std::string &p, bool showWaitOverlay) {
     }
     pplay::Utility::log(pplay::Utility::LogLevel::Info, "Filer::getDir path=" + p);
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     const auto requestedNetwork = pplay::Io::get()->getNetworkType(p);
     const bool p2playNetwork = requestedNetwork == pplay::Io::NetworkType::P2Play ||
                                requestedNetwork == pplay::Io::NetworkType::P2PlayEmbedded;
@@ -150,7 +150,7 @@ bool Filer::getDir(const std::string &p, bool showWaitOverlay) {
         }
         std::string action;
         bool wanted = file.type != Io::Type::File || playlist || all;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         wanted = wanted || pplay::P2Play::libraryAction(file.path, &action);
 #endif
         for (auto &e: ext) {
@@ -158,7 +158,7 @@ bool Filer::getDir(const std::string &p, bool showWaitOverlay) {
         }
         if (wanted) {
             MediaFile media(file, MediaInfo(file));
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
             if (pplay::P2Play::isHistoryPath(path)) {
                 media.label = pplay::P2Play::historyLabel(file.path);
             }
@@ -172,7 +172,7 @@ bool Filer::getDir(const std::string &p, bool showWaitOverlay) {
     details->setFolderCover(folderCovers[path]);
 
     bool p2playOrder = false;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     const auto network = pplay::Io::get()->getNetworkType(path);
     p2playOrder = (network == pplay::Io::NetworkType::P2Play ||
                    network == pplay::Io::NetworkType::P2PlayEmbedded) &&
@@ -191,7 +191,7 @@ bool Filer::getDir(const std::string &p, bool showWaitOverlay) {
                 file.label = file.name + " (" + (dir.empty() ? "/" : dir) + ")";
             }
         }
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     } else if (!playlist && !p2playOrder && !pplay::P2Play::isSearchResultsPath(path) &&
                !pplay::P2Play::isHistoryPath(path)) {
 #else
@@ -202,7 +202,7 @@ bool Filer::getDir(const std::string &p, bool showWaitOverlay) {
         std::stable_partition(files.begin(), files.end(),
                               [](const MediaFile &f) { return pplay::TorrServe::isAllFiles(f.path); });
     }
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (!p2playOrder) {
         std::stable_partition(files.begin(), files.end(), [](const MediaFile &f) {
             std::string action;
@@ -233,7 +233,7 @@ bool Filer::getDir(const std::string &p, bool showWaitOverlay) {
     top = 0;
     scrollOffset = 0;
     setSelection(0);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     // The P2Play list name may have been populated by the directory worker.
     // Force a breadcrumb rebuild because the path itself did not change.
     crumbs->setPath(path, true);
@@ -298,7 +298,7 @@ void Filer::enter(int index) {
 
     const std::string previousPath = path;
     if (!file.path.empty() && file.name != "..") {
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         if (file.type == Io::Type::Directory) {
             // Capture the server-provided row label before getDir() rebuilds breadcrumbs.
             pplay::P2Play::rememberCatalogListNameFromPath(file.path, file.name);
@@ -339,7 +339,7 @@ void Filer::exit() {
             return;
         }
         std::string parent;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         const auto network = pplay::Io::get()->getNetworkType(p);
         if (network == pplay::Io::NetworkType::P2Play ||
             network == pplay::Io::NetworkType::P2PlayEmbedded) {

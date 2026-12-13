@@ -470,7 +470,7 @@ void PlayerOSD::updateChips() {
         const std::string download = stats.downloadBytesPerSecond >= 0
             ? pplay::RateFormat::bytesPerSecond(stats.downloadBytesPerSecond) : "—";
         labels.push_back(pplay::tr("Seeds") + " " + seeds + " · ↓ " + download);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         if (!player->isP2PlayPlayback() && stats.cacheFilledBytes >= 0 && stats.cacheCapacityBytes > 0) {
 #else
         if (stats.cacheFilledBytes >= 0 && stats.cacheCapacityBytes > 0) {

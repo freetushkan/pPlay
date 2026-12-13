@@ -14,7 +14,7 @@
 #include "details_info.h"
 #include "text_wrap.h"
 #include "torrserve.h"
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 #include "p2play.h"
 #endif
 #include "dlna.h"
@@ -175,7 +175,7 @@ pplay::DetailsInfo pplay::DetailsInfo::of(const MediaFile &file) {
     std::string text;
     if (file.type == c2d::Io::Type::Directory) {
         auto directoryType = TorrServe::directoryDetails(sourcePath);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         if (directoryType == DetailsDirectoryType::Kind::Unrelated) {
             directoryType = P2Play::directoryDetails(sourcePath);
         }
@@ -231,7 +231,7 @@ pplay::DetailsInfo pplay::DetailsInfo::of(const MediaFile &file) {
         }
     }
     if (file.type == c2d::Io::Type::Directory) {
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         const std::string description = P2Play::cachedCatalogListDescription(file.path);
         if (!description.empty()) {
             text += (text.empty() ? "" : "\n\n") + encoding::fix(description);

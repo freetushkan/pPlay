@@ -153,14 +153,14 @@ bool Player::hasNetworkPlaybackStats() const {
     auto *io = pplay::Io::get();
     if (io == nullptr) return false;
     const auto type = io->getDeviceType(file.path);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     return type == pplay::Io::DeviceType::TorrServe || type == pplay::Io::DeviceType::P2Play;
 #else
     return type == pplay::Io::DeviceType::TorrServe;
 #endif
 }
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 bool Player::isP2PlayPlayback() const {
     if (isSavedCopy() || file.path.empty()) return false;
     auto *io = pplay::Io::get();

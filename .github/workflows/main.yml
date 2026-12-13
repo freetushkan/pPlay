@@ -819,11 +819,9 @@ jobs:
           if [[ "$OPTION_P2PLAY" == "ON" ]]; then
             g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Isrc/net tests/p2play_activity.cpp -o /tmp/pplay-p2play-activity
             /tmp/pplay-p2play-activity
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -D__P2PLAY__ -Isrc/net tests/details_directory_type.cpp -o /tmp/pplay-details-directory-type
+            /tmp/pplay-details-directory-type
           fi
-if [[ "${OPTION_P2PLAY:-OFF}" == "ON" ]]; then
-              g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/details_directory_type.cpp -o /tmp/pplay-details-directory-type
-              /tmp/pplay-details-directory-type
-fi
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/format_rate.cpp -o /tmp/pplay-format-rate
           /tmp/pplay-format-rate
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/filer tests/details_cache.cpp -o /tmp/pplay-details-cache

@@ -60,7 +60,7 @@ public:
     bool known = false;
     long duration = 0;
     std::string format;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     // Transient server-side P2Play cover/probe data is never persisted.
     std::string coverUrl;
     bool p2playProbeDone = false;

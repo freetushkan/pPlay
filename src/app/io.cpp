@@ -15,7 +15,7 @@
 #include "pplay_config.h"
 #include "net_http.h"
 #include "torrserve.h"
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 #include "p2play.h"
 #include "p2play_embedded.h"
 #endif
@@ -79,7 +79,7 @@ Io *Io::get() {
     return g_io;
 }
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 bool Io::updateEmbedded() {
     const bool wasReady = P2PlayEmbedded::isReady();
     P2PlayEmbedded::update();
@@ -96,7 +96,7 @@ bool Io::waitUntilEmbeddedReady(int timeoutSeconds) {
 #endif
 
 const std::vector<std::string> &Io::networkTypeNames() {
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     static const std::vector<std::string> names = {"TorrServer", "Samba", "FTP", "HTTP", "WebDAV", "DLNA", "P2Play"};
 #else
     static const std::vector<std::string> names = {"TorrServer", "Samba", "FTP", "HTTP", "WebDAV", "DLNA"};
@@ -110,7 +110,7 @@ std::string Io::networkTypeName(NetworkType type) {
             return "TorrServer";
         case NetworkType::TorrServeSilo:
             return "TorrServer.Silo";
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         case NetworkType::P2Play:
         case NetworkType::P2PlayEmbedded:
             return "P2Play";
@@ -138,7 +138,7 @@ Io::NetworkType Io::parseNetworkType(const std::string &name) {
     if (n == "torrserver.matrix" || n == "torrserver" || n == "torrserve" || n == "ts_matrix") {
         return NetworkType::TorrServe;
     }
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (n == "p2play" || n == "p2play_embedded" || n == "p2play-embedded") {
         return NetworkType::P2Play;
     }
@@ -162,7 +162,7 @@ Io::NetworkType Io::parseNetworkType(const std::string &name) {
 }
 
 void Io::setCurrentNetwork(int index) {
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (index > 0 && config != nullptr && index <= config->getNetworkCount() &&
         parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(index))->getString()) == NetworkType::P2Play) {
         lastP2PlayNetwork = index;
@@ -174,7 +174,7 @@ void Io::setCurrentNetwork(int index) {
     }
 }
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 int Io::lastP2PlayNetworkIndex() {
     if (config == nullptr) return 0;
     auto valid = [&](int index) {
@@ -208,7 +208,7 @@ std::vector<c2d::Io::File> Io::getDirList(const pplay::Io::DeviceType &type, con
         files.erase(std::remove_if(files.begin(), files.end(),
                                    [extensions](const Io::File &file) {
                                        std::string action;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
                                        if (P2Play::libraryAction(file.path, &action)) return false;
 #endif
                                        for (auto &ext: extensions) {
@@ -251,7 +251,7 @@ std::vector<c2d::Io::File> Io::list(const DeviceType &type, const std::string &p
         pplay::Utility::log(pplay::Utility::LogLevel::Info,
                             "Io::" + networkTypeName(getNetworkType(path)) + " path=" + path
                                     + " entries=" + std::to_string(files.size()));
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     } else if (type == DeviceType::P2Play) {
         if (isEmbeddedNetwork(path) && !waitUntilEmbeddedReady(timeout)) {
             failed = "Embedded P2Play did not become ready; check the owner password and server settings";
@@ -273,7 +273,7 @@ std::vector<c2d::Io::File> Io::list(const DeviceType &type, const std::string &p
 #endif
     // Refused credentials / unavailable embedded server: do not display a stale offline cache.
     bool refused = failed.find(" 401") != std::string::npos || failed.find(" 403") != std::string::npos;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     refused = refused || (isEmbeddedNetwork(path) && !P2PlayEmbedded::isReady());
 #endif
 #ifdef __SMB2__
@@ -345,7 +345,7 @@ void Io::forgetNetworks() {
         networkCache[0].clear();
         networkCache[1].clear();
     }
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     P2Play::forgetFailures();
 #endif
     const int index = currentNetwork.load();
@@ -353,7 +353,7 @@ void Io::forgetNetworks() {
         (parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(index))->getString()) == NetworkType::TorrServe ||
          parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(index))->getString()) == NetworkType::TorrServeSilo);
     TorrServe::setNetworkActive(torrServeActive);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (config != nullptr && index > 0 && index <= config->getNetworkCount() &&
         parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(index))->getString()) == NetworkType::P2Play &&
         config->getOption(PPLAYConfig::networkInstanceOption(index))->getString() == "Built-in") {
@@ -460,7 +460,7 @@ std::string Io::siloToken(const std::string &url) {
     return index > 0 ? config->getOption(PPLAYConfig::networkTokenOption(index))->getString() : std::string();
 }
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 std::string Io::ownerToken(const std::string &url) {
     int index = findNetwork(url, false);
     if (index < 1 || !isEmbeddedNetwork(url)) return {};
@@ -473,7 +473,7 @@ bool Io::loginOf(const std::string &url, std::string *user, std::string *passwor
     if (index < 1) {
         return false;
     }
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (isEmbeddedNetwork(url)) {
         *user = "owner";
         *password = config->getOption(PPLAYConfig::networkOwnerPasswordOption(index))->getString();
@@ -514,7 +514,7 @@ bool Io::tlsVerify(const std::string &url, const std::string &context) {
     return index < 1 || config->getOption(PPLAYConfig::networkTlsOption(index))->getInteger() != 0;
 }
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 bool Io::isEmbeddedNetwork(const std::string &path) {
     const int index = findNetwork(path, false);
     return index > 0 &&
@@ -538,7 +538,7 @@ int Io::mpvBuffer(const std::string &url) {
     const NetworkType type = getNetworkType(url);
     bool dedicatedBuffer = device == DeviceType::Smb || type == NetworkType::Smb ||
         c2d::Utility::startWith(url, "smb://") || c2d::Utility::startWith(url, "smb2://");
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     dedicatedBuffer = dedicatedBuffer || type == NetworkType::P2PlayEmbedded || isEmbeddedNetwork(url);
 #endif
     if (dedicatedBuffer) {
@@ -585,21 +585,21 @@ std::string Io::withCredentials(const std::string &url) {
 }
 
 std::string Io::originalPath(const std::string &path) {
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (getDeviceType(path) == DeviceType::P2Play) return path;
 #endif
     return Saved::originalOf(path);
 }
 
 std::string Io::localCopy(const std::string &path) {
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (getDeviceType(originalPath(path)) == DeviceType::P2Play) return {};
 #endif
     return Saved::localCopy(path);
 }
 
 void Io::touchSavedFile(const std::string &path) {
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (getDeviceType(originalPath(path)) != DeviceType::P2Play) Saved::touch(path);
 #else
     Saved::touch(path);
@@ -608,14 +608,14 @@ void Io::touchSavedFile(const std::string &path) {
 
 std::string Io::streamUrl(const std::string &path) {
     const std::string original = originalPath(path);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (getDeviceType(original) == DeviceType::P2Play) return P2Play::toStreamUrl(original);
 #endif
     return TorrServe::toStreamUrl(path);
 }
 
 bool Io::needsDurationProbe(const std::string &path) {
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     const std::string original = originalPath(path);
     return getDeviceType(original) == DeviceType::P2Play && P2Play::isLibraryFilePath(original);
 #else
@@ -628,7 +628,7 @@ bool Io::syncProgressEnabled(const std::string &path) {
     if (config == nullptr || config->getOption(OPT_SERVER_PROGRESS)->getInteger() == 0) return false;
     const std::string original = originalPath(path);
     const DeviceType type = getDeviceType(original);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     return type == DeviceType::TorrServe ||
            (type == DeviceType::P2Play && P2Play::isLibraryFilePath(original));
 #else
@@ -646,7 +646,7 @@ bool Io::getPlaybackProgress(const std::string &path, bool wait, double *positio
     if (error != nullptr) error->clear();
     const std::string original = originalPath(path);
     const DeviceType type = getDeviceType(original);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (type == DeviceType::P2Play) {
         if (!P2Play::isLibraryFilePath(original)) return false;
         P2Play::PlaybackProgress stored;
@@ -668,7 +668,7 @@ bool Io::setPlaybackProgress(const std::string &path, double position, double du
     if (error != nullptr) error->clear();
     const std::string original = originalPath(path);
     const DeviceType type = getDeviceType(original);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (type == DeviceType::P2Play) {
         if (!P2Play::isLibraryFilePath(original)) return false;
         std::string localError;
@@ -713,7 +713,7 @@ Io::DeviceType Io::getDeviceType(const std::string &path) {
             case NetworkType::TorrServe:
             case NetworkType::TorrServeSilo:
                 return DeviceType::TorrServe;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
             case NetworkType::P2Play:
             case NetworkType::P2PlayEmbedded:
                 return DeviceType::P2Play;
@@ -832,7 +832,7 @@ bool Io::writeText(const std::string &path, const std::string &text) {
 }
 
 Io::~Io() {
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     P2PlayEmbedded::shutdown();
 #endif
 #ifdef __SWITCH__

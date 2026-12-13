@@ -20,7 +20,7 @@
 #include "filer.h"
 #include "io.h"
 #include "torrserve.h"
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 #include "p2play.h"
 #endif
 
@@ -58,7 +58,7 @@ void Player::updatePlaybackStats() {
             if (result.cacheCapacityBytes > 0) {
                 statsCache.cacheCapacityBytes = result.cacheCapacityBytes;
             }
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
             if (result.cacheDetailsAvailable) {
                 // P2Play can report a real zero capacity when the cache is disabled.
                 statsCache.cacheCapacityBytes = result.cacheCapacityBytes;
@@ -91,7 +91,7 @@ void Player::updatePlaybackStats() {
     const auto type = io != nullptr ? io->getDeviceType(path) : pplay::Io::DeviceType::Local;
     const bool supported = !isSavedCopy() && !path.empty() &&
         (type == pplay::Io::DeviceType::TorrServe
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
          || type == pplay::Io::DeviceType::P2Play
 #endif
         );
@@ -156,7 +156,7 @@ int Player::playbackStatsThread(void *data) {
         const auto type = io->getDeviceType(path);
         if (type == pplay::Io::DeviceType::TorrServe) {
             ok = pplay::TorrServe::getPlaybackStats(path, timeout, &result, &error);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         } else if (type == pplay::Io::DeviceType::P2Play) {
             ok = pplay::P2Play::getPlaybackStats(path, timeout, &result, &error);
 #endif

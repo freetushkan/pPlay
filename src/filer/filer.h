@@ -24,7 +24,7 @@
 class Main;
 
 class MediaProbe;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 class P2PlayDialog;
 #endif
 class AddToPlaylistDialog;
@@ -80,7 +80,7 @@ public:
 
     // the media information cache was cleared
     void clearMediaInfo();
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     void openP2PlayLink(const std::string &url, const std::string &name);
     void searchP2Play(const std::string &entryPath);
     void showP2PlayRecord(const MediaFile &file);
@@ -131,7 +131,7 @@ private:
     // the selected entry of the opened playlist
     void removeFromPlaylist();
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     // Native P2Play library management actions shown by the virtual directory.
     void runP2PlayLibraryAction(const MediaFile &file);
     void ensureP2PlayDialog();
@@ -239,7 +239,7 @@ private:
     c2d::C2DMutex *mutex;
 
     bool dirty = false;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     bool playerWasFullscreen = false;
 #endif
     c2d::RectangleShape *cover = nullptr;
@@ -251,7 +251,7 @@ private:
     unsigned int torrentsGeneration = 0;
     unsigned int durationsGeneration = 0;
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     // One modal surface owns native P2Play workflows. Service rows never become
     // Filer paths and therefore cannot be persisted as a last location.
     P2PlayDialog *p2playDialog = nullptr;

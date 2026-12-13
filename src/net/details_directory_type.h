@@ -22,7 +22,7 @@ namespace pplay::DetailsDirectoryType {
                });
     }
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     inline Kind p2playDirectory(const std::vector<std::string> &parts) {
         if (parts.empty()) return Kind::Service;
         if (parts[0] != ".p2play") return Kind::Unrelated;

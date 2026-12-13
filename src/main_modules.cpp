@@ -12,7 +12,7 @@
 #include "platform.h"
 #include "pplay_config.h"
 #include "io.h"
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 #include "p2play.h"
 #endif
 
@@ -31,7 +31,7 @@ static std::string networkModuleName(int index) {
     return "NETWORK" + std::to_string(index);
 }
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 static std::string p2playRestoreLocation(const std::string &root, const std::string &sourcePath) {
     const std::string path = pplay::P2Play::directoryForRestore(sourcePath);
     if (!pplay::P2Play::isLibraryListingPath(path) &&
@@ -44,7 +44,7 @@ static std::string p2playRestoreLocation(const std::string &root, const std::str
 
 void Main::showLast(bool showWaitOverlay) {
     setCurrentModuleIndex(parseNetworkModule(config->getOption(OPT_LAST_MODULE)->getString(), config->getNetworkCount()));
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (!showWaitOverlay && currentModuleIndex > 0) {
         const std::string networkRoot = config->getOption(PPLAYConfig::networkOption(currentModuleIndex))->getString();
         if (pplayIo->isEmbeddedNetwork(networkRoot) && !pplayIo->embeddedReady()) {
@@ -71,7 +71,7 @@ void Main::showLast(bool showWaitOverlay) {
 }
 
 void Main::show(MenuType type, bool showWaitOverlay) {
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (showWaitOverlay) startupP2PlayRestorePending = false;
 #endif
     if (player->getMpv()->isStopped() && player->isFullscreen()) {
@@ -182,7 +182,7 @@ void Main::show(MenuType type, bool showWaitOverlay) {
         std::string root = Paths::ensureTrailingSlash(network);
         const char *lastOption = PPLAYConfig::networkLastOption(currentModuleIndex);
         std::string path = config->getOption(lastOption)->getString();
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         const auto networkType = pplayIo->getNetworkType(root);
         const bool p2playNetwork = networkType == pplay::Io::NetworkType::P2Play ||
                                    networkType == pplay::Io::NetworkType::P2PlayEmbedded;
@@ -191,7 +191,7 @@ void Main::show(MenuType type, bool showWaitOverlay) {
             !c2d::Utility::startWith(path, root) || path.empty()) {
             path = root;
         }
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         if (p2playNetwork) {
             path = p2playRestoreLocation(root, path);
             config->getOption(lastOption)->setString(path);
@@ -328,7 +328,7 @@ void Main::keepSession() {
                 config->getOption(OPT_LAST_MODULE)->setString(networkModuleName(module));
                 const std::string networkRoot = Paths::ensureTrailingSlash(
                     config->getOption(PPLAYConfig::networkOption(module))->getString());
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
                 const auto networkType = pplayIo->getNetworkType(networkRoot);
                 const bool p2playNetwork = networkType == pplay::Io::NetworkType::P2Play ||
                                            networkType == pplay::Io::NetworkType::P2PlayEmbedded;
@@ -352,7 +352,7 @@ void Main::keepSession() {
 }
 
 void Main::restoreSession(bool showWaitOverlay) {
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (startupP2PlayRestorePending && !showWaitOverlay) return;
 #endif
     std::string session = config->getOption(OPT_REST_SESSION)->getString();
@@ -381,7 +381,7 @@ void Main::restoreSession(bool showWaitOverlay) {
     if (away) {
         setCurrentModuleIndex(moduleOf(path));
         std::string resumeDir;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         if (pplay::Io::get()->getDeviceType(path) == pplay::Io::DeviceType::P2Play)
             resumeDir = pplay::P2Play::libraryDirectoryForFile(path);
 #endif
@@ -421,7 +421,7 @@ void Main::syncLastLocation() {
     MediaFile selected = filer->getSelection();
     std::string selectedPath = selected.path.empty() ? filer->getPath() + "/.." : selected.path;
     const std::string currentPath = filer->getPath();
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     bool p2playNetwork = false;
     std::string p2playRoot;
     if (currentModuleIndex > 0) {

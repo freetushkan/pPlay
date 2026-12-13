@@ -34,7 +34,7 @@ namespace pplay {
         // the network open in the filer (main menu), 0 if none: the one taken among the same
         // address and user (the filer requests)
         void setCurrentNetwork(int index);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         int lastP2PlayNetworkIndex();
         bool updateEmbedded();
         bool embeddedReady() const;
@@ -172,7 +172,7 @@ namespace pplay {
     private:
 
         std::atomic<int> currentNetwork {0};
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         std::atomic<int> lastP2PlayNetwork {0};
 #endif
 

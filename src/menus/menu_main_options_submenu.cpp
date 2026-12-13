@@ -21,7 +21,7 @@
 #include "input_map.h"
 #include "io.h"
 #include "discovery.h"
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 #include "p2play.h"
 #endif
 #include "net_http.h"
@@ -46,21 +46,21 @@ MenuMainOptionsSubmenu::MenuMainOptionsSubmenu(Main *main, const c2d::FloatRect 
 }
 
 namespace {
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     std::string embeddedUrl(PPLAYConfig *config, int network) {
         const int port = config->getOption(PPLAYConfig::networkPortOption(network))->getInteger();
         return "http://127.0.0.1:" + std::to_string(port);
     }
 #endif
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     void syncEmbeddedPort(PPLAYConfig *config, const std::string &optionName) {
         const int network = PPLAYConfig::networkOf(optionName, "_HTTP_PORT");
         if (network > 0) config->setNetworkUrl(network, embeddedUrl(config, network));
     }
 #endif
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     void restartEmbeddedService(const std::string &optionName) {
         int network = PPLAYConfig::networkOf(optionName, "_HTTP_PORT");
         if (network <= 0) network = PPLAYConfig::networkOf(optionName, "_LOOPBACK_ONLY");
@@ -225,10 +225,14 @@ void MenuMainOptionsSubmenu::finishSliderChange() {
             flushConfigSave(true);
             return;
         }
+#ifdef __P2PLAY__
         syncEmbeddedPort(main->getConfig(), option_name);
+#endif
         main->getConfig()->save();
         main->applyConfig();
+#ifdef __P2PLAY__
         restartEmbeddedService(option_name);
+#endif
         return;
     }
     // A category row delegates its slider to the currently selected child Adjust menu.
@@ -299,10 +303,14 @@ bool MenuMainOptionsSubmenu::resetSliderToDefault() {
         refresh();
         return true;
     }
+#ifdef __P2PLAY__
     syncEmbeddedPort(main->getConfig(), option_name);
+#endif
     main->getConfig()->save();
     main->applyConfig();
+#ifdef __P2PLAY__
     restartEmbeddedService(option_name);
+#endif
     refresh();
     return true;
 }
@@ -383,95 +391,72 @@ void MenuMainOptionsSubmenu::refreshValues() {
         const std::string &name = button->item.name;
         bool up = Utility::endsWith(name, " up"), down = Utility::endsWith(name, " down");
         int network = name.rfind("Network ", 0) == 0 ? std::atoi(name.c_str() + strlen("Network ")) : 0;
+        const std::string url = network > 0
+            ? config->getOption(PPLAYConfig::networkOption(network))->getString() : std::string();
+        bool embedded = false;
+#ifdef __P2PLAY__
+        if (network > 0) embedded = pplay::Io::get()->isEmbeddedNetwork(url);
+#endif
         if (sub == nullptr && (up || down) && network > 0) {
-            // not past an end
             shown = up ? network > 1 : network < config->getNetworkCount();
-        #ifdef PPLAY_ENABLE_P2PLAY
-} else if (network > 0 && (Utility::endsWith(name, " port") || Utility::endsWith(name, " loopback"))) {
-            const auto type = pplay::Io::parseNetworkType(
-                    config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
+#ifdef __P2PLAY__
+        } else if (network > 0 && (Utility::endsWith(name, " port") || Utility::endsWith(name, " loopback"))) {
+            const auto type = pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
             const bool builtIn = config->getOption(PPLAYConfig::networkInstanceOption(network))->getString() == "Built-in";
             shown = type == pplay::Io::NetworkType::P2Play && builtIn;
-        }
-#endif else if (network > 0 && Utility::endsWith(name, " share")) {
+#endif
+#ifdef __P2PLAY__
+        } else if (network > 0 && Utility::endsWith(name, " share")) {
             const bool builtIn = config->getOption(PPLAYConfig::networkInstanceOption(network))->getString() == "Built-in";
-            const std::string externalUrl =
-                config->getOption(PPLAYConfig::networkExternalUrlOption(network))->getString();
-            // A built-in server can only be shared through its externally reachable address.
+            const std::string externalUrl = config->getOption(PPLAYConfig::networkExternalUrlOption(network))->getString();
             shown = !builtIn || !externalUrl.empty();
+#else
+        } else if (network > 0 && Utility::endsWith(name, " share")) {
+            shown = true;
+#endif
         } else if (network > 0 && Utility::endsWith(name, " tls")) {
-            // https only
-            shown = Utility::startWith(config->getOption(PPLAYConfig::networkOption(network))->getString(), "https://");
+            shown = Utility::startWith(url, "https://");
         } else if (network > 0 && (Utility::endsWith(name, " sync") || Utility::endsWith(name, " smb"))) {
-            pplay::Io::NetworkType type =
-                    pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
-            const std::string url = config->getOption(PPLAYConfig::networkOption(network))->getString();
-            const bool smb = type == pplay::Io::NetworkType::Smb ||
-                pplay::Io::get()->getDeviceType(url) == pplay::Io::DeviceType::Smb;
-            shown = Utility::endsWith(name, " sync") ? type == pplay::Io::NetworkType::TorrServe
-                                                             || type == pplay::Io::NetworkType::TorrServeSilo
-                                                     : smb;
-        #ifdef PPLAY_ENABLE_P2PLAY
-} else if (network > 0 && Utility::endsWith(name, " buffer")) {
-            const auto type = pplay::Io::parseNetworkType(
-                config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
-            const std::string url = config->getOption(PPLAYConfig::networkOption(network))->getString();
-            const bool builtIn = pplay::Io::get()->isEmbeddedNetwork(url) ||
-                type == pplay::Io::NetworkType::P2PlayEmbedded;
-            shown = !builtIn && type != pplay::Io::NetworkType::Smb &&
-                pplay::Io::get()->getDeviceType(url) != pplay::Io::DeviceType::Smb;
-        }
-#endif else if (network > 0 && (Utility::endsWith(name, " users") ||
+            pplay::Io::NetworkType type = pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
+            const bool smb = type == pplay::Io::NetworkType::Smb || pplay::Io::get()->getDeviceType(url) == pplay::Io::DeviceType::Smb;
+            shown = Utility::endsWith(name, " sync") ? type == pplay::Io::NetworkType::TorrServe || type == pplay::Io::NetworkType::TorrServeSilo : smb;
+#ifdef __P2PLAY__
+        } else if (network > 0 && Utility::endsWith(name, " buffer")) {
+            const auto type = pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
+            const bool builtIn = embedded || type == pplay::Io::NetworkType::P2PlayEmbedded;
+            shown = !builtIn && type != pplay::Io::NetworkType::Smb && pplay::Io::get()->getDeviceType(url) != pplay::Io::DeviceType::Smb;
+        } else if (network > 0 && (Utility::endsWith(name, " users") ||
                                    Utility::endsWith(name, " server cache") ||
                                    Utility::endsWith(name, " server storage") ||
                                    Utility::endsWith(name, " server bittorrent") ||
                                    Utility::endsWith(name, " server covers") ||
                                    Utility::endsWith(name, " server MediaMesh"))) {
-            const auto type = pplay::Io::parseNetworkType(
-                    config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
-            shown = type == pplay::Io::NetworkType::P2Play ||
-                    type == pplay::Io::NetworkType::P2PlayEmbedded;
-        #ifdef PPLAY_ENABLE_P2PLAY
-} else if (network > 0 && Utility::endsWith(name, " instance")) {
-            shown = pplay::Io::parseNetworkType(
-                    config->getOption(PPLAYConfig::networkTypeOption(network))->getString()) == pplay::Io::NetworkType::P2Play;
-        }
-#endif else if (network > 0 && Utility::endsWith(name, " owner password")) {
-            shown = pplay::Io::get()->isEmbeddedNetwork(
-                    config->getOption(PPLAYConfig::networkOption(network))->getString());
+            const auto type = pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
+            shown = type == pplay::Io::NetworkType::P2Play || type == pplay::Io::NetworkType::P2PlayEmbedded;
+        } else if (network > 0 && Utility::endsWith(name, " instance")) {
+            shown = pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(network))->getString()) == pplay::Io::NetworkType::P2Play;
+#else
+        } else if (network > 0 && (Utility::endsWith(name, " port") || Utility::endsWith(name, " loopback") ||
+                                   Utility::endsWith(name, " buffer") || Utility::endsWith(name, " users") ||
+                                   Utility::endsWith(name, " server cache") || Utility::endsWith(name, " server storage") ||
+                                   Utility::endsWith(name, " server bittorrent") || Utility::endsWith(name, " server covers") ||
+                                   Utility::endsWith(name, " server MediaMesh") || Utility::endsWith(name, " instance") ||
+                                   Utility::endsWith(name, " owner password"))) {
+            shown = false;
+#endif
+        } else if (network > 0 && Utility::endsWith(name, " owner password")) {
+            shown = embedded;
         } else if (network > 0 && Utility::endsWith(name, " url")) {
-            shown = !pplay::Io::get()->isEmbeddedNetwork(
-                    config->getOption(PPLAYConfig::networkOption(network))->getString());
+            shown = !embedded;
         } else if (network > 0 && Utility::endsWith(name, " search")) {
             button->item.value.clear();
             button->item.opens = true;
             button->refreshValue();
-            const auto type = pplay::Io::parseNetworkType(
-                    config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
-            shown = !pplay::Io::get()->isEmbeddedNetwork(
-                        config->getOption(PPLAYConfig::networkOption(network))->getString()) &&
-                    pplay::Discovery::supports(type);
-        } else if (network > 0 && Utility::endsWith(name, " user")) {
-            const auto type = pplay::Io::parseNetworkType(
-                    config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
-            shown = !pplay::Io::get()->isEmbeddedNetwork(
-                        config->getOption(PPLAYConfig::networkOption(network))->getString()) &&
-                    type != pplay::Io::NetworkType::Dlna;
-        } else if (network > 0 && Utility::endsWith(name, " token")) {
-            // Optional cached token for a TorrServer that probes as Silo.
-            shown = pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(network))->getString()) ==
-                    pplay::Io::NetworkType::TorrServe;
-        } else if (network > 0 && Utility::endsWith(name, " password")) {
-            // The built-in instance authenticates as owner with its separate password field.
-            const auto type = pplay::Io::parseNetworkType(
-                    config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
-            shown = type != pplay::Io::NetworkType::Dlna &&
-                    !pplay::Io::get()->isEmbeddedNetwork(config->getOption(PPLAYConfig::networkOption(network))->getString());
-        } else if (network > 0 && Utility::endsWith(name, " user")) {
-            const auto type = pplay::Io::parseNetworkType(
-                    config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
-            shown = type != pplay::Io::NetworkType::Dlna &&
-                    !pplay::Io::get()->isEmbeddedNetwork(config->getOption(PPLAYConfig::networkOption(network))->getString());
+            const auto type = pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
+            shown = !embedded && pplay::Discovery::supports(type);
+        } else if (network > 0 && (Utility::endsWith(name, " user") || Utility::endsWith(name, " password"))) {
+            const auto type = pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(network))->getString());
+            shown = type != pplay::Io::NetworkType::Dlna && !embedded;
         } else if (key == OPT_AUTO_DROPS || key == OPT_AUTO_DROPS_TIME || key == OPT_AUTO_QUALITY_DELAY) {
             shown = qualityAuto;
         } else if (key == OPT_AUTO_HW_RETRY || key == OPT_AUTO_HW_RETRIES) {
@@ -562,10 +547,14 @@ bool MenuMainOptionsSubmenu::editTextValue() {
         }
         option->setType(c2d::config::Option::Type::Integer);
         option->setInteger(static_cast<int>(port));
+#ifdef __P2PLAY__
         syncEmbeddedPort(config, option_name);
+#endif
         config->save();
         main->applyConfig();
+#ifdef __P2PLAY__
         restartEmbeddedService(option_name);
+#endif
         refresh();
         return true;
     }
@@ -594,9 +583,8 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
         editTextValue();
         return;
     }
-#ifdef PPLAY_ENABLE_P2PLAY
-
     if (option_name.empty()) {
+#ifdef __P2PLAY__
         // The P2Play server's engine settings are fetched when the group opens and
         // updated through its owner-only native API, not copied into local config.
         if (key.rfind("Network ", 0) == 0 &&
@@ -613,7 +601,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             main->getMenuMain()->showNetworkEngineSettings(network, section, this);
             return;
         }
-        // Selecting a server setting opens a small editor, then refreshes the same group.#ifdef PPLAY_ENABLE_P2PLAY
+        // Selecting a server setting opens a small editor, then refreshes the same group.
 
         if (key.rfind("Network ", 0) == 0 && key.find(" server ") != std::string::npos &&
             !item->data_str.empty()) {
@@ -621,13 +609,13 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             const std::string context = main->getConfig()->getOption(PPLAYConfig::networkOption(network))->getString();
             const int timeout = main->getConfig()->getOption(PPLAYConfig::networkTimeoutOption(network))->getInteger();
             if (pplay::Io::get()->isEmbeddedNetwork(context)) {
-                pplay::Io::get()->setCurrentNetwork(network);#ifdef PPLAY_ENABLE_P2PLAY
+                pplay::Io::get()->setCurrentNetwork(network);
 
                 if (!pplay::Io::get()->waitUntilEmbeddedReady(timeout)) {
                     main->getStatus()->show("Error", pplay::tr("Embedded P2Play did not become ready; check the owner password."));
                     return;
                 }
-#endif
+
             }
             pplay::P2Play::EngineSettings settings;
             std::string error;
@@ -846,9 +834,10 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             const int network = std::atoi(key.c_str() + strlen("Network "));
             auto *config = main->getConfig();
             const std::string type = config->getOption(PPLAYConfig::networkTypeOption(network))->getString();
-            const bool builtIn = config->getOption(PPLAYConfig::networkInstanceOption(network))->getString() == "Built-in";
             std::string address = PPLAYConfig::withoutCredentials(
                     config->getOption(PPLAYConfig::networkOption(network))->getString());
+#ifdef __P2PLAY__
+            const bool builtIn = config->getOption(PPLAYConfig::networkInstanceOption(network))->getString() == "Built-in";
             if (builtIn) {
                 address = PPLAYConfig::withoutCredentials(
                         config->getOption(PPLAYConfig::networkExternalUrlOption(network))->getString());
@@ -859,6 +848,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                     return;
                 }
             }
+#endif
             const std::string name = config->getOption(PPLAYConfig::networkNameOption(network))->getString();
             auto add = [](std::string &target, const std::string &keyName, const std::string &value) {
                 target += "&" + keyName + "=" + pplay::Http::escape(value);
@@ -869,7 +859,9 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             add(link, "url", address);
             add(link, "user", config->getOption(PPLAYConfig::networkUserOption(network))->getString());
             add(link, "password", config->getOption(PPLAYConfig::networkPasswordOption(network))->getString());
+#ifdef __P2PLAY__
             add(link, "owner", config->getOption(PPLAYConfig::networkOwnerPasswordOption(network))->getString());
+#endif
             add(link, "token", config->getOption(PPLAYConfig::networkTokenOption(network))->getString());
             add(link, "timeout", config->getOption(PPLAYConfig::networkTimeoutOption(network))->getString());
             add(link, "tls", config->getOption(PPLAYConfig::networkTlsOption(network))->getString());
@@ -885,6 +877,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             return;
         }
 
+#ifdef __P2PLAY__
         // Network settings -> Users.
         if (item->name.rfind("Network ", 0) == 0 && Utility::endsWith(item->name, " users") &&
             key != item->name) {
@@ -896,7 +889,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
 
         // Dynamic list of accounts, with a separated final Add user row.
         if (Utility::endsWith(key, " users")) {
-            const int network = std::atoi(key.c_str() + strlen("Network "));#ifdef PPLAY_ENABLE_P2PLAY
+            const int network = std::atoi(key.c_str() + strlen("Network "));
 
             if (item->name == "Add user") {
                 std::string username, password;
@@ -914,7 +907,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                 main->getMenuMain()->showNetworkUsers(network);
                 return;
             }
-#endif
+
             if (!item->data_str.empty()) {
                 const std::string userId = item->data_str;
                 setVisibility(Visibility::Hidden, true);
@@ -933,7 +926,6 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             const std::string context = main->getConfig()->getOption(PPLAYConfig::networkOption(network))->getString();
             const int timeout = main->getConfig()->getOption(PPLAYConfig::networkTimeoutOption(network))->getInteger();
             std::string error;
-#ifdef PPLAY_ENABLE_P2PLAY
 
             if (roleMenu) {
                 if (!pplay::P2Play::setUserRank(context, userId, item->id, timeout, &error)) {
@@ -945,7 +937,6 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                 main->getMenuMain()->showNetworkUserDetails(network, userId);
                 return;
             }
-#endif
 
             if (item->name == "Change password") {
                 std::string password;
@@ -981,6 +972,8 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             }
             return;
         }
+
+#endif
 
         if (item->name == "Add network") {
             int network = main->getConfig()->addNetwork();
@@ -1053,13 +1046,14 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
         }
         return;
     }
-#endif
 
     if (menu_type == MenuType::Adjust) {
         if (item->id != 0) {
             const std::string oldValue = formatValue(getCurrentValue());
             setCurrentValue(getCurrentValue() + ((float) item->id * step_value));
+#ifdef __P2PLAY__
             syncEmbeddedPort(main->getConfig(), option_name);
+#endif
             main->getConfig()->save();
             pplay::Utility::log(pplay::Utility::LogLevel::Info, "Options: " + option_name + " changed from " + oldValue
                                                                         + " to " + formatValue(getCurrentValue()));
@@ -1072,7 +1066,9 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             }
             main->getConfig()->save();
             main->applyConfig();
+#ifdef __P2PLAY__
             restartEmbeddedService(option_name);
+#endif
             refresh();
         }
         return;
@@ -1083,7 +1079,9 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
         const std::string oldValue = option->getString();
         option->setType(c2d::config::Option::Type::Integer);
         option->setInteger(item->id);
+#ifdef __P2PLAY__
         syncEmbeddedPort(main->getConfig(), option_name);
+#endif
         main->getConfig()->save();
         if (option_name == OPT_LOG_LEVEL) {
             if (item->id != (int) pplay::Utility::LogLevel::Off) {
@@ -1099,7 +1097,9 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                                 "Options: " + option_name + " changed from " + oldValue + " to " + option->getString());
         }
         main->applyConfig();
+#ifdef __P2PLAY__
         restartEmbeddedService(option_name);
+#endif
         refresh();
         return;
     }
@@ -1160,6 +1160,7 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
         }
         option->setString(newValue);
     }
+#ifdef __P2PLAY__
     int instanceNetwork = PPLAYConfig::networkOf(option_name, "_INSTANCE");
     if (instanceNetwork > 0) {
         auto *config = main->getConfig();
@@ -1178,8 +1179,10 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
             config->setNetworkUrl(instanceNetwork, external);
         }
     }
+#endif
     int network = PPLAYConfig::networkOf(option_name, "_TYPE");
     if (network > 0) {
+#ifdef __P2PLAY__
         const auto selectedType = pplay::Io::parseNetworkType(newValue);
         if (selectedType == pplay::Io::NetworkType::P2Play) {
             if (main->getConfig()->getOption(PPLAYConfig::networkInstanceOption(network))->getString() == "Built-in") {
@@ -1193,7 +1196,9 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
                     main->getConfig()->setNetworkUrl(network, external);
                 }
             }
-        } else {
+        } else
+#endif
+        {
             main->getConfig()->updateNetworkCredentials(network);
         }
     }
@@ -1201,7 +1206,9 @@ void MenuMainOptionsSubmenu::onOptionSelection(MenuItem *item) {
     pplay::Utility::log(pplay::Utility::LogLevel::Info,
                         "Options: " + option_name + " changed from " + oldValue + " to " + newValue);
     main->applyConfig();
+#ifdef __P2PLAY__
     restartEmbeddedService(option_name);
+#endif
     if (network > 0) {
         // Refresh the parent network menu after changing its protocol; P2Play-only
         // engine settings must neither linger nor remain missing after the switch.

@@ -7,7 +7,7 @@
 #define PPLAY_DETAILS_VIEW_H
 
 #include <cstddef>
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 #include <memory>
 #endif
 #include <set>
@@ -15,7 +15,7 @@
 #include <vector>
 #include "cross2d/c2d.h"
 #include "media_file.h"
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 #include "details_cache.h"
 #endif
 #include "scroll_state.h"
@@ -28,13 +28,13 @@ class PosterLoader;
 
 namespace pplay {
     class ClipRect;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     class Worker;
     namespace P2Play { struct CatalogDetails; }
 #endif
 }
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 struct CatalogDetailsJob;
 #endif
 
@@ -64,7 +64,7 @@ public:
         RemoveFromPlaylist,
         ResetFolder,
         WatchedFolder,
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         EditP2PlayTitle,
         EditP2PlayMark,
         SearchP2PlayPoster,
@@ -85,7 +85,7 @@ public:
     ~DetailsView() override;
 
     void setFile(const MediaFile &file);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     bool requestCatalogMetadataRefresh();
     bool requestSetTorrentPoster();
     bool requestDeleteTorrentPoster();
@@ -133,7 +133,7 @@ private:
 
     void updateHints();
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     void startCatalogDetails();
     void pollCatalogDetails();
     void applyCatalogDetails(const pplay::P2Play::CatalogDetails &details, bool updatePoster = true);
@@ -156,7 +156,7 @@ private:
     std::string posterUrl;
     std::vector<std::string> posterUrls;
     // Number of highest-priority file-specific covers in posterUrls.
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     std::size_t filePosterCount = 0;
 #endif
     std::set<std::string> failedPosters;
@@ -166,7 +166,7 @@ private:
     std::string heading;
     std::string details;
     PosterLoader *loader;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     pplay::Worker *catalogWorker = nullptr;
     CatalogDetailsJob *catalogJob = nullptr;
     std::string catalogRequestPath, catalogRequestHash;
@@ -198,11 +198,11 @@ private:
     c2d::Text *title;
     c2d::Sprite *poster;
     c2d::RectangleShape *posterFrame;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     c2d::RectangleShape *posterPlaceholder;
     c2d::Text *posterPlaceholderText;
 #endif
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     c2d::Text *catalogRatingsText;
     std::string catalogRatings;
 #endif

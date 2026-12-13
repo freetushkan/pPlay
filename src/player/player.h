@@ -217,7 +217,7 @@ public:
     void onPicturesFailed();
 
     bool hasNetworkPlaybackStats() const;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     bool isP2PlayPlayback() const;
 #endif
     pplay::PlaybackStats getNetworkPlaybackStats() const;

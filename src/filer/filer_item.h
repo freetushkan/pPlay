@@ -54,7 +54,7 @@ private:
     c2d::Text *check2;
     float textX = 0, textWidth = 0;
     pplay::IconSprite *icon;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     c2d::RectangleShape *activeDot = nullptr;
     unsigned int activeLibraryGeneration = 0;
     c2d::C2DClock activeCheckClock;
@@ -81,7 +81,7 @@ private:
     bool isPlaying() const;
     // the TorrServer marks shown: from this answer
     unsigned int viewedGeneration = 0;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     unsigned int p2playProgressGeneration = 0;
     double p2playProgressPosition = 0, p2playProgressDuration = 0;
     bool p2playProgressAvailable = false, p2playProgressViewed = false;

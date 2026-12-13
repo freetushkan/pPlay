@@ -20,7 +20,7 @@
 #include "skin.h"
 #include "external_tracks.h"
 #include "saved.h"
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
 #include "p2play.h"
 #endif
 
@@ -31,7 +31,7 @@ std::string FilerItem::iconOf(const MediaFile &file) {
     if (pplay::Playlists::isPlaylist(file.path)) {
         return "playlist.png";
     }
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     if (file.type == Io::Type::Directory) {
         const std::string serviceIcon = pplay::P2Play::directoryIcon(file.path);
         if (!serviceIcon.empty()) return serviceIcon;
@@ -72,7 +72,7 @@ FilerItem::FilerItem(Main *m, const c2d::FloatRect &rect, const MediaFile &f) : 
     icon->setVisibility(Visibility::Hidden);
     FilerItem::add(icon);
 
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     // A small active-session dot sits partly over the folder's upper-right corner.
     const float activeDotSize = std::max(5.0f, static_cast<float>(std::round(7.0f * main->getScaling().y)));
     activeDot = new RoundRect({activeDotSize, activeDotSize});
@@ -164,7 +164,7 @@ void FilerItem::setColor(const c2d::Color &color) {
 void FilerItem::setFile(const MediaFile &f) {
 
     this->file = f;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     auto *networkIo = pplay::Io::get();
     const bool p2playLibraryFile = file.type == Io::Type::File && networkIo != nullptr &&
         networkIo->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
@@ -192,7 +192,7 @@ void FilerItem::setFile(const MediaFile &f) {
     playKey = file.type == Io::Type::File && !file.path.empty() ? Player::keyOf(file.path) : std::string();
     viewedGeneration = pplay::TorrServe::viewedGeneration();
     savedGeneration = pplay::Saved::generation();
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     activeCheckClock.restart();
     activeLibraryGeneration = pplay::P2Play::libraryActivityGeneration(file.path);
     activeDot->setVisibility(file.type == Io::Type::Directory && file.name != ".." &&
@@ -266,7 +266,7 @@ void FilerItem::setFile(const MediaFile &f) {
     if (file.type == Io::Type::File) {
         bool local = pplay::Utility::isWatchLaterExist(streamUrl);
         bool server = pplay::TorrServe::isFileViewed(file.path);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         server = p2playLibraryFile ? p2playProgressViewed : server;
 #endif
         marks = local || server ? "✓" : "";
@@ -275,7 +275,7 @@ void FilerItem::setFile(const MediaFile &f) {
     // a directory: all watched (the accent), or some started (gray)
     bool partial = false;
     bool includeFolderMarks = true;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     includeFolderMarks = networkIo == nullptr ||
         networkIo->getDeviceType(file.path) != pplay::Io::DeviceType::P2Play ||
         pplay::P2Play::isLibraryDirectoryPath(file.path);
@@ -360,7 +360,7 @@ void FilerItem::updateWatched() {
     if (file.type == Io::Type::File) {
         double position = 0, duration = file.mediaInfo.duration;
         bool viewed = false;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         if (pplay::P2Play::isLibraryFilePath(file.path)) {
             const double local = pplay::Utility::watchLaterPosition(streamUrl);
             const int mode = main->getConfig()->getOption(OPT_TS_PROGRESS)->getInteger();
@@ -400,7 +400,7 @@ c2d::Color FilerItem::color() {
     }
     if (file.type == Io::Type::File) {
         bool serverViewed = pplay::TorrServe::isFileViewed(file.path);
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         if (pplay::P2Play::isLibraryFilePath(file.path)) serverViewed = p2playProgressViewed;
 #endif
         bool watched = pplay::Utility::isWatchLaterExist(streamUrl) || serverViewed;
@@ -440,7 +440,7 @@ void FilerItem::onUpdate() {
     }
     const bool fullscreenExited = lastFullscreen && !isFullscreen;
     lastFullscreen = isFullscreen;
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     bool activeLibraryChanged = false;
     if (file.type == Io::Type::Directory && !isFullscreen &&
         activeCheckClock.getElapsedTime().asSeconds() >= 2.0f) {
@@ -458,7 +458,7 @@ void FilerItem::onUpdate() {
         pplay::P2Play::torrentFileProgressGeneration() != p2playProgressGeneration;
 #endif
     if (
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
         p2playProgressChanged ||
 #endif
         (file.type == Io::Type::File && !isFullscreen && pplay::TorrServe::viewedGeneration() != viewedGeneration)) {
@@ -467,7 +467,7 @@ void FilerItem::onUpdate() {
         setFile(file);
     } else if (file.type == Io::Type::Directory && !isFullscreen
                && (pplay::FolderMarks::rowsGeneration() != folderGeneration
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
                    || activeLibraryChanged
 #endif
                    || folderClock.getElapsedTime().asSeconds() > 30.0f)) {
@@ -488,7 +488,7 @@ void FilerItem::onUpdate() {
     // the filer fade in sets all the alphas: the line follows the text
     uint8_t alpha = textTitle->getAlpha();
     watchedTrack->setFillColor(Color(COLOR_ACCENT.r, COLOR_ACCENT.g, COLOR_ACCENT.b, alpha));
-#ifdef PPLAY_ENABLE_P2PLAY
+#ifdef __P2PLAY__
     activeDot->setAlpha(alpha);
 #endif
     Rectangle::onUpdate();
