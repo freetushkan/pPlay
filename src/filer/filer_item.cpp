@@ -164,8 +164,8 @@ void FilerItem::setColor(const c2d::Color &color) {
 void FilerItem::setFile(const MediaFile &f) {
 
     this->file = f;
-#ifdef __P2PLAY__
     auto *networkIo = pplay::Io::get();
+#ifdef __P2PLAY__
     const bool p2playLibraryFile = file.type == Io::Type::File && networkIo != nullptr &&
         networkIo->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
         pplay::P2Play::isLibraryFilePath(file.path);
