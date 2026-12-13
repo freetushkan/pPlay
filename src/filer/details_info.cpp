@@ -224,7 +224,11 @@ pplay::DetailsInfo pplay::DetailsInfo::of(const MediaFile &file) {
         }
     }
     if (file.type == c2d::Io::Type::File) {
+#ifdef __P2PLAY__
         info.cover = !file.mediaInfo.coverUrl.empty() ? file.mediaInfo.coverUrl : coverOf(file);
+#else
+        info.cover = coverOf(file);
+#endif
         std::string last = lastPlayed(file);
         if (!last.empty()) {
             text += (text.empty() ? "" : "\n") + last;

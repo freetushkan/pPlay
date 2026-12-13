@@ -102,9 +102,9 @@ private:
     Handler handler;
 };
 
-#ifdef __P2PLAY__
 namespace {
     bool opensImmediately(const MediaFile &file) {
+#ifdef __P2PLAY__
         std::string action;
         return pplay::P2Play::isServiceEntry(file.path) ||
                pplay::P2Play::isSearchPromptPath(file.path) ||
@@ -113,9 +113,12 @@ namespace {
                pplay::P2Play::isTorrentBrowsePath(file.path) ||
                pplay::P2Play::isSearchResultPath(file.path) ||
                pplay::P2Play::libraryAction(file.path, &action);
+#else
+        (void) file;
+        return false;
+#endif
     }
 }
-#endif
 
 Filer::Filer(Main *m, const std::string &, const c2d::FloatRect &rect) : Rectangle(m->getScaled(rect)) {
 
@@ -268,7 +271,9 @@ void Filer::copyStateFrom(const Filer &other) {
     item_index_prev = other.item_index_prev;
     path_prev = other.path_prev;
     dirty = other.dirty;
+#ifdef __P2PLAY__
     playerWasFullscreen = other.playerWasFullscreen;
+#endif
     playlistGeneration = other.playlistGeneration;
     torrentsGeneration = other.torrentsGeneration;
     durationsGeneration = other.durationsGeneration;
@@ -1683,8 +1688,9 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
             pplay::Utility::setWatchLaterWatched(url, duration > 0 ? (double) duration : 0);
             if (device == pplay::Io::DeviceType::TorrServe) {
                 pplay::TorrServe::setFileViewed(path, duration > 0 ? (double) duration : 0);
+            }
 #ifdef __P2PLAY__
-            } else if (device == pplay::Io::DeviceType::P2Play) {
+            else if (device == pplay::Io::DeviceType::P2Play) {
                 std::string error;
                 pplay::P2Play::setFileViewed(path, true, pplay::Io::get()->networkTimeout(path), &error);
             }
@@ -1696,8 +1702,9 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
             pplay::Utility::deleteWatchLater(url);
             if (server && device == pplay::Io::DeviceType::TorrServe) {
                 pplay::TorrServe::remFileViewed(path);
+            }
 #ifdef __P2PLAY__
-            } else if (server && device == pplay::Io::DeviceType::P2Play) {
+            else if (server && device == pplay::Io::DeviceType::P2Play) {
                 std::string error;
                 pplay::P2Play::resetFileProgress(path, pplay::Io::get()->networkTimeout(path), &error);
             }

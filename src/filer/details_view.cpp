@@ -350,8 +350,8 @@ void DetailsView::setFile(const MediaFile &f) {
             !file.mediaInfo.p2playHasCover
             ? std::string() : pplay::P2Play::fileCoverPath(file.path);
         const std::string p2playCover = catalogResult ? std::string() : pplay::P2Play::coverPath(file.path);
-
-#endif        std::set<std::string> uniquePosters;
+#endif
+        std::set<std::string> uniquePosters;
         auto addPoster = [&](const std::string &url, bool fileSpecific) {
             const bool local = c2d::Utility::startWith(url, "dir:") && url.find("://") == std::string::npos;
             if (!url.empty() && uniquePosters.insert(url).second &&
