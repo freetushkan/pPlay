@@ -18,9 +18,11 @@
 #include "round_rect.h"
 #include "utility.h"
 #include "torrserve.h"
+#ifdef __P2PLAY__
 #include "p2play.h"
 #include "p2play_list_ui.h"
 #include "p2play_dialog.h"
+#endif
 #include "saved.h"
 #include "pplay_config.h"
 #include "platform.h"
@@ -102,6 +104,7 @@ private:
 
 namespace {
     bool opensImmediately(const MediaFile &file) {
+#ifdef __P2PLAY__
         std::string action;
         return pplay::P2Play::isServiceEntry(file.path) ||
                pplay::P2Play::isSearchPromptPath(file.path) ||
@@ -110,10 +113,14 @@ namespace {
                pplay::P2Play::isTorrentBrowsePath(file.path) ||
                pplay::P2Play::isSearchResultPath(file.path) ||
                pplay::P2Play::libraryAction(file.path, &action);
+#else
+        (void) file;
+        return false;
+#endif
     }
 }
 
-Filer::Filer(Main *m, const std::string &path, const c2d::FloatRect &rect) : Rectangle(m->getScaled(rect)) {
+Filer::Filer(Main *m, const std::string &, const c2d::FloatRect &rect) : Rectangle(m->getScaled(rect)) {
 
     main = m;
 
@@ -122,23 +129,36 @@ Filer::Filer(Main *m, const std::string &path, const c2d::FloatRect &rect) : Rec
     Filer::setSize(main->getSize().x, main->getScaling().y);
     Vector2f size;
     size = {rect.width, rect.height - (16 * m->getScaling().y)};
-    float panelWidth = size.x * 0.4f;
+    float panelWidth = size.x * 0.3f;
     listWidth = size.x - panelWidth;
+    detailsPanelBaseWidth = panelWidth;
+    detailsPanelWidth = panelWidth;
+    detailsPanelX = listWidth;
     const float inset = 8 * m->getScaling().y;
     float crumbHeight = std::round(44 * m->getScaling().y);
+    detailsPanelFullWidth = size.x;
+    detailsPanelHeight = size.y - crumbHeight;
+    detailsPanelCardHeight = rect.height - crumbHeight - inset;
+    // The list viewport keeps its 16 px bottom reserve; the dim layer must
+    // continue to the screen edge so no undimmed strip remains below Details.
+    detailsPanelScrimHeight = rect.height - crumbHeight;
+    detailsPanelCrumbHeight = crumbHeight;
+    detailsPanelInset = inset;
     auto *listCard = new RoundRect({listWidth - 2 * inset, rect.height - crumbHeight - inset},
                                       13 * m->getScaling().y);
     listCard->setPosition(inset, crumbHeight);
     listCard->setFillColor(COLOR_SURFACE);
     Filer::add(listCard);
 
-    auto *detailsCard = new RoundRect({panelWidth - 2 * inset, rect.height - crumbHeight - inset},
-                                      13 * m->getScaling().y);
+    detailsCard = new RoundRect({panelWidth - 2 * inset, rect.height - crumbHeight - inset},
+                                13 * m->getScaling().y);
     detailsCard->setPosition(listWidth + inset, crumbHeight);
     detailsCard->setFillColor(COLOR_SURFACE);
+    detailsCard->setLayer(10);
     Filer::add(detailsCard);
 
     details = new DetailsView(main, {listWidth, crumbHeight, panelWidth, size.y - crumbHeight});
+    details->setLayer(11);
     probe = new MediaProbe();
     Filer::add(details);
 
@@ -178,6 +198,13 @@ Filer::Filer(Main *m, const std::string &path, const c2d::FloatRect &rect) : Rec
         list->add(items.back());
     }
 
+    detailsScrim = new RectangleShape({listWidth, detailsPanelScrimHeight});
+    detailsScrim->setPosition(0, crumbHeight);
+    detailsScrim->setFillColor(Color(0, 0, 0, 0));
+    detailsScrim->setVisibility(Visibility::Hidden, false);
+    detailsScrim->setLayer(5);
+    Filer::add(detailsScrim);
+
     cover = new RectangleShape({rect.width, rect.height});
     cover->setFillColor(COLOR_BG);
     cover->setLayer(100);
@@ -196,10 +223,12 @@ void Filer::setVisibility(Visibility visibility, bool tweenPlay) {
         pointerDetailsFocusedAtDown = false;
     }
 
+#ifdef __P2PLAY__
     // A modal opened from this filer must not outlive the filer view it belongs to.
     if (visibility != Visibility::Visible && p2playDialog != nullptr && p2playDialog->isVisible()) {
         closeP2PlayDialog();
     }
+#endif
     if (visibility != Visibility::Visible && contextMenu != nullptr && contextMenu->isVisible()) {
         contextMenu->close();
     }
@@ -242,13 +271,18 @@ void Filer::copyStateFrom(const Filer &other) {
     item_index_prev = other.item_index_prev;
     path_prev = other.path_prev;
     dirty = other.dirty;
+#ifdef __P2PLAY__
     playerWasFullscreen = other.playerWasFullscreen;
+#endif
     playlistGeneration = other.playlistGeneration;
     torrentsGeneration = other.torrentsGeneration;
     durationsGeneration = other.durationsGeneration;
     fadeDirection = other.fadeDirection;
     coverAlpha = other.coverAlpha;
     const bool detailsFocused = other.details->isFocused();
+    const bool breadcrumbsFocused = other.crumbs->isFocused();
+    const int breadcrumbFocusIndex = other.crumbs->getFocusIndex();
+    const auto breadcrumbFocusOrigin = other.crumbs->getFocusOrigin();
     other.mutex->unlock();
 
     const int maxTop = std::max(0, (int) files.size() - item_max);
@@ -257,6 +291,10 @@ void Filer::copyStateFrom(const Filer &other) {
     auto coverIt = folderCovers.find(path);
     details->setFolderCover(coverIt == folderCovers.end() ? "" : coverIt->second);
     crumbs->setPath(path);
+    if (breadcrumbsFocused) {
+        crumbs->setFocused(true, breadcrumbFocusOrigin);
+        crumbs->setFocusIndex(breadcrumbFocusIndex);
+    }
     cover->setFillColor({COLOR_BG.r, COLOR_BG.g, COLOR_BG.b, (uint8_t) coverAlpha});
     cover->setVisibility(fadeDirection != 0 ? Visibility::Visible : Visibility::Hidden);
     setSelection(item_index);
@@ -276,11 +314,12 @@ void Filer::setMediaInfo(const MediaFile &target, const MediaInfo &mediaInfo) {
 }
 
 void Filer::requestMediaProbe(const MediaFile &file) {
+    if (probe == nullptr || file.mediaInfo.duration > 0) return;
+#ifdef __P2PLAY__
     auto *io = pplay::Io::get();
-    if (probe != nullptr && (io == nullptr || io->getDeviceType(file.path) != pplay::Io::DeviceType::P2Play)
-        && file.mediaInfo.duration <= 0) {
-        probe->requestDuration(file);
-    }
+    if (io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play) return;
+#endif
+    probe->requestDuration(file);
 }
 
 long Filer::mediaDuration(const std::string &targetPath) const {
@@ -323,18 +362,22 @@ void Filer::setSelection(int index) {
         items[i]->setFile(file);
         items[i]->setVisibility(Visibility::Visible);
         if (fileIndex == item_index) {
+#ifdef __P2PLAY__
             if (file.type == Io::Type::Directory) {
                 pplay::P2Play::rememberCatalogListNameFromPath(file.path, file.name);
             }
+#endif
             pplay::Utility::log(pplay::Utility::LogLevel::Info,
                                 "Filer: selection commit index=" + std::to_string(fileIndex) +
                                 " name=" + file.name + " path=" + file.path +
                                 " type=" + std::to_string((int) file.type));
             details->setFile(file);
+            bool needsProbe = true;
+#ifdef __P2PLAY__
             auto *io = pplay::Io::get();
-            const bool p2playFile = io != nullptr &&
-                io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play;
-            if (!p2playFile &&
+            needsProbe = io == nullptr || io->getDeviceType(file.path) != pplay::Io::DeviceType::P2Play;
+#endif
+            if (needsProbe &&
                 (main->getConfig()->getOption(OPT_MEDIA_PROBE)->getInteger() != 0 || details->isFocused())) {
                 probe->request(file);
             }
@@ -351,6 +394,30 @@ void Filer::setSelection(int index) {
                                 + " selectedName=" + selected.name + " selectedPath=" + selected.path
                                 + " selectedType=" + std::to_string((int) selected.type));
     main->syncLastLocation();
+}
+
+bool Filer::scrollWheelAt(const Vector2f &position, int vertical, int horizontal) {
+    (void) horizontal;
+    if (!isVisible() || vertical == 0 || main->getMenuMain()->isMenuVisible() ||
+        main->getPlayer()->isFullscreen()) return false;
+    const auto pointer = pplay::PointerTransform::fromParent(position).child(*this);
+    if (pointer.child(*details).contains(*details)) {
+        if (details->scrollWheelAt(position, vertical)) return true;
+        return false;
+    }
+    if (!pointer.child(*list).contains(list->getLocalBounds())) return false;
+    mutex->lock();
+    const int count = static_cast<int>(files.size());
+    const int oldIndex = item_index;
+    const int oldTop = top;
+    const float oldOffset = scrollOffset;
+    pointerStartRow = item_index - top;
+    mutex->unlock();
+    if (count <= item_max) return false;
+    scrollList(-static_cast<float>(vertical) * item_height * 3.0f);
+    const bool changed = oldIndex != item_index || oldTop != top || std::fabs(oldOffset - scrollOffset) > 0.1f;
+    if (changed) setSelection(item_index);
+    return changed;
 }
 
 void Filer::scrollList(float delta) {
@@ -539,6 +606,7 @@ bool Filer::onInput(c2d::Input::Player *players) {
             if (pointerTouchGesture) pointerClickActive = false;
             pointerListScrolling = false;
             pointerInCrumbs = filerPointer.child(*crumbs).contains(*crumbs);
+            if (crumbs->isFocused()) crumbs->setFocused(false);
             pointerInPlayer = !player->isFullscreen() && !player->getMpv()->isStopped()
                               && player->isVisible() && pplay::PointerTransform::fromParent(position).child(*player).contains(*player);
             pointerInDetails = !pointerInCrumbs && !pointerInPlayer && filerPointer.child(*details).contains(*details);
@@ -624,6 +692,7 @@ bool Filer::onInput(c2d::Input::Player *players) {
             }
 
             if (inCrumbs) {
+                crumbs->setFocused(false);
                 if (!dragged && crumbs->isMenuButtonAt(position)) {
                     pplay::Utility::log(pplay::Utility::LogLevel::Info,
                                         "Filer: breadcrumb menu button pressed");
@@ -668,10 +737,12 @@ bool Filer::onInput(c2d::Input::Player *players) {
                 // once, after the list gesture has finished.
                 const MediaFile selected = getSelection();
                 details->setFile(selected);
+                bool needsProbe = true;
+#ifdef __P2PLAY__
                 auto *io = pplay::Io::get();
-                const bool p2playFile = io != nullptr &&
-                    io->getDeviceType(selected.path) == pplay::Io::DeviceType::P2Play;
-                if (!p2playFile &&
+                needsProbe = io == nullptr || io->getDeviceType(selected.path) != pplay::Io::DeviceType::P2Play;
+#endif
+                if (needsProbe &&
                     (main->getConfig()->getOption(OPT_MEDIA_PROBE)->getInteger() != 0 || details->isFocused())) {
                     probe->request(selected);
                 }
@@ -728,10 +799,43 @@ bool Filer::onInput(c2d::Input::Player *players) {
     }
 
     if (player->isMiniatureSelected()) {
-        // Position changes are pointer-only; controllers still select/open the player.
-        if (keys & Input::A) player->setFullscreen(true);
+        const float step = std::max(16.0f, main->getSize().x * 0.015f);
+        if (keys & Input::Left) player->moveMiniature(-step, 0.0f);
+        else if (keys & Input::Right) player->moveMiniature(step, 0.0f);
+        else if (keys & Input::Up) player->moveMiniature(0.0f, -step);
+        else if (keys & Input::Down) player->moveMiniature(0.0f, step);
+        else if (keys & (Input::A | Input::X)) player->setFullscreen(true);
         else if (keys & Input::B) player->deselectMiniature();
         return true;
+    }
+
+    if (crumbs->isFocused()) {
+        if (keys & Input::Down) {
+            crumbs->setFocused(false);
+            return true;
+        }
+        if (keys & Input::Up) return true;
+        if (keys & (Input::Left | Input::Right)) {
+            crumbs->moveFocus((keys & Input::Right) ? 1 : -1);
+            return true;
+        }
+        if (keys & Input::A) {
+            if (crumbs->isMenuFocused()) {
+                crumbs->setFocused(false);
+                main->getMenuMain()->setVisibility(Visibility::Visible, true);
+                return true;
+            }
+            std::string target;
+            if (crumbs->focusedPath(&target) && target != path) {
+                pplay::Utility::log(pplay::Utility::LogLevel::Info,
+                                    "Filer: breadcrumb keyboard navigation");
+                clearHistory();
+                getDir(target);
+            }
+            return true;
+        }
+        // Keep the remaining filer shortcuts available while leaving the crumb bar.
+        crumbs->setFocused(false);
     }
 
     if (keys & Input::A) {
@@ -743,8 +847,16 @@ bool Filer::onInput(c2d::Input::Player *players) {
 
     Action action = Action::None;
     if (details->isFocused()) {
+        if ((keys & Input::Up) && details->isAtTop() &&
+            crumbs->setFocused(true, Breadcrumb::FocusOrigin::Details)) {
+            return true;
+        }
         action = details->onKeys(keys);
     } else if (keys & (Input::Up | Input::Down)) {
+        if ((keys & Input::Up) && item_index == 0 &&
+            crumbs->setFocused(true, Breadcrumb::FocusOrigin::Filer)) {
+            return true;
+        }
         if (filesSize > 0) {
             const int direction = (keys & Input::Up) ? -1 : 1;
             const int next = std::max(0, std::min(item_index + direction, (int) filesSize - 1));
@@ -842,15 +954,20 @@ void Filer::run(DetailsView::Action action) {
     MediaFile selection = getSelection();
     switch (action) {
         case Action::ContextMenu: {
+#ifdef __P2PLAY__
             if (opensImmediately(selection)) {
                 run(Action::Open);
             } else {
                 openContextMenu();
             }
+#else
+            openContextMenu();
+#endif
             break;
         }
         case Action::Open: {
             details->setFocused(false);
+#ifdef __P2PLAY__
             std::string libraryAction;
             if (pplay::P2Play::isSearchPromptPath(selection.path)) {
                 searchP2Play(selection.path);
@@ -858,12 +975,14 @@ void Filer::run(DetailsView::Action action) {
                 showP2PlayRecord(selection);
             } else if (pplay::P2Play::libraryAction(selection.path, &libraryAction)) {
                 runP2PlayLibraryAction(selection);
-            } else if (selection.type == Io::Type::Directory) {
+            } else
+#endif
+            if (selection.type == Io::Type::Directory) {
                 enter(item_index);
             } else if (pplay::Utility::isMedia(selection)) {
                 if (!player->getMpv()->isStopped()
                     && pplay::Saved::originalOf(player->getFile().path) == pplay::Saved::originalOf(selection.path)) {
-                    player->selectMiniature();
+                    player->setFullscreen(true);
                 } else if (pplay::Offline::isOffline(selection.path) && pplay::Saved::localCopy(selection.path).empty()) {
                     main->getStatus()->show("Error", pplay::tr("Offline: the file is not accessible"));
                 } else {
@@ -893,8 +1012,11 @@ void Filer::run(DetailsView::Action action) {
             break;
         case Action::Player:
             if (!player->getMpv()->isStopped() && !player->isFullscreen()) {
-                // Keep Details focused: the selected miniature intercepts its own
-                // directional controls, and remains docked opposite this panel.
+                player->setFullscreen(true);
+            }
+            break;
+        case Action::MoveMiniature:
+            if (!player->getMpv()->isStopped() && !player->isFullscreen()) {
                 player->selectMiniature();
             }
             break;
@@ -946,6 +1068,7 @@ void Filer::run(DetailsView::Action action) {
         case Action::DeletePlaylist:
             deletePlaylist(selection);
             break;
+#ifdef __P2PLAY__
         case Action::RefreshMetadata: {
             if (details->requestCatalogMetadataRefresh()) {
                 main->getStatus()->show("Info", pplay::tr("Updating metadata…"));
@@ -962,6 +1085,8 @@ void Filer::run(DetailsView::Action action) {
             }
             break;
         }
+#endif
+#ifdef __P2PLAY__
         case Action::DeleteP2PlayPoster: {
             if (details->requestDeleteTorrentPoster()) {
                 main->getStatus()->show("Info", pplay::tr("Deleting torrent poster…"));
@@ -1003,6 +1128,7 @@ void Filer::run(DetailsView::Action action) {
             }
             break;
         }
+#endif
         case Action::RemoveFromPlaylist:
             removeFromPlaylist();
             break;
@@ -1011,6 +1137,7 @@ void Filer::run(DetailsView::Action action) {
     }
 }
 
+#ifdef __P2PLAY__
 namespace {
     std::string p2playTorrentSummary(const pplay::P2Play::TorrentInfo &torrent,
                                      const std::string &provenance = {}) {
@@ -1294,6 +1421,8 @@ void Filer::runP2PlayLibraryAction(const MediaFile &file) {
     }
 }
 
+#endif
+
 void Filer::resetProgress(const MediaFile &file) {
     if (!DetailsView::isResettable(file)) {
         return;
@@ -1311,9 +1440,11 @@ void Filer::resetProgress(const MediaFile &file) {
     if (device == pplay::Io::DeviceType::TorrServe && pplay::TorrServe::isFileViewed(file.path)) {
         main->getStatus()->show("Info", "Removing TorrServer watched state");
         pplay::TorrServe::remFileViewed(file.path);
+#ifdef __P2PLAY__
     } else if (device == pplay::Io::DeviceType::P2Play) {
         std::string error;
         pplay::P2Play::resetFileProgress(file.path, pplay::Io::get()->networkTimeout(file.path), &error);
+#endif
     }
     forgetPlayback(file.path);
     dirty = true;
@@ -1471,8 +1602,10 @@ void Filer::removeFromPlaylist() {
 }
 
 void Filer::markWatched(const MediaFile &file) {
+#ifdef __P2PLAY__
     if (pplay::Io::get()->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
         !pplay::P2Play::isLibraryFilePath(file.path)) return;
+#endif
     if (file.type != Io::Type::File || isPlaceholder(file)) {
         return;
     }
@@ -1491,20 +1624,24 @@ void Filer::markWatched(const MediaFile &file) {
     const auto device = pplay::Io::get()->getDeviceType(file.path);
     if (device == pplay::Io::DeviceType::TorrServe) {
         pplay::TorrServe::setFileViewed(file.path, (double) duration);
+#ifdef __P2PLAY__
     } else if (device == pplay::Io::DeviceType::P2Play) {
         std::string error;
         pplay::P2Play::setFileViewed(file.path, true, pplay::Io::get()->networkTimeout(file.path), &error);
+#endif
     }
     main->getStatus()->show("Info", "Marked as watched");
     dirty = true;
 }
 
 void Filer::markFolder(const MediaFile &dir, bool watched) {
+#ifdef __P2PLAY__
     auto *io = pplay::Io::get();
     if (io != nullptr && io->getDeviceType(dir.path) == pplay::Io::DeviceType::P2Play &&
         !pplay::P2Play::isLibraryDirectoryPath(dir.path)) return;
     std::map<std::string, std::map<int, pplay::P2Play::PlaybackProgress>> p2playCache;
     std::set<std::string> p2playLoaded;
+#endif
     std::vector<c2d::Io::File> list = pplay::FolderMarks::files(dir.path);
     if (list.empty()) {
         return;
@@ -1517,6 +1654,7 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
         bool local = pplay::Utility::isWatchLaterExist(url);
         const auto device = pplay::Io::get()->getDeviceType(path);
         bool server = device == pplay::Io::DeviceType::TorrServe && pplay::TorrServe::isFileViewed(path);
+#ifdef __P2PLAY__
         if (device == pplay::Io::DeviceType::P2Play) {
             std::string hash;
             int index = -1;
@@ -1536,6 +1674,7 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
                 }
             }
         }
+#endif
         // the opened file: no more saves over the change
         if (player->isPlaying(file.path) || player->isPlaying(path)) {
             player->forgetProgress();
@@ -1549,10 +1688,13 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
             pplay::Utility::setWatchLaterWatched(url, duration > 0 ? (double) duration : 0);
             if (device == pplay::Io::DeviceType::TorrServe) {
                 pplay::TorrServe::setFileViewed(path, duration > 0 ? (double) duration : 0);
-            } else if (device == pplay::Io::DeviceType::P2Play) {
+            }
+#ifdef __P2PLAY__
+            else if (device == pplay::Io::DeviceType::P2Play) {
                 std::string error;
                 pplay::P2Play::setFileViewed(path, true, pplay::Io::get()->networkTimeout(path), &error);
             }
+#endif
         } else {
             if (!local && !server) {
                 continue;
@@ -1560,10 +1702,13 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
             pplay::Utility::deleteWatchLater(url);
             if (server && device == pplay::Io::DeviceType::TorrServe) {
                 pplay::TorrServe::remFileViewed(path);
-            } else if (server && device == pplay::Io::DeviceType::P2Play) {
+            }
+#ifdef __P2PLAY__
+            else if (server && device == pplay::Io::DeviceType::P2Play) {
                 std::string error;
                 pplay::P2Play::resetFileProgress(path, pplay::Io::get()->networkTimeout(path), &error);
             }
+#endif
             forgetPlayback(path);
         }
         count++;
@@ -1577,10 +1722,12 @@ void Filer::markFolder(const MediaFile &dir, bool watched) {
 
 void Filer::queueDurations() {
     const auto sourceType = pplay::Io::get()->getDeviceType(path);
+#ifdef __P2PLAY__
     if (sourceType == pplay::Io::DeviceType::P2Play && !pplay::P2Play::isLibraryDirectoryPath(path)) {
         probe->clearBackground();
         return;
     }
+#endif
     durationsGeneration = sourceType == pplay::Io::DeviceType::TorrServe
                                   ? pplay::TorrServe::viewedGeneration() : 0;
     const int mode = main->getConfig()->getOption(OPT_TS_PROGRESS)->getInteger();
@@ -1679,8 +1826,9 @@ void Filer::onUpdate() {
             run(DetailsView::Action::ContextMenu);
         }
     }
-    applyP2PlayManageListsRefresh();
+#ifdef __P2PLAY__
     const bool playerFullscreen = main->getPlayer()->isFullscreen();
+    applyP2PlayManageListsRefresh();
     if (playerWasFullscreen && !playerFullscreen && pplay::P2Play::isHistoryPath(path)) {
         const std::string selectedPath = getSelection().path;
         const int previousIndex = item_index;
@@ -1690,11 +1838,19 @@ void Filer::onUpdate() {
     }
     playerWasFullscreen = playerFullscreen;
 
+    // Reap completed std::threads promptly: an exited thread remains joinable
+    // and retains its libnx thread handle until join().
+    if (!p2playManageListsRefreshRunning.load() && p2playManageListsThread.joinable()) {
+        p2playManageListsThread.join();
+    }
+    if (!libraryActivityRunning.load() && libraryActivityThread.joinable()) {
+        libraryActivityThread.join();
+    }
+
     // Mirror the Web-UI's periodic library refresh without blocking the render
     // thread. getLibrary() updates the per-account activity cache atomically.
     if (!playerFullscreen && isVisible() && pplay::P2Play::isLibraryListingPath(path) &&
         !libraryActivityRunning.load() && libraryActivityClock.getElapsedTime().asSeconds() >= 30.0f) {
-        if (libraryActivityThread.joinable()) libraryActivityThread.join();
         const std::string refreshPath = path;
         const int timeout = std::max(5, std::min(30, pplay::Io::get()->networkTimeout(path)));
         libraryActivityRunning.store(true);
@@ -1719,6 +1875,7 @@ void Filer::onUpdate() {
                                 "Filer: cannot start P2Play activity refresh: " + std::string(error.what()));
         }
     }
+#endif
 
     if (fadeDirection != 0) {
         float step = std::min(0.1f, fadeClock.restart().asSeconds()) * 255 / 0.5f;
@@ -1795,6 +1952,8 @@ void Filer::onUpdate() {
             highlight->setVisibility(Visibility::Visible, true);
         }
     }
+    updateDetailsPanel();
+
     // the panel focused: dimmed
     highlight->setFillColor(COLOR_HIGHLIGHT, details->isFocused() ? 25 : 60);
     highlight->setCursorColor(details->isFocused() ? COLOR_GRAY : COLOR_ACCENT);
@@ -1803,7 +1962,65 @@ void Filer::onUpdate() {
     C2DObject::onUpdate();
 }
 
+
+void Filer::setDetailsPanelFocus(bool focused) {
+    if (details == nullptr || detailsCard == nullptr || detailsScrim == nullptr) return;
+    const float targetWidth = focused ? detailsPanelFullWidth * 0.7f : detailsPanelBaseWidth;
+    const float targetX = focused ? detailsPanelFullWidth - targetWidth : listWidth;
+    const float targetAlpha = focused ? 108.0f : 0.0f;
+    if (!detailsPanelTweening && detailsPanelTargetFocused == focused) return;
+
+    updateDetailsPanel();
+    detailsPanelFromWidth = detailsPanelWidth;
+    detailsPanelFromX = detailsPanelX;
+    detailsPanelFromAlpha = detailsPanelScrimAlpha;
+    detailsPanelTargetWidth = targetWidth;
+    detailsPanelTargetX = targetX;
+    detailsPanelTargetAlpha = targetAlpha;
+    detailsPanelTargetFocused = focused;
+    detailsPanelTweenClock.restart();
+    detailsPanelTweening = true;
+}
+
+void Filer::updateDetailsPanel() {
+    if (details == nullptr || detailsCard == nullptr) return;
+    bool tweenFinished = false;
+    if (detailsPanelTweening) {
+        const float t = std::min(1.0f, detailsPanelTweenClock.getElapsedTime().asSeconds() / 0.30f);
+        const float eased = t * t * (3.0f - 2.0f * t);
+        detailsPanelWidth = detailsPanelFromWidth + (detailsPanelTargetWidth - detailsPanelFromWidth) * eased;
+        detailsPanelX = detailsPanelFromX + (detailsPanelTargetX - detailsPanelFromX) * eased;
+        detailsPanelScrimAlpha = detailsPanelFromAlpha + (detailsPanelTargetAlpha - detailsPanelFromAlpha) * eased;
+        if (t >= 1.0f) {
+            detailsPanelTweening = false;
+            tweenFinished = true;
+            detailsPanelWidth = detailsPanelTargetWidth;
+            detailsPanelX = detailsPanelTargetX;
+            detailsPanelScrimAlpha = detailsPanelTargetAlpha;
+        }
+    }
+
+    detailsCard->setPosition(detailsPanelX + detailsPanelInset, detailsPanelCrumbHeight);
+    detailsCard->setSize(std::max(1.0f, detailsPanelWidth - 2.0f * detailsPanelInset),
+                         std::max(1.0f, detailsPanelCardHeight));
+    const bool rectChanged = std::fabs(detailsPanelAppliedWidth - detailsPanelWidth) > 0.25f ||
+                             std::fabs(detailsPanelAppliedX - detailsPanelX) > 0.25f;
+    if (rectChanged || tweenFinished) {
+        // Update only the clip viewport during the tween. Rewrapping the entire
+        // details text every frame can create extreme CPU and memory pressure
+        // on consoles; rebuild it once, at the final panel width.
+        details->setPanelRect({detailsPanelX, detailsPanelCrumbHeight, detailsPanelWidth, detailsPanelHeight},
+                              !detailsPanelTweening);
+        detailsPanelAppliedWidth = detailsPanelWidth;
+        detailsPanelAppliedX = detailsPanelX;
+    }
+    detailsScrim->setSize(listWidth, std::max(1.0f, detailsPanelScrimHeight));
+    detailsScrim->setFillColor(Color(0, 0, 0, static_cast<uint8_t>(std::lround(detailsPanelScrimAlpha))));
+    detailsScrim->setVisibility(detailsPanelScrimAlpha > 0.5f ? Visibility::Visible : Visibility::Hidden, false);
+}
+
 Filer::~Filer() {
+#ifdef __P2PLAY__
     // The activity worker owns only a copied path and the P2Play API/cache; join it
     // before this Filer (and its atomic completion flag) goes away.
     if (libraryActivityThread.joinable()) {
@@ -1814,6 +2031,7 @@ Filer::~Filer() {
     closeP2PlayDialog();
     delete p2playDialog;
     p2playDialog = nullptr;
+#endif
     if (addToPlaylistDialog != nullptr) {
         addToPlaylistDialog->close();
         delete addToPlaylistDialog;

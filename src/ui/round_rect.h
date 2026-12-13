@@ -13,7 +13,7 @@ class RoundRect : public c2d::RectangleShape {
 public:
 
     // radius < 0: half the height (pill, circle)
-    explicit RoundRect(const c2d::Vector2f &size, float radius = -1);
+    explicit RoundRect(const c2d::Vector2f &size, float radius = -1, float outlineThickness = 0);
 
     ~RoundRect() override;
 
@@ -28,6 +28,7 @@ private:
     c2d::Texture *texture = nullptr;
     c2d::Vector2i built;
     float radius;
+    float outlineThickness;
 };
 
 #endif //PPLAY_ROUND_RECT_H

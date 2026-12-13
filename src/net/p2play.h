@@ -11,6 +11,7 @@
 
 #include "cross2d/c2d.h"
 #include "details_directory_type.h"
+#include "playback_stats.h"
 
 namespace pplay::P2Play {
 
@@ -139,6 +140,8 @@ namespace pplay::P2Play {
     };
 
     bool isServiceEntry(const std::string &path);
+    // Localized description for P2Play service rows shown only in expanded Filer details.
+    std::string serviceEntryHelp(const std::string &path);
     // Type shown for directory entries in the Details panel; service folders stay unlabeled.
     DetailsDirectoryType::Kind directoryDetails(const std::string &path);
     bool keepsDirectoryOrder(const std::string &path);
@@ -194,7 +197,7 @@ namespace pplay::P2Play {
     bool deleteUser(const std::string &contextPath, const std::string &userId,
                     int timeout, std::string *error);
     struct LibraryTorrent {
-        std::string hash, title, marks;
+        std::string hash, title, marks; // comma-joined display/editor form; API sends an array
         std::vector<std::string> tags;
         double imdbRating = 0.0, kinopoiskRating = 0.0;
         int64_t imdbVotes = 0, kinopoiskVotes = 0, metadataUpdated = 0;
@@ -269,6 +272,7 @@ namespace pplay::P2Play {
     bool isLibraryDirectoryPath(const std::string &path);
     bool libraryFileIdentity(const std::string &filePath, std::string *hash, int *index);
     bool isLibraryFilePath(const std::string &filePath);
+    bool getPlaybackStats(const std::string &filePath, int timeout, PlaybackStats *stats, std::string *error);
     bool getTorrentFileProgress(const std::string &filePath, int timeout,
                                 std::map<int, PlaybackProgress> *progress, std::string *error);
     void requestTorrentFileProgress(const std::string &filePath, int timeout);

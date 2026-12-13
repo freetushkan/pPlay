@@ -1019,7 +1019,7 @@ namespace {
         for (int i = running; i < wanted && i < (int) g_jobs.size() && !g_stopping; i++) {
             auto *t = new SaveThread();
             g_threads.push_back(t);
-            t->worker = new Worker(threadMain, t);
+            t->worker = new Worker(threadMain, t, true, Worker::Stack::Large);
         }
     }
 

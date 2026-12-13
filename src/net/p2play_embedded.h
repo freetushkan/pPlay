@@ -7,7 +7,8 @@
 #include <string>
 
 namespace pplay::P2PlayEmbedded {
-    bool activate(const std::string &dataDir, const std::string &ownerPassword, int httpPort, bool loopbackOnly);
+    bool activate(const std::string &dataDir, const std::string &ownerPassword,
+                  const std::string &ownerToken, int httpPort, bool loopbackOnly);
     // Wait for a just-activated embedded core without exposing a transient startup error.
     bool waitUntilReady(int timeoutSeconds);
     void deactivate();

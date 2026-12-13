@@ -3,19 +3,23 @@
 //
 
 #include <algorithm>
-#include <iomanip>
 #include <cmath>
 #include <cstdio>
+#ifdef __P2PLAY__
+#include <iomanip>
 #include <ctime>
 #include <sstream>
 #include <atomic>
+#endif
 
 #include "main.h"
 #include "worker.h"
 #include "io.h"
+#ifdef __P2PLAY__
 #include "p2play.h"
 #include "p2play_identifier_tag.h"
 #include "p2play_list_ui.h"
+#endif
 #include "encodings.h"
 #include "clip_rect.h"
 #include "filer.h"
@@ -28,6 +32,9 @@
 #include "details_info.h"
 #include "details_poster_order.h"
 #include "details_view.h"
+#ifdef __P2PLAY__
+#include "details_service_help.h"
+#endif
 #include "folder_marks.h"
 #include "text_wrap.h"
 #include "utility.h"
@@ -40,6 +47,7 @@
 
 using namespace c2d;
 
+#ifdef __P2PLAY__
 struct CatalogDetailsJob {
     std::string path, hash;
     int timeout = 15;
@@ -135,6 +143,7 @@ namespace {
         return out;
     }
 }
+#endif
 
 #define MARGIN 24
 // details right of the poster up to this part of the panel width
@@ -170,6 +179,7 @@ DetailsView::DetailsView(Main *m, const c2d::FloatRect &rect) : Rectangle(rect),
     poster->add(new TweenAlpha(0, 255, 0.3f));
     content->add(poster);
 
+#ifdef __P2PLAY__
     posterPlaceholder = new RectangleShape(Vector2f{1, 1});
     posterPlaceholder->setFillColor(Color(38, 42, 50));
     posterPlaceholder->setOutlineThickness(2);
@@ -180,11 +190,14 @@ DetailsView::DetailsView(Main *m, const c2d::FloatRect &rect) : Rectangle(rect),
     posterPlaceholderText->setFillColor(COLOR_FONT);
     posterPlaceholderText->setVisibility(Visibility::Hidden);
     content->add(posterPlaceholderText);
+#endif
 
+#ifdef __P2PLAY__
     catalogRatingsText = new C2DText("", main->getFontSize(Main::FontSize::Small), main->getFont());
     catalogRatingsText->setFillColor(COLOR_ACCENT);
     catalogRatingsText->setVisibility(Visibility::Hidden);
     content->add(catalogRatingsText);
+#endif
 
     detailsText = new C2DText("", main->getFontSize(Main::FontSize::Small), main->getFont());
     detailsText->setFillColor(COLOR_FONT);
@@ -202,10 +215,12 @@ DetailsView::DetailsView(Main *m, const c2d::FloatRect &rect) : Rectangle(rect),
 }
 
 DetailsView::~DetailsView() {
+#ifdef __P2PLAY__
     delete (catalogWorker); // joins the outstanding HTTP request
     catalogWorker = nullptr;
     delete (catalogJob);
     catalogJob = nullptr;
+#endif
     delete (loader);
     loader = nullptr;
     if (poster != nullptr && placeholder != nullptr) {
@@ -220,28 +235,33 @@ DetailsView::~DetailsView() {
 
 bool DetailsView::isResettable(const MediaFile &file) {
     if (file.type != Io::Type::File || Filer::isPlaceholder(file)) return false;
+    std::string url = pplay::TorrServe::toStreamUrl(file.path);
+    bool serverViewed = pplay::TorrServe::isFileViewed(file.path);
+#ifdef __P2PLAY__
     auto *io = pplay::Io::get();
-    const bool p2playLibraryFile = io != nullptr &&
-        io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
-        pplay::P2Play::isLibraryFilePath(file.path);
-    const std::string url = p2playLibraryFile ? io->streamUrl(file.path) : pplay::TorrServe::toStreamUrl(file.path);
-    pplay::P2Play::PlaybackProgress progress;
-    const bool p2playProgress = p2playLibraryFile &&
-        pplay::P2Play::cachedTorrentFileProgress(file.path, &progress) &&
-        (progress.position > 0 || progress.viewed);
-    return pplay::Utility::isWatchLaterExist(url) ||
-           (p2playProgress || (!p2playLibraryFile && pplay::TorrServe::isFileViewed(file.path)));
+    if (io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
+        pplay::P2Play::isLibraryFilePath(file.path)) {
+        url = io->streamUrl(file.path);
+        pplay::P2Play::PlaybackProgress progress;
+        serverViewed = pplay::P2Play::cachedTorrentFileProgress(file.path, &progress) &&
+                       (progress.position > 0 || progress.viewed);
+    }
+#endif
+    return pplay::Utility::isWatchLaterExist(url) || serverViewed;
 }
 
 bool DetailsView::isWatched(const MediaFile &file, double position) {
-    auto *io = pplay::Io::get();
-    const bool p2playLibraryFile = io != nullptr &&
-        io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
-        pplay::P2Play::isLibraryFilePath(file.path);
-    std::string url = p2playLibraryFile ? io->streamUrl(file.path) : pplay::TorrServe::toStreamUrl(file.path);
+    std::string url = pplay::TorrServe::toStreamUrl(file.path);
     long duration = file.mediaInfo.duration;
-    pplay::P2Play::PlaybackProgress progress;
-    if (p2playLibraryFile && pplay::P2Play::cachedTorrentFileProgress(file.path, &progress) && progress.viewed) return true;
+#ifdef __P2PLAY__
+    auto *io = pplay::Io::get();
+    if (io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
+        pplay::P2Play::isLibraryFilePath(file.path)) {
+        url = io->streamUrl(file.path);
+        pplay::P2Play::PlaybackProgress progress;
+        if (pplay::P2Play::cachedTorrentFileProgress(file.path, &progress) && progress.viewed) return true;
+    }
+#endif
     if (pplay::Utility::isWatchLaterExist(url)) {
         return pplay::Utility::isWatchLaterWatched(url)
                || pplay::Utility::isWatchLaterNearEnd(url, (double) duration)
@@ -257,11 +277,14 @@ void DetailsView::setFile(const MediaFile &f) {
     const bool displayInfoChanged = changed || info.title != fileInfoTitle || info.details != fileInfoDetails;
     const bool artworkChanged = changed || info.cover != posterFileCover ||
                                 info.poster != posterInfoUrl || folderCover != posterFolderCover;
+#ifdef __P2PLAY__
     std::shared_ptr<pplay::P2Play::CatalogDetails> cachedCatalogDetails;
+#endif
     if (changed) {
         scrollState.setOffset(0.0f);
         scrollShown = 0.0f;
         posterError.clear();
+#ifdef __P2PLAY__
         catalogRatings.clear();
         if (catalogRatingsText != nullptr) catalogRatingsText->setString("");
         ++catalogGeneration;
@@ -272,11 +295,13 @@ void DetailsView::setFile(const MediaFile &f) {
         catalogSetTorrentPosterRequested = false;
         catalogDeleteTorrentPosterRequested = false;
         catalogCanDeleteTorrentPoster = false;
+#endif
         // looked at: kept by the cleanups
         if (f.type == Io::Type::File) {
             MediaInfo::touch(f);
             pplay::Saved::touch(f.path);
         }
+#ifdef __P2PLAY__
         catalogRequestHash = pplay::P2Play::catalogRecordHashForDetails(f.path);
         if (!catalogRequestHash.empty()) {
             catalogRequestPath = f.path;
@@ -302,6 +327,7 @@ void DetailsView::setFile(const MediaFile &f) {
                 catalogRequestClock.restart();
             }
         }
+#endif
     }
 
     file = f;
@@ -314,22 +340,31 @@ void DetailsView::setFile(const MediaFile &f) {
 
     if (artworkChanged) {
         posterUrls.clear();
+#ifdef __P2PLAY__
         filePosterCount = 0;
+#endif
         const bool offline = pplay::Offline::isOffline(file.path);
+#ifdef __P2PLAY__
         const bool catalogResult = pplay::P2Play::isSearchResultPath(file.path);
         const std::string p2playFileCover = catalogResult || file.type != Io::Type::File ||
             !file.mediaInfo.p2playHasCover
             ? std::string() : pplay::P2Play::fileCoverPath(file.path);
         const std::string p2playCover = catalogResult ? std::string() : pplay::P2Play::coverPath(file.path);
+#endif
         std::set<std::string> uniquePosters;
         auto addPoster = [&](const std::string &url, bool fileSpecific) {
             const bool local = c2d::Utility::startWith(url, "dir:") && url.find("://") == std::string::npos;
             if (!url.empty() && uniquePosters.insert(url).second &&
                 (!offline || local || !pplay::PosterCache::find(url).empty())) {
                 posterUrls.push_back(url);
+#ifdef __P2PLAY__
                 if (fileSpecific) ++filePosterCount;
+#else
+                (void) fileSpecific;
+#endif
             }
         };
+#ifdef __P2PLAY__
         if (pplay::P2Play::isLibraryFilePath(file.path)) {
             // P2Play has already applied the torrent-wide source order on the server:
             // in-torrent images, embedded artwork in every video, or audio-only files,
@@ -348,7 +383,13 @@ void DetailsView::setFile(const MediaFile &f) {
             addPoster(file.type == Io::Type::File ? folderCover : "", false);
             addPoster(catalogResult ? std::string() : info.poster, false);
         }
+#else
+        addPoster(info.cover, true);
+        addPoster(file.type == Io::Type::File ? folderCover : "", false);
+        addPoster(info.poster, false);
+#endif
 
+#ifdef __P2PLAY__
         if (changed && cachedCatalogDetails) {
             applyCatalogDetails(*cachedCatalogDetails, true);
         } else if (!catalogRequestHash.empty() &&
@@ -362,6 +403,7 @@ void DetailsView::setFile(const MediaFile &f) {
                 applyCatalogDetails(*cachedCatalogDetails, true);
             }
         }
+#endif
 
         const std::string wanted = nextPoster();
         if (wanted != shownPoster) hidePoster();
@@ -370,6 +412,7 @@ void DetailsView::setFile(const MediaFile &f) {
         posterFileCover = info.cover;
         posterFolderCover = folderCover;
         posterInfoUrl = info.poster;
+#ifdef __P2PLAY__
     } else if (!catalogRequestHash.empty() &&
                !catalogMetadataRefreshRequested && !catalogMetadataRefreshPending) {
         // setSelection() feeds the same file back after input actions and media-probe updates.
@@ -384,6 +427,9 @@ void DetailsView::setFile(const MediaFile &f) {
             applyCatalogDetails(*cachedCatalogDetails, false);
         }
     }
+#else
+    }
+#endif
 
     updateHints();
     layout();
@@ -398,6 +444,7 @@ std::string DetailsView::nextPoster() const {
     return "";
 }
 
+#ifdef __P2PLAY__
 void DetailsView::startCatalogDetails() {
     if (catalogWorker != nullptr || !catalogPending || catalogRequestPath.empty() ||
         catalogRequestHash.empty()) return;
@@ -705,6 +752,8 @@ void DetailsView::applyCatalogDetails(const pplay::P2Play::CatalogDetails &catal
     layout();
 }
 
+#endif
+
 void DetailsView::onPointerDown(const Vector2f &position) {
     pointerDown = true;
     pointerDragging = false;
@@ -737,17 +786,34 @@ DetailsView::Action DetailsView::onPointerUp(const Vector2f &) {
     return Action::None;
 }
 
+void DetailsView::setPanelRect(const FloatRect &rect, bool reflow) {
+    setPosition(rect.left, rect.top);
+    setSize(rect.width, rect.height);
+    // Keep the clipping viewport in sync while the panel moves, but defer text
+    // wrapping and glyph-geometry rebuilds until the tween has finished.
+    if (reflow) {
+        layout();
+    } else {
+        updateViewport();
+    }
+}
+
 void DetailsView::setFocused(bool value) {
     if (focused == value) {
         return;
     }
     focused = value;
-    // A docked miniature stays opposite the active side panel; free placement is untouched.
+    main->getFiler()->setDetailsPanelFocus(value);
+    // Temporarily move every miniature left for the expanded panel and restore its previous position.
     main->getPlayer()->alignMiniatureWithPanel(focused);
     // marks changed meanwhile: listed again
-    if (focused && file.type == Io::Type::Directory && !Filer::isPlaceholder(file) && file.name != ".." &&
-        (pplay::Io::get()->getDeviceType(file.path) != pplay::Io::DeviceType::P2Play ||
-         pplay::P2Play::isLibraryDirectoryPath(file.path))) {
+    bool requestFolderMarks = true;
+#ifdef __P2PLAY__
+    requestFolderMarks = pplay::Io::get()->getDeviceType(file.path) != pplay::Io::DeviceType::P2Play ||
+                         pplay::P2Play::isLibraryDirectoryPath(file.path);
+#endif
+    if (focused && file.type == Io::Type::Directory && !Filer::isPlaceholder(file) &&
+        file.name != ".." && requestFolderMarks) {
         pplay::FolderMarks::request(file, true);
     }
     button = -1;
@@ -761,15 +827,22 @@ void DetailsView::setFocused(bool value) {
 
 void DetailsView::updateHints() {
     bool empty = Filer::isPlaceholder(file);
+#ifdef __P2PLAY__
     const bool untrackedP2Play = pplay::Io::get() != nullptr &&
         pplay::Io::get()->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
         !pplay::P2Play::isLibraryFilePath(file.path);
+#endif
     std::string open = file.type == Io::Type::Directory ? "Open" : "Play";
     bool resume = false, watched = false;
     // a kept position: where it goes on
-    if (file.type == Io::Type::File && !empty && !untrackedP2Play) {
+    if (file.type == Io::Type::File && !empty
+#ifdef __P2PLAY__
+        && !untrackedP2Play
+#endif
+    ) {
         double position = pplay::TorrServe::keptPosition(file.path,
             main->getConfig()->getOption(OPT_TS_PROGRESS)->getInteger());
+#ifdef __P2PLAY__
         auto *io = pplay::Io::get();
         if (io != nullptr && io->getDeviceType(file.path) == pplay::Io::DeviceType::P2Play &&
             pplay::P2Play::isLibraryFilePath(file.path)) {
@@ -781,6 +854,7 @@ void DetailsView::updateHints() {
             else if (mode == 2) position = available && progress.position > 0 ? progress.position : local;
             else position = local > 0 ? local : (available ? progress.position : 0);
         }
+#endif
         watched = isWatched(file, position);
         if (position >= 10 && !watched) {
             resume = true;
@@ -794,9 +868,14 @@ void DetailsView::updateHints() {
             open = pplay::tr("Continue from") + " " + time;
         }
     }
-    bool resettable = !untrackedP2Play && isResettable(file);
+    bool resettable = isResettable(file);
+#ifdef __P2PLAY__
+    resettable = resettable && !untrackedP2Play;
+#endif
+#ifdef __P2PLAY__
     const bool removableP2PlayTorrent = !pplay::P2Play::removeTorrentAction(file.path).empty();
     const bool refreshableP2PlayTorrent = removableP2PlayTorrent;
+#endif
 
     std::vector<KeyHints::Hint> list;
     auto add = [&list](unsigned int keys, const std::string &action, Action id, bool off = false) {
@@ -807,6 +886,7 @@ void DetailsView::updateHints() {
         if (!empty) {
             add(Input::A, open, Action::Open);
         }
+#ifdef __P2PLAY__
         if (removableP2PlayTorrent) {
             add(0, "Search poster…", Action::SearchP2PlayPoster);
             if (catalogCanDeleteTorrentPoster) {
@@ -824,24 +904,33 @@ void DetailsView::updateHints() {
             file.mediaInfo.p2playHasCover && file.mediaInfo.p2playCanSetTorrentPoster) {
             add(0, "Set as torrent poster", Action::SetTorrentPoster);
         }
+#endif
         // buttons only (no key)
         if (resume) {
             add(0, "Start over", Action::StartOver);
         }
         if (playing) {
             add(Input::X, "Player", Action::Player);
+            add(0, "Move miniature", Action::MoveMiniature);
         }
         add(Input::B, "Back", Action::Files);
         if (resettable) {
             add(Input::Y, "Reset progress", Action::Reset);
         }
-        if (file.type == Io::Type::File && !empty && !untrackedP2Play && !watched && pplay::Utility::isMedia(file)) {
-            add(resettable ? 0 : Input::Y, "Mark watched", Action::Watched);
+        if (file.type == Io::Type::File && !empty
+#ifdef __P2PLAY__
+            && !untrackedP2Play
+#endif
+            && !watched && pplay::Utility::isMedia(file)) {
+            add(resettable ? 0u : static_cast<unsigned int>(Input::Y), "Mark watched", Action::Watched);
         }
         // a directory: its files listed in a thread, the buttons once known
-        if (file.type == Io::Type::Directory && !empty && file.name != ".." &&
-            (pplay::Io::get()->getDeviceType(file.path) != pplay::Io::DeviceType::P2Play ||
-             pplay::P2Play::isLibraryDirectoryPath(file.path))) {
+        bool requestFolderMarks = true;
+#ifdef __P2PLAY__
+        requestFolderMarks = pplay::Io::get()->getDeviceType(file.path) != pplay::Io::DeviceType::P2Play ||
+                             pplay::P2Play::isLibraryDirectoryPath(file.path);
+#endif
+        if (file.type == Io::Type::Directory && !empty && file.name != ".." && requestFolderMarks) {
             pplay::FolderMarks::request(file);
             pplay::FolderMarks::State folder = pplay::FolderMarks::stateOf(file.path);
             if (folder.marked > 0) {
@@ -912,6 +1001,7 @@ void DetailsView::updateHints() {
         add(Input::Left, "Menu", Action::Menu);
         if (playing) {
             add(Input::X, "Player", Action::Player);
+            add(0, "Move miniature", Action::MoveMiniature);
         }
         if (resettable) {
             add(Input::Y, "Reset progress", Action::Reset);
@@ -961,6 +1051,7 @@ bool DetailsView::glyphsAreVisible() const {
     return hints != nullptr && hints->glyphsAreVisible();
 }
 
+#ifdef __P2PLAY__
 bool DetailsView::requestSetTorrentPoster() {
     if (file.type != Io::Type::File || !pplay::P2Play::isLibraryFilePath(file.path) ||
         !file.mediaInfo.p2playHasCover || !file.mediaInfo.p2playCanSetTorrentPoster) return false;
@@ -1018,6 +1109,8 @@ bool DetailsView::requestCatalogMetadataRefresh() {
     return true;
 }
 
+#endif
+
 void DetailsView::showPoster(c2d::Texture *texture) {
     if (texture == nullptr) return;
     if (texture == posterTexture) return;
@@ -1028,8 +1121,10 @@ void DetailsView::showPoster(c2d::Texture *texture) {
     posterTexture = texture;
     poster->setTexture(posterTexture, true);
     poster->setVisibility(Visibility::Visible, true);
+#ifdef __P2PLAY__
     posterPlaceholder->setVisibility(Visibility::Hidden);
     posterPlaceholderText->setVisibility(Visibility::Hidden);
+#endif
     posterFrame->setVisibility(Visibility::Visible);
     shownPoster = posterUrl;
     posterError.clear();
@@ -1049,22 +1144,27 @@ void DetailsView::hidePoster() {
     layout();
 }
 
-void DetailsView::layout() {
-    Vector2f scaling = main->getScaling();
-    float margin = MARGIN * scaling.x;
-    // the clock is over the panel (the path line)
-    float top = MARGIN * scaling.y;
-    float width = getSize().x - margin * 2;
-    float gap = margin / 2;
+void DetailsView::updateViewport() {
+    const Vector2f scaling = main->getScaling();
+    const float margin = MARGIN * scaling.x;
+    const float top = MARGIN * scaling.y;
 
-    // Keep the details controls at a stable bottom inset; the movable player
-    // miniature no longer reserves a dynamic strip in this panel.
+    // The viewport and its clipping bounds are cheap to update every frame;
+    // the text layout itself is deliberately not part of this operation.
     const float limit = main->getSize().y - margin - getPosition().y;
     const float viewHeight = std::max(1.0f, limit - top);
-    // clipped at the panel edge, the top margin scrolls with the content
     contentTop = top;
     view->setPosition(0, 0);
     view->setSize(getSize().x, viewHeight + top);
+    content->setSize(getSize().x, contentHeight);
+    updateScroll();
+}
+
+void DetailsView::layout() {
+    const float margin = MARGIN * main->getScaling().x;
+    const float width = getSize().x - margin * 2;
+    const float gap = margin / 2;
+    updateViewport();
 
     // title, the poster with the details right of it (narrow) or below
     float y = 0;
@@ -1076,12 +1176,14 @@ void DetailsView::layout() {
     float x = margin, detailsWidth = width, detailsY = y, bottom = y;
     float posterWidth = 0.0f, posterHeight = 0.0f;
     const bool hasPoster = posterTexture != nullptr;
+#ifdef __P2PLAY__
     const bool showPosterPlaceholder = !hasPoster && !catalogRequestHash.empty();
+#endif
     if (hasPoster) {
         Vector2f tex = {(float) posterTexture->getTextureSize().x, (float) posterTexture->getTextureSize().y};
         float scale = std::min(1.0f, width / tex.x);
         if (!focused) scale = std::min(scale, width * POSTER_HEIGHT / tex.y);
-        Vector2f size = {std::round(tex.x * scale), std::round(tex.y * scale)};
+        Vector2f size = {static_cast<float>(std::round(tex.x * scale)), static_cast<float>(std::round(tex.y * scale))};
         posterWidth = size.x;
         posterHeight = size.y;
         poster->setSize(size);
@@ -1089,8 +1191,11 @@ void DetailsView::layout() {
         poster->setPosition(margin, y);
         posterFrame->setPosition(margin, y);
         posterFrame->setVisibility(Visibility::Visible);
+#ifdef __P2PLAY__
         posterPlaceholder->setVisibility(Visibility::Hidden);
         posterPlaceholderText->setVisibility(Visibility::Hidden);
+#endif
+#ifdef __P2PLAY__
     } else if (showPosterPlaceholder) {
         posterWidth = std::round(width * 0.32f);
         posterHeight = std::round(posterWidth * 1.5f);
@@ -1111,11 +1216,19 @@ void DetailsView::layout() {
         posterPlaceholderText->setVisibility(Visibility::Visible);
     } else {
         posterFrame->setVisibility(Visibility::Hidden);
+#ifdef __P2PLAY__
         posterPlaceholder->setVisibility(Visibility::Hidden);
         posterPlaceholderText->setVisibility(Visibility::Hidden);
+#endif
     }
+#else
+    } else {
+        posterFrame->setVisibility(Visibility::Hidden);
+    }
+#endif
 
     float ratingBottom = y;
+#ifdef __P2PLAY__
     if (!catalogRatings.empty() && posterWidth > 0.0f) {
         catalogRatingsText->setString(pplay::TextWrap::wrap(
             main->getFont(), catalogRatingsText->getCharacterSize(), catalogRatings, posterWidth));
@@ -1127,6 +1240,7 @@ void DetailsView::layout() {
         catalogRatingsText->setString("");
         catalogRatingsText->setVisibility(Visibility::Hidden);
     }
+#endif
 
     if (posterWidth > 0.0f) {
         if (posterWidth <= width * POSTER_SIDE) {
@@ -1142,6 +1256,10 @@ void DetailsView::layout() {
     if (!posterError.empty()) {
         text += (text.empty() ? "" : "\n") + pplay::tr("Poster") + ": " + posterError;
     }
+#ifdef __P2PLAY__
+    text = pplay::FilerDetailsServiceHelp::append(
+        std::move(text), pplay::P2Play::serviceEntryHelp(file.path), focused);
+#endif
     detailsText->setString(pplay::TextWrap::wrap(main->getFont(), detailsText->getCharacterSize(), text, detailsWidth));
     detailsText->setPosition(x, detailsY);
     if (!text.empty()) {
@@ -1152,6 +1270,17 @@ void DetailsView::layout() {
     contentHeight = bottom + (float) detailsText->getCharacterSize() * 0.4f;
     content->setSize(getSize().x, contentHeight);
     scrollBy(0);
+}
+
+bool DetailsView::scrollWheelAt(const Vector2f &position, int vertical) {
+    if (vertical == 0 || view == nullptr || !view->isVisible()) return false;
+    const auto pointer = pplay::PointerTransform::fromParent(position).child(*this);
+    if (!pointer.child(*view).contains(*view)) return false;
+    scrollState.configure(contentHeight, view->getSize().y - contentTop);
+    if (!scrollState.canScroll(1.0f)) return false;
+    const float previous = scrollState.offset();
+    scrollBy(-static_cast<float>(vertical) * std::max(24.0f, 3.0f * main->getFontSize(Main::FontSize::Medium)));
+    return std::fabs(scrollState.offset() - previous) > 0.1f;
 }
 
 void DetailsView::scrollBy(float delta) {
@@ -1200,7 +1329,9 @@ DetailsView::Action DetailsView::onKeys(unsigned int keys) {
 
 void DetailsView::onUpdate() {
     float dt = frameClock.restart().asSeconds();
+#ifdef __P2PLAY__
     pollCatalogDetails();
+#endif
 
     Texture *texture = nullptr;
     std::string error;

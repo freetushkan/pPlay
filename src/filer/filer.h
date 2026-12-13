@@ -24,10 +24,14 @@
 class Main;
 
 class MediaProbe;
+#ifdef __P2PLAY__
 class P2PlayDialog;
+#endif
 class AddToPlaylistDialog;
 class FilerContextDialog;
 struct DialogItem;
+
+class RoundRect;
 
 class Filer : public c2d::Rectangle {
 
@@ -41,7 +45,7 @@ public:
     void requestMediaProbe(const MediaFile &file);
     long mediaDuration(const std::string &path) const;
 
-    virtual bool getDir(const std::string &path);
+    virtual bool getDir(const std::string &path, bool showWaitOverlay = true);
 
     virtual std::string getPath();
 
@@ -49,6 +53,7 @@ public:
 
     virtual std::vector<MediaFile> getFilesSnapshot() const;
     virtual bool selectByPath(const std::string &targetPath);
+    bool scrollWheelAt(const c2d::Vector2f &position, int vertical, int horizontal);
 
     // Copy the current listing and focus state into a freshly constructed filer
     // after the interface scale changes.
@@ -59,6 +64,8 @@ public:
     int getSelectionIndex() const { return item_index; }
 
     bool isDetailsFocused() const { return details != nullptr && details->isFocused(); }
+    bool isBreadcrumbFocused() const { return crumbs != nullptr && crumbs->isFocused(); }
+    void setDetailsPanelFocus(bool focused);
     bool isSelectionPressActive() const { return selectPress.active; }
     bool isSelectionPressConsumed() const { return selectPress.longPressTriggered; }
 
@@ -73,9 +80,11 @@ public:
 
     // the media information cache was cleared
     void clearMediaInfo();
+#ifdef __P2PLAY__
     void openP2PlayLink(const std::string &url, const std::string &name);
     void searchP2Play(const std::string &entryPath);
     void showP2PlayRecord(const MediaFile &file);
+#endif
     void applySafeInsets();
 
     // "<Empty>" entry of an empty directory
@@ -122,6 +131,7 @@ private:
     // the selected entry of the opened playlist
     void removeFromPlaylist();
 
+#ifdef __P2PLAY__
     // Native P2Play library management actions shown by the virtual directory.
     void runP2PlayLibraryAction(const MediaFile &file);
     void ensureP2PlayDialog();
@@ -139,7 +149,6 @@ private:
     void rebuildP2PlayListSelection();
     void openP2PlayManageLists(bool preserveFocus = false);
     void rebuildP2PlayManageListsDialog(bool preserveFocus);
-    void rebuildP2PlayManageListActionsDialog();
     void startP2PlayManageListsRefresh();
     void applyP2PlayManageListsRefresh();
     void openP2PlayListPolicy(const std::string &key);
@@ -170,9 +179,10 @@ private:
     };
     struct P2PlayPosterSuggestion { std::string title, id, label; int year = 0; };
     enum class P2PlayDialogMode {
-        None, Search, SearchLists, ManageLists, ManageListActions, ManagePolicy, SortFilter, Add,
+        None, Search, SearchLists, ManageLists, ManagePolicy, SortFilter, Add,
         TorrentDetails, PosterSearch, SetMark
     };
+#endif
 
     virtual void enter(int index);
 
@@ -194,12 +204,26 @@ private:
 
     void placeItems();
     void scrollList(float delta);
+    void updateDetailsPanel();
     std::vector<MediaFile> files;
     // the listed directories pictures (PosterLoader urls)
     std::map<std::string, std::string> folderCovers;
     Highlight *highlight;
     c2d::RectangleShape *scrollBar = nullptr;
     DetailsView *details = nullptr;
+    RoundRect *detailsCard = nullptr;
+    c2d::RectangleShape *detailsScrim = nullptr;
+    float detailsPanelBaseWidth = 0.0f;
+    float detailsPanelFullWidth = 0.0f, detailsPanelHeight = 0.0f, detailsPanelCardHeight = 0.0f;
+    float detailsPanelScrimHeight = 0.0f;
+    float detailsPanelCrumbHeight = 0.0f, detailsPanelInset = 0.0f;
+    float detailsPanelWidth = 0.0f, detailsPanelX = 0.0f;
+    float detailsPanelFromWidth = 0.0f, detailsPanelFromX = 0.0f;
+    float detailsPanelTargetWidth = 0.0f, detailsPanelTargetX = 0.0f;
+    float detailsPanelAppliedWidth = -1.0f, detailsPanelAppliedX = -1.0f;
+    float detailsPanelScrimAlpha = 0.0f, detailsPanelFromAlpha = 0.0f, detailsPanelTargetAlpha = 0.0f;
+    bool detailsPanelTargetFocused = false, detailsPanelTweening = false;
+    c2d::C2DClock detailsPanelTweenClock;
     FilerContextDialog *contextMenu = nullptr;
     AddToPlaylistDialog *addToPlaylistDialog = nullptr;
     MediaFile addToPlaylistFile;
@@ -209,13 +233,15 @@ private:
     int item_max;
     int item_index = 0;
     std::vector<int> item_index_prev;
-    // Actual navigation parents are not always textual path parents (for example
-    // P2Play's virtual directories), so keep the path paired with the selection.
+    // Keep actual navigation parents paired with their selections; virtual filesystems
+    // need not use the textual URL parent.
     std::vector<std::string> path_prev;
     c2d::C2DMutex *mutex;
 
     bool dirty = false;
+#ifdef __P2PLAY__
     bool playerWasFullscreen = false;
+#endif
     c2d::RectangleShape *cover = nullptr;
     // 1: covering (then hidden), -1: uncovering, 0: still
     int fadeDirection = 0;
@@ -225,6 +251,7 @@ private:
     unsigned int torrentsGeneration = 0;
     unsigned int durationsGeneration = 0;
 
+#ifdef __P2PLAY__
     // One modal surface owns native P2Play workflows. Service rows never become
     // Filer paths and therefore cannot be persisted as a last location.
     P2PlayDialog *p2playDialog = nullptr;
@@ -261,6 +288,7 @@ private:
     std::thread libraryActivityThread;
     std::atomic<bool> libraryActivityRunning{false};
     c2d::C2DClock libraryActivityClock;
+#endif
 
     // the files with a kept position but no duration (no progress line): probed in turn
     void queueDurations();

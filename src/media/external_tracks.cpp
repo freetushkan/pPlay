@@ -12,7 +12,9 @@
 #include "io.h"
 #include "paths.h"
 #include "torrserve.h"
+#ifdef __P2PLAY__
 #include "p2play.h"
+#endif
 #include "saved.h"
 #include "utility.h"
 
@@ -168,6 +170,28 @@ namespace pplay::ExternalTracks {
         return extensions;
     }
 
+    const std::vector<std::string> &videoExtensions() {
+        static const std::vector<std::string> extensions = {
+            ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".qt", ".webm", ".ts",
+            ".mts", ".m2ts", ".mpg", ".mpeg", ".vob", ".wmv", ".flv", ".ogv",
+            ".3gp", ".mxf"
+        };
+        return extensions;
+    }
+
+    const std::vector<std::string> &audioTrackExtensions() {
+        static const std::vector<std::string> extensions = [] {
+            std::vector<std::string> result = audioExtensions();
+            for (const auto &extension : videoExtensions()) {
+                if (std::find(result.begin(), result.end(), extension) == result.end()) {
+                    result.push_back(extension);
+                }
+            }
+            return result;
+        }();
+        return extensions;
+    }
+
     const std::vector<std::string> &subtitleExtensions() {
         static const std::vector<std::string> extensions = {".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup"};
         return extensions;
@@ -175,6 +199,10 @@ namespace pplay::ExternalTracks {
 
     bool isAudio(const std::string &name) {
         return endsWithAny(name, audioExtensions());
+    }
+
+    bool isVideo(const std::string &name) {
+        return endsWithAny(name, videoExtensions());
     }
 
     bool isSubtitle(const std::string &name) {
@@ -196,9 +224,11 @@ namespace pplay::ExternalTracks {
             int depth;
         };
         std::string videoDirectory = Paths::extractDirPath(videoPath);
+#ifdef __P2PLAY__
         if (io != nullptr && io->getDeviceType(videoPath) == Io::DeviceType::P2Play) {
             videoDirectory = P2Play::directoryForRestore(videoPath);
         }
+#endif
         if (videoDirectory.empty()) return tracks;
         std::deque<Dir> dirs = {{videoDirectory, "", 0}};
         int listings = 0;
@@ -317,10 +347,12 @@ namespace pplay::ExternalTracks {
         }
         std::string dir = Paths::extractDirPath(path);
         std::string videoDir = Paths::extractDirPath(videoPath);
+#ifdef __P2PLAY__
         auto *io = Io::get();
         if (io != nullptr && io->getDeviceType(videoPath) == Io::DeviceType::P2Play) {
             videoDir = P2Play::directoryForRestore(videoPath);
         }
+#endif
         if (dir == videoDir) {
             track.title = baseName(name);
         } else {

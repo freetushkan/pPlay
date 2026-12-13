@@ -46,7 +46,7 @@ private:
     c2d::Color lastAccent;
 
     c2d::Text *textTitle;
-    // duration / folder affordance and, separately, the size at the far right
+    // duration / folder affordance and the size supplied by its source
     c2d::Text *info;
     c2d::Text *sizeInfo;
     // watched: ✓ here (watch later) or on TorrServer, ✓✓ both
@@ -54,10 +54,11 @@ private:
     c2d::Text *check2;
     float textX = 0, textWidth = 0;
     pplay::IconSprite *icon;
-    // a P2Play torrent's active native session: small green dot over the folder icon
+#ifdef __P2PLAY__
     c2d::RectangleShape *activeDot = nullptr;
     unsigned int activeLibraryGeneration = 0;
     c2d::C2DClock activeCheckClock;
+#endif
     // saved copies inside / being saved (network rows): a floppy / a progress ring
     pplay::IconSprite *savedMark;
     // shown left of x: its width with the gap, 0 if none
@@ -80,10 +81,12 @@ private:
     bool isPlaying() const;
     // the TorrServer marks shown: from this answer
     unsigned int viewedGeneration = 0;
+#ifdef __P2PLAY__
     unsigned int p2playProgressGeneration = 0;
     double p2playProgressPosition = 0, p2playProgressDuration = 0;
     bool p2playProgressAvailable = false, p2playProgressViewed = false;
     c2d::C2DClock p2playProgressClock;
+#endif
     unsigned int savedGeneration = 0;
     // a directory: its watched mark
     unsigned int folderGeneration = 0;

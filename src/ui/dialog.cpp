@@ -6,6 +6,8 @@
 #include <sstream>
 
 #include "dialog.h"
+#include "dialog_shortcut_layout.h"
+#include "dialog_scroll_layout.h"
 #include "focus_navigator.h"
 #include "text_input.h"
 #include "clip_rect.h"
@@ -155,6 +157,38 @@ bool Dialog::routeInput(Input::Player *players) {
     return false;
 }
 
+bool Dialog::routeWheel(const Vector2f &position, int vertical, int horizontal) {
+    auto &dialogs = dialogRegistry();
+    for (auto it = dialogs.rbegin(); it != dialogs.rend(); ++it) {
+        Dialog *dialog = *it;
+        if (dialog != nullptr && dialog->isVisible()) {
+            return dialog->scrollWheelAt(position, vertical, horizontal);
+        }
+    }
+    return false;
+}
+
+bool Dialog::scrollWheelAt(const Vector2f &position, int vertical, int horizontal) {
+    if (vertical == 0 && horizontal == 0) return false;
+    const auto pointer = pplay::PointerTransform::fromParent(position).child(*this);
+    if (!pointer.contains(*this)) return false;
+    if (vertical != 0 && !contentViews.empty() && pointer.child(*contentClip).contains(*contentClip)) {
+        const float before = contentScrollState.offset();
+        scrollContent(-static_cast<float>(vertical) * std::max(1.0f, rowHeight + rowGap) * 3.0f);
+        return std::fabs(contentScrollState.offset() - before) > 0.1f;
+    }
+    const Vector2f local = pointer.localPosition();
+    if (vertical == 0 || bodyRowCount <= visibleSlots ||
+        local.y < bodyTop || local.y >= bodyBottom ||
+        local.x < dialogLeft || local.x >= dialogLeft + dialogWidth) return false;
+    const float previous = scrollOffset;
+    const float maximum = static_cast<float>(std::max(0, bodyRowCount - visibleSlots));
+    scrollOffset = std::max(0.0f, std::min(maximum, scrollOffset - static_cast<float>(vertical) * 3.0f));
+    if (std::fabs(scrollOffset - previous) < 0.1f) return false;
+    updateBodyRows();
+    return true;
+}
+
 bool Dialog::anyVisible() {
     const auto &dialogs = dialogRegistry();
     return std::any_of(dialogs.begin(), dialogs.end(),
@@ -189,10 +223,20 @@ void Dialog::layoutShell() {
                 row.item.label.empty() ? pplay::tr(row.item.name) : row.item.label)
                 + row.valueWidth + 18.0f * scale.x
             : dialogTextWidth(main->getFont(), row.item.heading ? titleFont : rowFont, label);
-        if (row.shortcutIcon != nullptr)
-            measured += row.shortcutIcon->getSize().x + 18.0f * scale.x;
+        float minimumContentWidth = measured + rowPadding * 2.0f;
+        if (row.shortcutIcon != nullptr) {
+            const float shortcutWidth = row.shortcutIcon->getSize().x;
+            if (row.item.trailingValue) {
+                minimumContentWidth += shortcutWidth + 18.0f * scale.x;
+            } else {
+                // The text stays centered in the row, so reserving a right-side
+                // shortcut column also requires the same clearance on the left.
+                minimumContentWidth = pplay::DialogShortcutLayout::minimumRowWidth(
+                    measured, shortcutWidth, rowPadding, 8.0f * scale.x);
+            }
+        }
         row.contentWidth = (row.item.textInput || row.item.slider >= 0) ? maxContentWidth :
-            std::min(maxContentWidth, std::max(52.0f * scale.x, measured + rowPadding * 2.0f));
+            std::min(maxContentWidth, std::max(52.0f * scale.x, minimumContentWidth));
         if (row.item.maxWidth > 0.0f) {
             row.contentWidth = std::min(row.contentWidth, row.item.maxWidth * scale.x);
         }
@@ -706,14 +750,8 @@ void Dialog::positionRow(RowView &row, float x, float y, float width) {
     const std::string label = dialogItemLabel(row.item);
     const float shortcutWidth = row.shortcutIcon != nullptr ? row.shortcutIcon->getSize().x : 0.0f;
     const float shortcutGap = shortcutWidth > 0.0f ? 8.0f * scale.x : 0.0f;
-    float textWidth = std::max(1.0f, width - paddingX * 2.0f);
-    if (shortcutWidth > 0.0f) {
-        const float center = x + width * 0.5f;
-        const float halfWidth = std::max(0.5f,
-            std::min(width * 0.5f - paddingX,
-                     x + width - paddingX - shortcutWidth - shortcutGap - center));
-        textWidth = halfWidth * 2.0f;
-    }
+    const float textWidth = pplay::DialogShortcutLayout::centeredTextWidth(
+        width, shortcutWidth, paddingX, shortcutGap);
     const float textLeft = x + (width - textWidth) * 0.5f;
     if (row.shortcutIcon != nullptr) {
         row.shortcutIcon->setPosition(x + width - paddingX - shortcutWidth,
@@ -863,17 +901,17 @@ void Dialog::layoutRows() {
         const float before = anchorRect.left - dialogWidth - gap;
         if (after <= maximumLeft) dialogLeft = std::round(after);
         else if (before >= minimumLeft) dialogLeft = std::round(before);
-        else dialogLeft = std::max(minimumLeft, std::min(maximumLeft, std::round(after)));
+        else dialogLeft = std::max(minimumLeft, std::min(maximumLeft, static_cast<float>(std::round(after))));
     } else {
         dialogLeft = rightAligned
-            ? std::max(marginX, std::round(screen.x - dialogWidth - marginX))
+            ? std::max(marginX, static_cast<float>(std::round(screen.x - dialogWidth - marginX)))
             : std::round((screen.x - dialogWidth) / 2.0f);
     }
     if (anchorEnabled && anchorRect.height > 0.0f) {
         const float targetTop = anchorRect.top + anchorRect.height * 0.5f - dialogHeight * 0.5f;
         const float minimumTop = std::max(0.0f, marginY);
         const float maximumTop = std::max(minimumTop, screen.y - dialogHeight - marginY);
-        dialogTop = std::max(minimumTop, std::min(maximumTop, std::round(targetTop)));
+        dialogTop = std::max(minimumTop, std::min(maximumTop, static_cast<float>(std::round(targetTop))));
     } else {
         dialogTop = std::round((screen.y - dialogHeight) / 2.0f);
     }
@@ -934,7 +972,8 @@ void Dialog::layoutRows() {
             const float width = available * row.contentWidth / std::max(1.0f, baseWidth);
             row.bodySlot = slot;
             positionRow(row, x, y, width);
-            const bool visible = y + rowHeight > bodyTop && y < bodyBottom;
+            const bool visible = pplay::DialogScrollLayout::fullyVisible(
+                y, rowHeight, bodyTop, bodyBottom);
             if (row.background != nullptr) row.background->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
             row.button->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
             if (row.shortcutIcon != nullptr) row.shortcutIcon->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
@@ -998,8 +1037,9 @@ void Dialog::updateSelectionState() {
         for (auto *line : row.labelLines) line->setFillColor(labelColor);
         if (row.input != nullptr) {
             const bool focusInput = selected && row.item.enabled;
-            // Prepare the fallback before SDL starts a platform keyboard. The
-            // Switch keyboard can suspend the native frame loop while it is open.
+            // Keep a geometry fallback for inline platform keyboards.
+            // Switch uses blocking libnx swkbd and must not shift the underlying dialog.
+#if !defined(__SWITCH__)
             if (focusInput && isVisible() && !row.input->isFocused() &&
                 pplay::Platform::softwareKeyboardTop(main->getSize().x, main->getSize().y) ==
                     pplay::KeyboardAvoidance::UnknownKeyboardTop) {
@@ -1012,7 +1052,12 @@ void Dialog::updateSelectionState() {
                 setPosition(0.0f, keyboardOffsetY);
                 if (backdrop != nullptr) backdrop->setPosition(0.0f, -keyboardOffsetY);
             }
+#endif
+            const std::string textBeforeFocus = row.input->text();
             row.input->setFocused(focusInput);
+            if (focusInput && textBeforeFocus != row.input->text()) {
+                onTextInputChange(&row.item, row.input->text());
+            }
         }
         if (row.valueText != nullptr) {
             row.valueText->setFillColor(selected ? COLOR_FONT
@@ -1033,12 +1078,17 @@ void Dialog::ensureSelectionVisible() {
         scrollOffset = static_cast<float>(slot - visibleSlots + 1);
     scrollOffset = std::max(0.0f, std::min(scrollOffset,
         static_cast<float>(std::max(0, bodyRowCount - visibleSlots))));
+    updateBodyRows();
+}
+
+void Dialog::updateBodyRows() {
     const float step = rowHeight + rowGap;
     for (auto &row : rows) {
         if (row.bodySlot < 0) continue;
         const float y = bodyTop + (static_cast<float>(row.bodySlot) - scrollOffset) * step;
         positionRow(row, row.layoutX, y, row.layoutWidth);
-        const bool visible = y + rowHeight > bodyTop && y < bodyBottom;
+        const bool visible = pplay::DialogScrollLayout::fullyVisible(
+            y, rowHeight, bodyTop, bodyBottom);
         if (row.background != nullptr) row.background->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
         row.button->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
         if (row.shortcutIcon != nullptr) row.shortcutIcon->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
@@ -1251,6 +1301,7 @@ bool Dialog::onInput(Input::Player *players) {
                 return true;
             }
             if (input->containsField(dialogPoint)) {
+                const bool wasFocused = input->isFocused();
                 hideInputSuggestionsExcept(inputIndex);
                 index = static_cast<int>(inputIndex);
                 updateSelectionState();
@@ -1259,9 +1310,18 @@ bool Dialog::onInput(Input::Player *players) {
                 pointerRow = -1;
                 pointerContent = false;
                 input->setCursorAt(dialogPoint);
+#if defined(__SWITCH__)
+                // updateSelectionState() already opened swkbd when focus moved
+                // to this field. Reopen only when it was already focused (the
+                // user dismissed the keyboard and tapped the field again).
+                if (wasFocused && input->requestKeyboard()) {
+                    onTextInputChange(&rows[inputIndex].item, input->text());
+                }
+#else
                 if (input->requestKeyboard()) {
                     onTextInputChange(&rows[inputIndex].item, input->text());
                 }
+#endif
                 return true;
             }
         }
@@ -1338,19 +1398,7 @@ bool Dialog::onInput(Input::Player *players) {
                 scrollOffset = std::max(0.0f, std::min(
                     static_cast<float>(std::max(0, bodyRowCount - visibleSlots)),
                     scrollOffset - dy / step));
-                const float rowStep = rowHeight + rowGap;
-                for (auto &row : rows) {
-                    if (row.bodySlot < 0) continue;
-                    const float y = bodyTop + (static_cast<float>(row.bodySlot) - scrollOffset) * rowStep;
-                    positionRow(row, row.layoutX, y, row.layoutWidth);
-                    const bool visible = y + rowHeight > bodyTop && y < bodyBottom;
-                    if (row.background != nullptr) row.background->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
-                    row.button->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
-                    if (row.shortcutIcon != nullptr) row.shortcutIcon->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
-                    if (row.input != nullptr) row.input->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
-                    for (auto *line : row.labelLines) line->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
-                    if (row.valueText != nullptr) row.valueText->setVisibility(visible ? Visibility::Visible : Visibility::Hidden, false);
-                }
+                updateBodyRows();
             }
             pointerLast = point;
         }
@@ -1395,8 +1443,9 @@ bool Dialog::onInput(Input::Player *players) {
                 pplay::PointerTransform::fromParent(point).child(*this).localPosition();
             if (capturedSuggestion >= 0 && input->suggestionAt(dialogPoint) == capturedSuggestion &&
                 input->chooseSuggestion(capturedSuggestion)) {
+                // Choosing a history suggestion edits the field; it is not the
+                // Search action and must never start a network request by itself.
                 onTextInputChange(&rows[inputRow].item, input->text());
-                onOptionSelection(&rows[inputRow].item);
             } else if (capturedField) {
                 input->setCursorAt(dialogPoint);
             }
@@ -1428,16 +1477,19 @@ bool Dialog::onInput(Input::Player *players) {
             keys, &consumed, &textChanged, &nextFocused);
         if (textChanged) onTextInputChange(item, rows[index].input->text());
         if (action == TextInput::Action::Submit) {
-#if defined(__PS4__) || defined(__PS5__)
-            rows[index].input->requestKeyboard();
-            onTextInputChange(item, rows[index].input->text());
+#if defined(__PS4__) || defined(__PS5__) || defined(__SWITCH__)
+            if (rows[index].input->requestKeyboard()) {
+                onTextInputChange(item, rows[index].input->text());
+            }
 #else
             onOptionSelection(item);
 #endif
             return true;
         }
         if (action == TextInput::Action::SuggestionSelected) {
-            onOptionSelection(item);
+            // History selection only fills the input; Search remains an explicit
+            // action so it cannot fire while the system keyboard is being used.
+            onTextInputChange(item, rows[index].input->text());
             return true;
         }
         if (action == TextInput::Action::Cancel) {
@@ -1555,6 +1607,12 @@ void Dialog::resetKeyboardAvoidance() {
 }
 
 void Dialog::updateKeyboardAvoidance() {
+#if defined(__SWITCH__)
+    // swkbd is a blocking system dialog, not an inline keyboard over the app.
+    // Never leave the modal shifted after swkbd is dismissed.
+    resetKeyboardAvoidance();
+    return;
+#endif
     if (main == nullptr || !isVisible()) {
         resetKeyboardAvoidance();
         return;

@@ -12,7 +12,9 @@
 #include "platform.h"
 #include "pplay_config.h"
 #include "io.h"
+#ifdef __P2PLAY__
 #include "p2play.h"
+#endif
 
 using namespace c2d;
 using namespace pplay;
@@ -29,9 +31,8 @@ static std::string networkModuleName(int index) {
     return "NETWORK" + std::to_string(index);
 }
 
+#ifdef __P2PLAY__
 static std::string p2playRestoreLocation(const std::string &root, const std::string &sourcePath) {
-    // A media file is not a stable Filer location. Resolve it to its owning torrent
-    // folder, then reject History, catalog and transient action directories.
     const std::string path = pplay::P2Play::directoryForRestore(sourcePath);
     if (!pplay::P2Play::isLibraryListingPath(path) &&
         !pplay::P2Play::isLibraryDirectoryPath(path)) {
@@ -39,27 +40,40 @@ static std::string p2playRestoreLocation(const std::string &root, const std::str
     }
     return path;
 }
+#endif
 
-void Main::showLast() {
+void Main::showLast(bool showWaitOverlay) {
     setCurrentModuleIndex(parseNetworkModule(config->getOption(OPT_LAST_MODULE)->getString(), config->getNetworkCount()));
+#ifdef __P2PLAY__
+    if (!showWaitOverlay && currentModuleIndex > 0) {
+        const std::string networkRoot = config->getOption(PPLAYConfig::networkOption(currentModuleIndex))->getString();
+        if (pplayIo->isEmbeddedNetwork(networkRoot) && !pplayIo->embeddedReady()) {
+            startupP2PlayRestorePending = true;
+            return;
+        }
+    }
+#endif
 #ifdef __SWITCH__
     if (config->getOption(OPT_LAST_MODULE)->getString() == "USB") {
-        show(MenuType::Usb);
+        show(MenuType::Usb, showWaitOverlay);
         return;
     }
 #endif
     if (config->getOption(OPT_LAST_MODULE)->getString() == "SAVED") {
-        show(MenuType::Saved);
+        show(MenuType::Saved, showWaitOverlay);
         return;
     }
     if (config->getOption(OPT_LAST_MODULE)->getString() == "PLAYLISTS") {
-        show(MenuType::Playlists);
+        show(MenuType::Playlists, showWaitOverlay);
         return;
     }
-    show(currentModuleIndex > 0 ? MenuType::Network : MenuType::Local);
+    show(currentModuleIndex > 0 ? MenuType::Network : MenuType::Local, showWaitOverlay);
 }
 
-void Main::show(MenuType type) {
+void Main::show(MenuType type, bool showWaitOverlay) {
+#ifdef __P2PLAY__
+    if (showWaitOverlay) startupP2PlayRestorePending = false;
+#endif
     if (player->getMpv()->isStopped() && player->isFullscreen()) {
         player->setFullscreen(false);
     }
@@ -71,20 +85,20 @@ void Main::show(MenuType type) {
         for (int i = 1; i <= config->getNetworkCount(); ++i) {
             if (!config->getOption(PPLAYConfig::networkOption(i))->getString().empty()) {
                 setCurrentModuleIndex(i);
-                show(MenuType::Network);
+                show(MenuType::Network, showWaitOverlay);
                 return;
             }
         }
         if (config->getOption(OPT_SHOW_SAVED)->getInteger() != 0 && pplay::Saved::any()) {
-            show(MenuType::Saved);
+            show(MenuType::Saved, showWaitOverlay);
             return;
         }
         if (config->getOption(OPT_SHOW_PLAYLISTS)->getInteger() != 0 && pplay::Playlists::any()) {
-            show(MenuType::Playlists);
+            show(MenuType::Playlists, showWaitOverlay);
             return;
         }
         setCurrentModuleIndex(0);
-        filer->getDir("");
+        filer->getDir("", showWaitOverlay);
         filer->clearHistory();
         return;
     }
@@ -98,8 +112,8 @@ void Main::show(MenuType type) {
             path = config->getOption(OPT_HOME_PATH)->getString();
         }
         std::string dirPath = Paths::extractDirPath(path);
-        if (!filer->getDir(dirPath)) {
-            if (filer->getDir(config->getOption(OPT_HOME_PATH)->getString())) {
+        if (!filer->getDir(dirPath, showWaitOverlay)) {
+            if (filer->getDir(config->getOption(OPT_HOME_PATH)->getString(), showWaitOverlay)) {
                 filer->clearHistory();
             }
         } else {
@@ -119,8 +133,8 @@ void Main::show(MenuType type) {
             path = root;
         }
         std::string dir = Paths::extractDirPath(path);
-        if (path == root || !pplay::Saved::hasDir(dir) || !filer->getDir(dir)) {
-            filer->getDir(root);
+        if (path == root || !pplay::Saved::hasDir(dir) || !filer->getDir(dir, showWaitOverlay)) {
+            filer->getDir(root, showWaitOverlay);
         } else {
             filer->selectByPath(path);
         }
@@ -138,10 +152,10 @@ void Main::show(MenuType type) {
         std::string dir = Paths::extractDirPath(path);
         dir = c2d::Utility::removeLastSlash(dir);
         // the last playlist opened, else the list
-        if (pplay::Playlists::isPlaylist(dir) && pplayIo->exist(dir) && filer->getDir(dir)) {
+        if (pplay::Playlists::isPlaylist(dir) && pplayIo->exist(dir) && filer->getDir(dir, showWaitOverlay)) {
             filer->setSelection(std::atoi(Paths::getLeafName(path).c_str()));
         } else {
-            filer->getDir(root);
+            filer->getDir(root, showWaitOverlay);
             filer->selectByPath(path);
         }
         filer->clearHistory();
@@ -151,8 +165,8 @@ void Main::show(MenuType type) {
         usbInit();
         usbWaitForDevice();
         pplay::Utility::log(pplay::Utility::LogLevel::Info, "Main::usb path=ums_list");
-        if (!filer->getDir("ums_list")) {
-            show(MenuType::Local);
+        if (!filer->getDir("ums_list", showWaitOverlay)) {
+            show(MenuType::Local, showWaitOverlay);
             return;
         }
 #endif
@@ -162,30 +176,36 @@ void Main::show(MenuType type) {
 #endif
         std::string network = config->getOption(PPLAYConfig::networkOption(currentModuleIndex))->getString();
         if (network.empty()) {
-            show(MenuType::Local);
+            show(MenuType::Local, showWaitOverlay);
             return;
         }
         std::string root = Paths::ensureTrailingSlash(network);
         const char *lastOption = PPLAYConfig::networkLastOption(currentModuleIndex);
         std::string path = config->getOption(lastOption)->getString();
+#ifdef __P2PLAY__
         const auto networkType = pplayIo->getNetworkType(root);
         const bool p2playNetwork = networkType == pplay::Io::NetworkType::P2Play ||
                                    networkType == pplay::Io::NetworkType::P2PlayEmbedded;
+#endif
         if (pplayIo->getDeviceType(path) == pplay::Io::DeviceType::Local ||
             !c2d::Utility::startWith(path, root) || path.empty()) {
             path = root;
         }
+#ifdef __P2PLAY__
         if (p2playNetwork) {
             path = p2playRestoreLocation(root, path);
             config->getOption(lastOption)->setString(path);
         }
         std::string dirPath = p2playNetwork ? path : std::string();
+#else
+        std::string dirPath;
+#endif
         if (dirPath.empty()) dirPath = Paths::extractDirPath(path);
-        if (!filer->getDir(dirPath)) {
-            if (!filer->getDir(root)) {
+        if (!filer->getDir(dirPath, showWaitOverlay)) {
+            if (!filer->getDir(root, showWaitOverlay)) {
                 showMessage(pplay::tr("ERROR"), filer->getError(), pplay::tr("OK"));
                 setCurrentModuleIndex(0);
-                filer->getDir("");
+                filer->getDir("", showWaitOverlay);
             }
         } else {
             filer->selectByPath(path);
@@ -308,12 +328,16 @@ void Main::keepSession() {
                 config->getOption(OPT_LAST_MODULE)->setString(networkModuleName(module));
                 const std::string networkRoot = Paths::ensureTrailingSlash(
                     config->getOption(PPLAYConfig::networkOption(module))->getString());
+#ifdef __P2PLAY__
                 const auto networkType = pplayIo->getNetworkType(networkRoot);
                 const bool p2playNetwork = networkType == pplay::Io::NetworkType::P2Play ||
                                            networkType == pplay::Io::NetworkType::P2PlayEmbedded;
                 const std::string lastLocation = p2playNetwork
                     ? p2playRestoreLocation(networkRoot, path) : path;
                 config->getOption(PPLAYConfig::networkLastOption(module))->setString(lastLocation);
+#else
+                config->getOption(PPLAYConfig::networkLastOption(module))->setString(path);
+#endif
             } else if (module == MODULE_SAVED) {
                 config->getOption(OPT_LAST_MODULE)->setString("SAVED");
                 config->getOption(OPT_LAST_SAVED_PATH)->setString(path);
@@ -327,7 +351,10 @@ void Main::keepSession() {
     config->getOption(OPT_REST_SESSION)->setString(session);
 }
 
-void Main::restoreSession() {
+void Main::restoreSession(bool showWaitOverlay) {
+#ifdef __P2PLAY__
+    if (startupP2PlayRestorePending && !showWaitOverlay) return;
+#endif
     std::string session = config->getOption(OPT_REST_SESSION)->getString();
     if (session.size() < 3) {
         return;
@@ -353,11 +380,13 @@ void Main::restoreSession() {
     bool away = filer->getSelection().path != path;
     if (away) {
         setCurrentModuleIndex(moduleOf(path));
-        std::string resumeDir = pplay::Io::get()->getDeviceType(path) == pplay::Io::DeviceType::P2Play
-                                    ? pplay::P2Play::libraryDirectoryForFile(path)
-                                    : std::string();
+        std::string resumeDir;
+#ifdef __P2PLAY__
+        if (pplay::Io::get()->getDeviceType(path) == pplay::Io::DeviceType::P2Play)
+            resumeDir = pplay::P2Play::libraryDirectoryForFile(path);
+#endif
         if (resumeDir.empty()) resumeDir = Paths::extractDirPath(path);
-        if (filer->getDir(resumeDir)) {
+        if (filer->getDir(resumeDir, showWaitOverlay)) {
             filer->selectByPath(path);
         }
     }
@@ -365,7 +394,7 @@ void Main::restoreSession() {
     auto back = [&] {
         if (away) {
             setCurrentModuleIndex(listModule);
-            filer->getDir(listPath);
+            filer->getDir(listPath, showWaitOverlay);
             filer->selectByPath(listSelection);
             filer->clearHistory();
         }
@@ -391,8 +420,8 @@ void Main::syncLastLocation() {
     if (currentModuleIndex == 0) return;
     MediaFile selected = filer->getSelection();
     std::string selectedPath = selected.path.empty() ? filer->getPath() + "/.." : selected.path;
-    // P2Play stores only the native library location. Every other virtual catalog
-    // (and temporary local file-picker path) collapses to the configured server root.
+    const std::string currentPath = filer->getPath();
+#ifdef __P2PLAY__
     bool p2playNetwork = false;
     std::string p2playRoot;
     if (currentModuleIndex > 0) {
@@ -402,12 +431,14 @@ void Main::syncLastLocation() {
         p2playNetwork = type == pplay::Io::NetworkType::P2Play ||
                         type == pplay::Io::NetworkType::P2PlayEmbedded;
     }
-    const std::string currentPath = filer->getPath();
     const bool keepLibraryLocation = p2playNetwork &&
         (pplay::P2Play::isLibraryListingPath(currentPath) ||
          pplay::P2Play::isLibraryDirectoryPath(currentPath));
     std::string path = Paths::normalizePath(
         p2playNetwork ? (keepLibraryLocation ? currentPath : p2playRoot) : selectedPath);
+#else
+    std::string path = Paths::normalizePath(selectedPath);
+#endif
 
     if (currentModuleIndex > 0) {
         pplay::Utility::log(

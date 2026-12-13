@@ -60,7 +60,7 @@ MenuButton::MenuButton(Main *main, const MenuItem &it, const FloatRect &rect, un
 
     // the group line: half transparent, inside the card margins
     const float inset = std::round(12 * main->getMenuScaling().x);
-    line = new RectangleShape({MenuButton::getSize().x - inset * 2, std::max(1.0f, std::round(main->getMenuScaling().y))});
+    line = new RectangleShape({MenuButton::getSize().x - inset * 2, std::max(1.0f, static_cast<float>(std::round(main->getMenuScaling().y)))});
     line->setOrigin(Origin::Left);
     line->setPosition(inset, 0);
     line->setFillColor(Color(255, 255, 255, 40));
@@ -88,8 +88,8 @@ MenuButton::MenuButton(Main *main, const MenuItem &it, const FloatRect &rect, un
         MenuButton::add(icon);
     }
     if (item.badgeChars > 0) {
-        column = std::max(column, std::ceil(pplay::TextWrap::width(main->getFont(), fontSize,
-                                                                   std::string((size_t) item.badgeChars, '0'))));
+        column = std::max(column, static_cast<float>(std::ceil(pplay::TextWrap::width(main->getFont(), fontSize,
+                                                                   std::string((size_t) item.badgeChars, '0')))));
         // both at the right of the column (the names in a straight line after it)
         float right = std::round(12 * main->getMenuScaling().x + column);
         icon->setOrigin(Origin::Right);

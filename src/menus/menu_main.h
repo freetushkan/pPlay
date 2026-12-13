@@ -48,11 +48,14 @@ public:
 
     // a network settings menu shown, that item selected
     void showNetwork(int index, const std::string &select = "");
+#ifdef __P2PLAY__
     void showNetworkEngineSettings(int index, const std::string &section, Menu *returnMenu);
-
     void showNetworkUsers(int index, const std::string &select = "");
     void showNetworkUserDetails(int index, const std::string &userId);
+#endif
+#ifdef __P2PLAY__
     bool importNetworkLink(const std::string &url);
+#endif
 
 private:
 

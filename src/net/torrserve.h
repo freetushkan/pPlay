@@ -9,6 +9,7 @@
 #include <vector>
 #include "cross2d/c2d.h"
 #include "details_directory_type.h"
+#include "playback_stats.h"
 
 namespace pplay::TorrServe {
 
@@ -18,6 +19,8 @@ namespace pplay::TorrServe {
         std::string poster; // poster url (may be empty)
         std::string category;
         int64_t torrentSize = 0;
+        int connectedSeeders = -1;
+        double downloadSpeed = -1.0;
         int64_t filesSize = 0;
         size_t fileCount = 0;
         int fileIndex = -1; // selected file, if any
@@ -39,6 +42,7 @@ namespace pplay::TorrServe {
     std::vector<c2d::Io::File> getDirList(const std::string &path, int timeout, std::string *error = nullptr);
     // torrent information of a path, from the last listing (no network access)
     bool getInfo(const std::string &path, Info &info);
+    bool getPlaybackStats(const std::string &path, int timeout, PlaybackStats *stats, std::string *error);
     // url to give to mpv for a filer path
     // the files of a TorrServer directory and of its subdirectories, from one torrents list;
     // false if not listed

@@ -11,7 +11,7 @@ namespace pplay {
             double time;
             long frame;
             bool video;
-            bool paused;
+            bool paused; // User or decoder-switch pause; excludes MPV's automatic cache pause.
             bool cachePaused;
             double cache;
         };
@@ -28,6 +28,7 @@ namespace pplay {
 
         void reset(double now) {
             hasBaseline = false;
+            initialCachePause = false;
             watchTime = -1.0;
             watchFrame = -1;
             watchTimeProgress = false;
@@ -40,9 +41,40 @@ namespace pplay {
 
         Result update(const Sample &sample, double now, double stallSeconds) {
             Result result;
-            if (sample.time < 0.0) {
+            if (sample.paused) {
+                result.paused = true;
+                stallSince = now;
                 return result;
             }
+            if (sample.time < 0.0) {
+                // With cache-pause-initial, mpv can be buffering before it exposes a
+                // playback timestamp. Track this state separately so a dead source
+                // cannot leave the initial spinner up forever.
+                if (!sample.cachePaused) {
+                    initialCachePause = false;
+                    return result;
+                }
+                result.valid = true;
+                result.buffering = true;
+                if (!initialCachePause) {
+                    initialCachePause = true;
+                    watchCache = sample.cache;
+                    stallSince = now;
+                    return result;
+                }
+                if (sample.cache > watchCache + 0.1) {
+                    watchCache = sample.cache;
+                    stallSince = now;
+                    return result;
+                }
+                if (now - stallSince >= stallSeconds) {
+                    result.buffering = false;
+                    result.stalled = true;
+                    stallSince = now;
+                }
+                return result;
+            }
+            initialCachePause = false;
             result.valid = true;
 
             // The first valid observation must establish both baselines. Do not treat
@@ -90,12 +122,6 @@ namespace pplay {
                 return result;
             }
 
-            if (sample.paused && !sample.cachePaused) {
-                stallSince = now;
-                result.paused = true;
-                return result;
-            }
-
             // A growing demuxer buffer is useful activity while a slow source is
             // filling. A static cache-speed value is deliberately not used here.
             if (sample.cache > watchCache + 0.1) {
@@ -114,6 +140,7 @@ namespace pplay {
 
     private:
         bool hasBaseline = false;
+        bool initialCachePause = false;
         double watchTime = -1.0;
         long watchFrame = -1;
         bool watchTimeProgress = false;

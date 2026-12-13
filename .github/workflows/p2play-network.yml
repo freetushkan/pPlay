@@ -10,6 +10,7 @@ env:
   P2PLAY_CORE_MASTER_SHA: 1f30ceebd253cd4a71e3b978fcf0e8b70ac1f3dd
   P2PLAY_BOOST_VERSION: "1.86.0"
   P2PLAY_BOOST_INCLUDE_DIR: .cache/p2play-boost-headers
+  OPTION_P2PLAY: ON
 
 jobs:
   resolve-p2play:
@@ -31,6 +32,9 @@ jobs:
           elif [[ "$SOURCE_BRANCH" == "refactor/p2play-library-dialogs" ]]; then
             CORE_SHA="94a234c48dd585fc81c1f744749d56c9e74e3c18"
             CORE_SOURCE="P2Play poster management, bit-rate UI, 5 Mbit/s upload default, and torrent-detail Web UI polish"
+          elif [[ "$SOURCE_BRANCH" == "feat/player-osd-network-stats" ]]; then
+            CORE_SHA="a44e6feb3d12aeff6c06e751a465f9370e36d94f"
+            CORE_SOURCE="P2Play current DHT bootstrap nodes and Android torrent discovery"
           else
             CORE_SHA="$(git ls-remote --exit-code "$P2PLAY_CORE_REPOSITORY" refs/heads/master | awk 'NR == 1 {print $1}')"
             CORE_SOURCE="latest P2Play/master"
@@ -134,6 +138,7 @@ jobs:
             -DOPTION_LINUX_STATIC=ON \
             -DLINUX_STATIC_PREFIX="$PPLAY_STATIC" \
             -DOPTION_SMB2=ON \
+            -DOPTION_P2PLAY="$OPTION_P2PLAY" \
             -DP2PLAY_EMBEDDED_SOURCE_DIR="$P2PLAY_EMBEDDED_SOURCE_DIR" \
             -DP2PLAY_EMBEDDED_BOOST_INCLUDE_DIR="$P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR" \
             -DCMAKE_BUILD_TYPE=Release ..

@@ -94,6 +94,52 @@ bool Menu::routeInput(c2d::Input::Player *players) {
     return false;
 }
 
+bool Menu::routeWheel(const Vector2f &position, int vertical, int horizontal) {
+    auto &menus = menuRegistry();
+    for (auto it = menus.rbegin(); it != menus.rend(); ++it) {
+        Menu *menu = *it;
+        if (menu == nullptr || !menu->isVisible()) continue;
+        const auto pointer = pplay::PointerTransform::fromParent(position).child(*menu);
+        if (pointer.contains(*menu)) return menu->scrollWheelAt(position, vertical, horizontal);
+    }
+    return false;
+}
+
+bool Menu::pointerOverVisibleMenu(const Vector2f &position) {
+    auto &menus = menuRegistry();
+    for (auto it = menus.rbegin(); it != menus.rend(); ++it) {
+        Menu *menu = *it;
+        if (menu == nullptr || !menu->isVisible()) continue;
+        if (pplay::PointerTransform::fromParent(position).child(*menu).contains(*menu)) return true;
+    }
+    return false;
+}
+
+bool Menu::scrollWheelAt(const Vector2f &position, int vertical, int horizontal) {
+    (void) horizontal;
+    if (vertical == 0 || topButtonCount() <= visibleSlots()) return false;
+    const auto pointer = pplay::PointerTransform::fromParent(position).child(*this);
+    if (!pointer.contains(*this)) return false;
+    const Vector2f local = pointer.localPosition();
+    if (local.y < menuTop() || local.y >= menuBottom()) return false;
+    const float height = itemHeight();
+    const float previous = scrollOffset;
+    const float maximum = static_cast<float>(std::max(0, topButtonCount() - visibleSlots())) * height;
+    scrollOffset = std::max(0.0f, std::min(maximum,
+        scrollOffset - static_cast<float>(vertical) * height * 3.0f));
+    if (std::fabs(scrollOffset - previous) < 0.1f) return false;
+    updateScroll();
+    updateFocusHighlight();
+    return true;
+}
+
+bool Menu::hasActiveSelectionPress() {
+    for (Menu *menu : menuRegistry()) {
+        if (menu != nullptr && menu->selectionPress.active) return true;
+    }
+    return false;
+}
+
 float Menu::menuTop() const {
     // under the title; when they fit, the items and the bottom ones (exit / stop, a row
     // apart) centered in the space left
@@ -183,6 +229,32 @@ bool Menu::onInput(c2d::Input::Player *players) {
     }
 
     if (buttons.empty()) {
+        pplay::KeyActivation::cancel(selectionPress);
+        return true;
+    }
+
+    // Controller/keyboard A is a press gesture, not a repeatable navigation key:
+    // activate once on release when short; consume a long press for future use.
+    if (keys & Input::A) {
+        if (pplay::KeyActivation::begin(selectionPress)) {
+            selectionPressClock.restart();
+        }
+    }
+    if (selectionPress.active) {
+        const unsigned int inputButtons = main->getInput()->getButtons();
+        const bool selectionHeld = (inputButtons & Input::A) != 0
+            || pplay::InputMap::isButtonDown(Input::A);
+        const auto activation = pplay::KeyActivation::update(
+            selectionPress, selectionHeld, selectionPressClock.getElapsedTime().asMilliseconds());
+        if (activation == pplay::KeyActivation::Action::ShortPress && isButtonSelectable(index)) {
+            if (buttons[index]->item.slider >= 0) {
+                onOptionSliderReset(&buttons[index]->item);
+                buttons[index]->refreshValue();
+            } else {
+                onOptionSelection(&buttons[index]->item);
+            }
+        }
+        // Keep repeated A events, the held interval and its release in this gesture.
         return true;
     }
 
@@ -354,13 +426,6 @@ bool Menu::onInput(c2d::Input::Player *players) {
                 updateSelectionState();
             }
         }
-    } else if (keys & Input::A && isButtonSelectable(index)) {
-        if (buttons[index]->item.slider >= 0) {
-            onOptionSliderReset(&buttons[index]->item);
-            buttons[index]->refreshValue();
-        } else {
-            onOptionSelection(&buttons[index]->item);
-        }
     }
 
     if (!skipEnsure) {
@@ -428,6 +493,7 @@ void Menu::setVisibility(c2d::Visibility visibility, bool tweenPlay) {
     // hidden without the slide (menus created hidden, rebuilt on each file)
     C2DObject::setVisibility(visibility, tweenPlay || visibility == Visibility::Visible);
     if (visibility != Visibility::Visible) {
+        pplay::KeyActivation::cancel(selectionPress);
         if (pointerSlider >= 0 && pointerSlider < (int) buttons.size()) {
             buttons[pointerSlider]->clearSliderPreview();
         }
@@ -662,6 +728,7 @@ void Menu::onUpdate() {
 }
 
 void Menu::setItems(const std::vector<MenuItem> &list) {
+    pplay::KeyActivation::cancel(selectionPress);
     // Keep the current item across a rebuild. Main-menu module lists are rebuilt when
     // networks or availability change; using the old numeric index can point at a
     // completely different row (or the title area after the layout changes).

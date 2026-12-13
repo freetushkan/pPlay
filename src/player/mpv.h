@@ -236,7 +236,6 @@ private:
     double lastSpeed = -1;
     double lastSubPos = 100;
     // older mpv: an integer option
-    bool subPosInt = false;
 };
 
 #endif //PPLAY_MPV_H

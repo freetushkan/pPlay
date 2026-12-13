@@ -34,11 +34,14 @@ namespace pplay {
         // the network open in the filer (main menu), 0 if none: the one taken among the same
         // address and user (the filer requests)
         void setCurrentNetwork(int index);
+#ifdef __P2PLAY__
         int lastP2PlayNetworkIndex();
         bool updateEmbedded();
         bool embeddedReady() const;
         bool waitUntilEmbeddedReady(int timeoutSeconds);
         bool isEmbeddedNetwork(const std::string &path);
+        std::string ownerToken(const std::string &url);
+#endif
 
         // the networks settings changed: the paths found again
         void forgetNetworks();
@@ -133,7 +136,7 @@ namespace pplay {
         // Samba: the read ahead (MB)
         int smbBuffer(const std::string &url);
 
-        // MPV demux memory for this stream (10 MiB when a protocol has its own buffer).
+        // MPV demux memory (10 MiB for protocols with their own read-ahead / cache).
         int mpvBuffer(const std::string &url);
 
         // http(s) / ftp: the url with them (encoded), TS Silo: with its token, else as is
@@ -169,7 +172,9 @@ namespace pplay {
     private:
 
         std::atomic<int> currentNetwork {0};
+#ifdef __P2PLAY__
         std::atomic<int> lastP2PlayNetwork {0};
+#endif
 
         // path -> network index (the filer items ask for each of them, often): the typed ones, all
         std::mutex networkCacheMutex;

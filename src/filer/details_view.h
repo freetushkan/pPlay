@@ -7,13 +7,17 @@
 #define PPLAY_DETAILS_VIEW_H
 
 #include <cstddef>
+#ifdef __P2PLAY__
 #include <memory>
+#endif
 #include <set>
 #include <string>
 #include <vector>
 #include "cross2d/c2d.h"
 #include "media_file.h"
+#ifdef __P2PLAY__
 #include "details_cache.h"
+#endif
 #include "scroll_state.h"
 
 class Main;
@@ -24,11 +28,15 @@ class PosterLoader;
 
 namespace pplay {
     class ClipRect;
+#ifdef __P2PLAY__
     class Worker;
     namespace P2Play { struct CatalogDetails; }
+#endif
 }
 
+#ifdef __P2PLAY__
 struct CatalogDetailsJob;
+#endif
 
 class DetailsView : public c2d::Rectangle {
 
@@ -43,6 +51,7 @@ public:
         Panel,
         Files,
         Player,
+        MoveMiniature,
         Reset,
         StartOver,
         Watched,
@@ -55,6 +64,7 @@ public:
         RemoveFromPlaylist,
         ResetFolder,
         WatchedFolder,
+#ifdef __P2PLAY__
         EditP2PlayTitle,
         EditP2PlayMark,
         SearchP2PlayPoster,
@@ -63,6 +73,7 @@ public:
         RefreshMetadata,
         SetTorrentPoster,
         DeleteP2PlayPoster,
+#endif
         ContextMenu
     };
 
@@ -74,9 +85,11 @@ public:
     ~DetailsView() override;
 
     void setFile(const MediaFile &file);
+#ifdef __P2PLAY__
     bool requestCatalogMetadataRefresh();
     bool requestSetTorrentPoster();
     bool requestDeleteTorrentPoster();
+#endif
 
     // the directory picture (PosterLoader url) of the next files, "" for none
     void setFolderCover(const std::string &url) { folderCover = url; }
@@ -88,8 +101,11 @@ public:
     static bool isWatched(const MediaFile &file, double position);
 
     bool isFocused() const { return focused; }
+    bool isAtTop() const { return scrollState.offset() <= 0.5f; }
 
     void setFocused(bool focused);
+    void setPanelRect(const c2d::FloatRect &rect, bool reflow);
+
 
     struct ContextAction {
         Action action = Action::None;
@@ -110,6 +126,7 @@ public:
     void onPointerMove(const c2d::Vector2f &position);
     Action onPointerUp(const c2d::Vector2f &position);
     void cancelPointer();
+    bool scrollWheelAt(const c2d::Vector2f &position, int vertical);
 
     void onUpdate() override;
 
@@ -117,9 +134,11 @@ private:
 
     void updateHints();
 
+#ifdef __P2PLAY__
     void startCatalogDetails();
     void pollCatalogDetails();
     void applyCatalogDetails(const pplay::P2Play::CatalogDetails &details, bool updatePoster = true);
+#endif
 
     std::string nextPoster() const;
 
@@ -128,6 +147,8 @@ private:
     void hidePoster();
 
     void layout();
+
+    void updateViewport();
 
     void scrollBy(float delta);
 
@@ -138,7 +159,9 @@ private:
     std::string posterUrl;
     std::vector<std::string> posterUrls;
     // Number of highest-priority file-specific covers in posterUrls.
+#ifdef __P2PLAY__
     std::size_t filePosterCount = 0;
+#endif
     std::set<std::string> failedPosters;
     std::string folderCover;
     std::string shownPoster;
@@ -146,6 +169,7 @@ private:
     std::string heading;
     std::string details;
     PosterLoader *loader;
+#ifdef __P2PLAY__
     pplay::Worker *catalogWorker = nullptr;
     CatalogDetailsJob *catalogJob = nullptr;
     std::string catalogRequestPath, catalogRequestHash;
@@ -166,6 +190,7 @@ private:
     int64_t catalogMetadataRefreshBaseline = 0;
     c2d::C2DClock catalogMetadataRefreshClock;
     c2d::C2DClock catalogRequestClock;
+#endif
     unsigned int folderGeneration = 0;
     std::string posterFileCover, posterFolderCover, posterInfoUrl;
     std::string fileInfoTitle, fileInfoDetails;
@@ -176,10 +201,14 @@ private:
     c2d::Text *title;
     c2d::Sprite *poster;
     c2d::RectangleShape *posterFrame;
+#ifdef __P2PLAY__
     c2d::RectangleShape *posterPlaceholder;
     c2d::Text *posterPlaceholderText;
+#endif
+#ifdef __P2PLAY__
     c2d::Text *catalogRatingsText;
     std::string catalogRatings;
+#endif
     c2d::Text *detailsText;
     c2d::RectangleShape *scrollBar;
     KeyHints *hints;

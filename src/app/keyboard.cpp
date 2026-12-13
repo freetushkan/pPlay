@@ -412,6 +412,8 @@ namespace pplay::Keyboard {
             return false;
         }
         swkbdConfigMakePresetDefault(&kbd);
+        // Keep all system layouts available, including non-Latin layouts such as Russian.
+        swkbdConfigSetType(&kbd, SwkbdType_All);
         swkbdConfigSetHeaderText(&kbd, title.c_str());
         swkbdConfigSetGuideText(&kbd, title.c_str());
         swkbdConfigSetInitialText(&kbd, text.c_str());

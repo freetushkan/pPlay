@@ -4,7 +4,7 @@
 //
 
 #include <atomic>
-#include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <unordered_map>
 
@@ -83,9 +83,10 @@ namespace pplay::Offline {
         if (!io->exist(dirOf())) {
             io->create(dirOf());
         }
-        // whole or not at all
+        // Io::writeText owns the temporary file and handles filesystems that
+        // cannot rename over an existing target.
         std::string target = fileOf(path);
-        if (io->writeText(target + ".tmp", text) && ::rename((target + ".tmp").c_str(), target.c_str()) == 0) {
+        if (io->writeText(target, text)) {
             g_written[path] = text;
         } else {
             Utility::log(Utility::LogLevel::Error, "Offline: not written " + target);

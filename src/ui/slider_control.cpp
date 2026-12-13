@@ -12,7 +12,7 @@ pplay::SliderControl::SliderControl(const Vector2f &factor)
     : RectangleShape({1.0f, 1.0f}), scale(factor) {
     setFillColor(Color::Transparent);
     setOutlineThickness(0);
-    track = new RectangleShape({1.0f, std::max(2.0f, std::round(4.0f * scale.y))});
+    track = new RectangleShape({1.0f, std::max(2.0f, static_cast<float>(std::round(4.0f * scale.y)))});
     track->setOrigin(Origin::Left);
     track->setFillColor(Color(255, 255, 255, 40));
     add(track);
@@ -21,7 +21,7 @@ pplay::SliderControl::SliderControl(const Vector2f &factor)
     fill->setFillColor(COLOR_ACCENT);
     track->add(fill);
 
-    const float knobSize = std::max(6.0f, std::round(12.0f * scale.y));
+    const float knobSize = std::max(6.0f, static_cast<float>(std::round(12.0f * scale.y)));
     knob = new RoundRect({knobSize, knobSize});
     knob->setOrigin(Origin::Center);
     knob->setFillColor(COLOR_WHITE);
@@ -99,6 +99,6 @@ void pplay::SliderControl::updateVisual() {
     if (track == nullptr || fill == nullptr || knob == nullptr) return;
     const float part = previewActive ? previewValue : currentValue;
     const float width = track->getSize().x;
-    fill->setSize({std::round(part * width), fill->getSize().y});
+    fill->setSize({static_cast<float>(std::round(part * width)), fill->getSize().y});
     knob->setPosition(std::round(part * width), track->getSize().y / 2.0f);
 }

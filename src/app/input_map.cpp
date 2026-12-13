@@ -119,6 +119,9 @@ namespace {
     bool g_pointerContextReleased = false;
     c2d::Vector2f g_pointerPosition;
     c2d::Vector2f g_pointerContextPosition;
+    c2d::Vector2f g_pointerWheelPosition;
+    int g_pointerWheelVertical = 0;
+    int g_pointerWheelHorizontal = 0;
     SDL_FingerID g_pointerFinger = 0;
     SDL_TouchID g_pointerTouch = 0;
     SDL_JoystickID g_pointerController = -1;
@@ -174,6 +177,9 @@ namespace {
 #endif
 
     bool isKeyboardMapped(SDL_Scancode scancode) {
+#if defined(NO_KEYBOARD) && !defined(__ANDROID__)
+        (void) scancode;
+#endif
 #if !defined(NO_KEYBOARD) || defined(__ANDROID__)
         const auto &mapping = g_inlineTextInput ? g_textKeyboard : g_keyboard;
         for (const auto &map: mapping) {
@@ -204,6 +210,15 @@ namespace {
     void addPending(unsigned int buttons) {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_pending |= buttons;
+    }
+
+    void addPointerWheel(const c2d::Vector2f &position, int vertical, int horizontal) {
+        if (vertical == 0 && horizontal == 0) return;
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_pointerWheelPosition = position;
+        g_pointerWheelVertical += vertical;
+        g_pointerWheelHorizontal += horizontal;
+        g_pending |= pplay::InputMap::PointerWheel;
     }
 
     // joystick button used by the game controller mapping?
@@ -530,6 +545,7 @@ namespace {
     bool g_extraRepeat = false;
     bool g_repeat = false;
     bool g_filerNavigation = false;
+    bool g_textInputNavigation = false;
     unsigned int g_longPressHeld = 0;
     unsigned int g_currentHeld = 0;
     c2d::C2DClock *g_longPressReleaseClock = nullptr;
@@ -639,12 +655,9 @@ namespace {
                 horizontal = -horizontal;
             }
 #endif
-            if (vertical != 0) {
-                addPending(vertical > 0 ? Input::Button::Up : Input::Button::Down);
-            }
-            if (horizontal != 0) {
-                addPending(horizontal > 0 ? Input::Button::Right : Input::Button::Left);
-            }
+            int mouseX = 0, mouseY = 0;
+            SDL_GetMouseState(&mouseX, &mouseY);
+            addPointerWheel(mousePosition(mouseX, mouseY), vertical, horizontal);
         } else if (event->type == SDL_FINGERDOWN) {
             c2d::Vector2f pos = fingerPosition(event->tfinger);
             g_pointerFinger = event->tfinger.fingerId;
@@ -876,6 +889,17 @@ namespace pplay::InputMap {
         return true;
     }
 
+    bool takePointerWheel(c2d::Vector2f *position, int *vertical, int *horizontal) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_pointerWheelVertical == 0 && g_pointerWheelHorizontal == 0) return false;
+        if (position != nullptr) *position = g_pointerWheelPosition;
+        if (vertical != nullptr) *vertical = g_pointerWheelVertical;
+        if (horizontal != nullptr) *horizontal = g_pointerWheelHorizontal;
+        g_pointerWheelVertical = 0;
+        g_pointerWheelHorizontal = 0;
+        return true;
+    }
+
     unsigned int update() {
         unsigned int held = pollDevices();
         unsigned int keyboardHeld = 0;
@@ -958,7 +982,15 @@ namespace pplay::InputMap {
         g_filerNavigation = active;
     }
 
+    void setTextInputNavigation(bool active) {
+        g_textInputNavigation = active;
+    }
+
     int repeatDelay(int heldMs) {
+        // Cursor movement should respond like text editing, not like slow list scrolling.
+        if (g_textInputNavigation) {
+            return heldMs < 150 ? 150 : 50;
+        }
         if (g_filerNavigation) {
             if (heldMs < 250) return 250;
             if (heldMs < 1500) return 120;

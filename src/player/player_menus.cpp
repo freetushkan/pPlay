@@ -110,6 +110,7 @@ void Player::buildTrackMenus() {
             items.emplace_back(trackItem(stream), "", MenuItem::Position::Top, stream.id);
         }
         items.emplace_back("Add file", "", MenuItem::Position::Top, MENU_TRACK_ADD);
+        items.emplace_back("Reset external audio bindings", "", MenuItem::Position::Top, MENU_TRACK_RESET);
         menuAudioStreams = new MenuVideoSubmenu(main, main->getMenuVideo()->getGlobalBounds(), "Audio", items,
                                                 MENU_VIDEO_TYPE_AUD);
         menuAudioStreams->setVisibility(audioVisible ? Visibility::Visible : Visibility::Hidden, false);
@@ -203,8 +204,8 @@ void Player::buildPlaylistMenu() {
 
 std::vector<MenuVideoSubmenu *> Player::menus() const {
     std::vector<MenuVideoSubmenu *> list;
-    for (auto *menu: {menuVideoStreams, menuAudioStreams, menuSubtitlesStreams, menuPlaylist, menuPlaybackMode,
-                      menuNormalize, menuVisualizer, menuSpeed, menuBrightness}) {
+    for (auto *menu: {menuVideoStreams, menuAudioStreams, menuSubtitlesStreams, externalAudioChoiceMenu,
+                      menuPlaylist, menuPlaybackMode, menuNormalize, menuVisualizer, menuSpeed, menuBrightness}) {
         if (menu != nullptr) {
             list.push_back(menu);
         }
@@ -237,8 +238,8 @@ void Player::hideMenus() {
 }
 
 void Player::deleteMenus(bool all) {
-    for (auto **menu: {&menuVideoStreams, &menuAudioStreams, &menuSubtitlesStreams, &menuPlaylist, &menuPlaybackMode,
-                       &menuNormalize, &menuVisualizer, &menuSpeed, &menuBrightness}) {
+    for (auto **menu: {&menuVideoStreams, &menuAudioStreams, &menuSubtitlesStreams, &externalAudioChoiceMenu,
+                       &menuPlaylist, &menuPlaybackMode, &menuNormalize, &menuVisualizer, &menuSpeed, &menuBrightness}) {
         // the file independent ones are kept between files
         bool kept = menu == &menuPlaybackMode || menu == &menuNormalize || menu == &menuVisualizer
                     || menu == &menuSpeed || menu == &menuBrightness
@@ -260,12 +261,14 @@ void Player::processDeferredMenus() {
     const bool buildPending = menusBuildPending;
     const bool trackBuildPending = menusTrackBuildPending;
     const bool playlistBuildPending = menusPlaylistBuildPending;
+    const bool audioChoicePending = externalAudioChoicePending;
 
     menusDeletePending = false;
     menusDeleteAllPending = false;
     menusBuildPending = false;
     menusTrackBuildPending = false;
     menusPlaylistBuildPending = false;
+    externalAudioChoicePending = false;
 
     // These menus are children of Main, not Player. Mutating Main's child vector
     // from Player::onUpdate() invalidates C2DObject::onUpdate()'s active iterators.
@@ -281,6 +284,31 @@ void Player::processDeferredMenus() {
         // another shuffled order
         if (playlistBuildPending && !main->isExiting() && !deleteAll && menuPlaylist != nullptr) {
             buildPlaylistMenu();
+        }
+    }
+    if (audioChoicePending && !main->isExiting() && !deleteAll && !mpv->isStopped()
+        && externalAudioChoiceIds.size() > 1) {
+        std::vector<MenuItem> items;
+        for (const auto &audio : file.mediaInfo.audios) {
+            if (std::find(externalAudioChoiceIds.begin(), externalAudioChoiceIds.end(), audio.id)
+                != externalAudioChoiceIds.end()) {
+                items.emplace_back(trackItem(audio), "", MenuItem::Position::Top, audio.id);
+            }
+        }
+        externalAudioChoiceIds.clear();
+        if (items.size() > 1) {
+            if (externalAudioChoiceMenu != nullptr) {
+                delete externalAudioChoiceMenu;
+                externalAudioChoiceMenu = nullptr;
+            }
+            externalAudioChoiceMenu = new MenuVideoSubmenu(
+                main, main->getMenuVideo()->getGlobalBounds(), pplay::tr("Select audio track"),
+                items, MENU_VIDEO_TYPE_AUD);
+            externalAudioChoiceMenu->setCloseOnSelection(true);
+            externalAudioChoiceMenu->fromOsd = externalAudioChoiceFromOsd;
+            externalAudioChoiceMenu->setLayer(3);
+            main->add(externalAudioChoiceMenu);
+            externalAudioChoiceMenu->setVisibility(Visibility::Visible, true);
         }
     }
 }

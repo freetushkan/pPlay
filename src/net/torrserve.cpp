@@ -23,6 +23,7 @@
 #include "io.h"
 #include "net_http.h"
 #include "torrserve.h"
+#include "torrserve_playback_stats.h"
 #include "dlna.h"
 #include "i18n.h"
 #include "saved.h"
@@ -43,6 +44,8 @@ namespace {
         std::string poster;
         std::string category;
         int64_t size = 0;
+        int connectedSeeders = -1;
+        double downloadSpeed = -1.0;
         std::vector<TorrentFile> files;
     };
 
@@ -78,12 +81,19 @@ namespace {
     bool isSilo(const std::string &path) {
         const std::string root = probeRoot(apiRoot(path));
         if (root.empty()) return false;
+        auto *io = pplay::Io::get();
+        if (io != nullptr && io->getNetworkType(path) == pplay::Io::NetworkType::TorrServeSilo) {
+            std::lock_guard<std::mutex> lock(g_protocolMutex);
+            g_siloProtocol[root] = true;
+            return true;
+        }
         {
             std::lock_guard<std::mutex> lock(g_protocolMutex);
             auto found = g_siloProtocol.find(root);
             if (found != g_siloProtocol.end()) return found->second;
         }
 
+#ifdef __P2PLAY__
         const auto product = publicProbe(root + "api/p2play/version");
         const auto productJson = nlohmann::json::parse(product.body, nullptr, false);
         if (product.ok() && productJson.is_object() &&
@@ -92,6 +102,7 @@ namespace {
             g_siloProtocol[root] = false;
             return false;
         }
+#endif
 
         const auto silo = publicProbe(root + "api/system/ping");
         const auto json = nlohmann::json::parse(silo.body, nullptr, false);
@@ -435,6 +446,26 @@ namespace {
             if (item.contains("torrent_size") && item["torrent_size"].is_number()) {
                 torrent.size = item["torrent_size"].get<int64_t>();
             }
+            // MatriX exposes TorrentStatus alongside the torrent record; Silo adapters
+            // may nest the same status object. Accept either wire shape without probing.
+            const nlohmann::json *status = &item;
+            for (const char *key : {"status", "Status"}) {
+                auto found = item.find(key);
+                if (found != item.end() && found->is_object()) {
+                    status = &*found;
+                    break;
+                }
+            }
+            auto seeders = status->find("connected_seeders");
+            if (seeders == status->end()) seeders = status->find("ConnectedSeeders");
+            if (seeders != status->end() && seeders->is_number_integer()) {
+                torrent.connectedSeeders = seeders->get<int>();
+            }
+            auto speed = status->find("download_speed");
+            if (speed == status->end()) speed = status->find("DownloadSpeed");
+            if (speed != status->end() && speed->is_number()) {
+                torrent.downloadSpeed = speed->get<double>();
+            }
             pplay::Utility::log(pplay::Utility::LogLevel::Trace,
                                 "TorrServer: torrent " + torrent.title + ", hash=" + torrent.hash);
 
@@ -567,7 +598,8 @@ namespace {
         return torrents;
     }
 
-    std::vector<Torrent> fetchTorrents(const std::string &root, int timeout, bool *ok);
+    std::vector<Torrent> fetchTorrents(const std::string &root, int timeout, bool *ok,
+                                          bool forceRefresh = false);
 
     bool refused(const std::string &root) {
         std::lock_guard<std::mutex> lock(g_cacheMutex);
@@ -583,11 +615,12 @@ namespace {
         return torrents;
     }
 
-    std::vector<Torrent> fetchTorrents(const std::string &root, int timeout, bool *ok) {
+    std::vector<Torrent> fetchTorrents(const std::string &root, int timeout, bool *ok, bool forceRefresh) {
         std::vector<Torrent> torrents;
         bool failed = false;
         *ok = false;
-        if (cachedTorrents(root, &torrents, &failed)) {
+        const bool cacheFresh = cachedTorrents(root, &torrents, &failed);
+        if (!forceRefresh && cacheFresh) {
             *ok = true;
             return torrents;
         }
@@ -604,8 +637,9 @@ namespace {
         struct FetchCounter {
             ~FetchCounter() { g_torrentsFetching.fetch_sub(1); }
         } fetchCounter;
-        // asked by another thread meanwhile
-        if (cachedTorrents(root, &torrents, &failed)) {
+        // Another thread may have refreshed while this caller waited for the fetch lock.
+        const bool refreshedWhileWaiting = cachedTorrents(root, &torrents, &failed);
+        if (!forceRefresh && refreshedWhileWaiting) {
             *ok = true;
             return torrents;
         }
@@ -816,6 +850,7 @@ namespace {
     // root|hash with a list queued or running
     std::set<std::string> g_viewedPending;
     bool g_viewedBusy = false;
+    std::mutex g_workerMutex;
     pplay::Worker *g_viewedWorker = nullptr;
 
     // positions sent to the server in a thread (the player saves them on the main one)
@@ -944,8 +979,6 @@ namespace {
         g_viewedDirty = true;
         g_viewedGeneration++;
     }
-
-    std::vector<Torrent> fetchTorrents(const std::string &root, int timeout, bool *ok);
 
     // TS Silo: from the torrents list (asked again when stale)
     std::map<int, double> fetchSiloViewed(const std::string &root, const std::string &hash) {
@@ -1137,9 +1170,11 @@ namespace {
             }
             g_viewedBusy = true;
         }
+        std::lock_guard<std::mutex> workerLock(g_workerMutex);
         if (g_viewedWorker != nullptr) {
             g_viewedWorker->join();
-            delete (g_viewedWorker);
+            delete g_viewedWorker;
+            g_viewedWorker = nullptr;
         }
         g_viewedWorker = new pplay::Worker(viewedThread, nullptr);
     }
@@ -1279,6 +1314,54 @@ namespace pplay::TorrServe {
                                c2d::Io::Type::Directory);
         }
         return files;
+    }
+
+    bool getPlaybackStats(const std::string &path, int timeout, PlaybackStats *stats, std::string *error) {
+        if (stats == nullptr || error == nullptr) return false;
+        *stats = PlaybackStats{};
+        error->clear();
+
+        if (!isSilo(path)) {
+            // MatriX can return one torrent's live status by hash. Do not refresh and
+            // parse the server-wide torrent list just to update two OSD values.
+            std::string hash;
+            int index = -1;
+            if (!fileLink(path, hash, index)) {
+                *error = "TorrServer MatriX file link is not available";
+                return false;
+            }
+            nlohmann::json request = {{"action", "get"}, {"hash", hash}};
+            pplay::Http::Response answer =
+                pplay::Http::postJson(apiRoot(path) + "torrents", request.dump(), std::max(1, timeout));
+            if (!answer.ok()) {
+                *error = answer.error.empty()
+                    ? "TorrServer MatriX status HTTP " + std::to_string(answer.status)
+                    : answer.error;
+                return false;
+            }
+            nlohmann::json status = nlohmann::json::parse(answer.body, nullptr, false);
+            if (!pplay::parseTorrServePlaybackStats(status, stats)) {
+                *error = "TorrServer MatriX returned no playback status";
+                return false;
+            }
+            return true;
+        }
+
+        // TS Silo exposes status in its torrents response; keep its existing path.
+        bool ok = false;
+        fetchTorrents(apiRoot(path), std::max(1, timeout), &ok, true);
+        if (!ok) {
+            *error = "TorrServer status is not available";
+            return false;
+        }
+        Info info;
+        if (!getInfo(path, info) || info.fileIndex < 0) {
+            *error = "TorrServer file is not present in the current torrent listing";
+            return false;
+        }
+        stats->connectedSeeders = info.connectedSeeders;
+        stats->downloadBytesPerSecond = info.downloadSpeed;
+        return true;
     }
 
     bool getTree(const std::string &path, int timeout, std::vector<c2d::Io::File> *files) {
@@ -1479,6 +1562,19 @@ namespace pplay::TorrServe {
     }
 
     bool isSyncing() {
+        {
+            std::lock_guard<std::mutex> workerLock(g_workerMutex);
+            if (g_viewedWorker != nullptr && g_viewedWorker->isFinished()) {
+                g_viewedWorker->join();
+                delete g_viewedWorker;
+                g_viewedWorker = nullptr;
+            }
+            if (g_progressWorker != nullptr && g_progressWorker->isFinished()) {
+                g_progressWorker->join();
+                delete g_progressWorker;
+                g_progressWorker = nullptr;
+            }
+        }
         return g_viewedFetching > 0 || g_torrentsFetching.load() > 0;
     }
 
@@ -1593,17 +1689,20 @@ namespace pplay::TorrServe {
             }
             g_progressBusy = true;
         }
+        std::lock_guard<std::mutex> workerLock(g_workerMutex);
         if (g_progressWorker != nullptr) {
             g_progressWorker->join();
-            delete (g_progressWorker);
+            delete g_progressWorker;
+            g_progressWorker = nullptr;
         }
         g_progressWorker = new pplay::Worker(progressThread, nullptr);
     }
 
     void flushProgress() {
+        std::lock_guard<std::mutex> workerLock(g_workerMutex);
         if (g_progressWorker != nullptr) {
             g_progressWorker->join();
-            delete (g_progressWorker);
+            delete g_progressWorker;
             g_progressWorker = nullptr;
         }
     }
@@ -1707,6 +1806,8 @@ namespace pplay::TorrServe {
         info.poster = torrent->poster;
         info.category = torrent->category;
         info.torrentSize = torrent->size;
+        info.connectedSeeders = torrent->connectedSeeders;
+        info.downloadSpeed = torrent->downloadSpeed;
         info.fileCount = torrent->files.size();
         for (auto &f: torrent->files) {
             info.filesSize += f.length;

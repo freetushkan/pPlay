@@ -18,10 +18,12 @@ set(PLATFORM_ANDROID OFF CACHE BOOL "Android platform target (the native part of
 # BUILD OPTIONS
 ####################
 set(OPTION_SMB2 OFF CACHE BOOL "Build with smb2 support")
+option(OPTION_P2PLAY "Build P2Play integration and embedded engine" OFF)
 set(OPTION_LINUX_STATIC OFF CACHE BOOL "Linux: link the static libraries of ci/linux-static-deps.sh")
 set(LINUX_STATIC_PREFIX "/opt/pplay-static" CACHE PATH "Linux: ci/linux-static-deps.sh prefix")
 set(P2PLAY_EMBEDDED_SOURCE_DIR "" CACHE PATH "Pinned P2Play source checkout for embedded mode")
 set(P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR "" CACHE PATH "Patched Boost header tree for embedded P2Play")
+set(LIBCROSS2D_SOURCE_DIR "" CACHE PATH "Pinned libcross2d source checkout")
 set(OPTION_SWITCH_EXCEPTION_HANDLER ON CACHE BOOL "Install pPlay custom libnx exception stack/backtrace handler")
 
 if (PLATFORM_LINUX AND OPTION_LINUX_STATIC)
@@ -39,15 +41,16 @@ endif ()
 ###################
 # MODULES
 ###################
-# libcross2d compiles ~30 emulator shaders at start, pPlay draws with its texture and color ones
-# only: the rest skipped (a slow GPU, its shader cache dropped by an update: a minute)
-set(C2D_SHADERS ${CMAKE_CURRENT_SOURCE_DIR}/libcross2d/source/platforms/gl2/gl_shaders.cpp)
-file(READ ${C2D_SHADERS} C2D_SHADERS_SRC)
-string(REPLACE "if (device == \"pocket2\") {" "if (true) {" C2D_SHADERS_NEW "${C2D_SHADERS_SRC}")
-if (NOT C2D_SHADERS_NEW STREQUAL C2D_SHADERS_SRC)
-    file(WRITE ${C2D_SHADERS} "${C2D_SHADERS_NEW}")
+# libcross2d is fetched by ci/prepare-libcross2d.sh at the immutable revision
+# required by this integration; never mutate third-party sources at configure time.
+if (NOT IS_DIRECTORY "${LIBCROSS2D_SOURCE_DIR}" OR
+        NOT EXISTS "${LIBCROSS2D_SOURCE_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "Set LIBCROSS2D_SOURCE_DIR to the prepared libcross2d checkout")
 endif ()
-add_subdirectory(libcross2d)
+# pPlay only needs its color and texture shaders. Use the supported option
+# instead of rewriting third-party source files.
+set(OPTION_BASIC_SHADERS_ONLY ON CACHE BOOL "Load only the basic pPlay shaders" FORCE)
+add_subdirectory("${LIBCROSS2D_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/libcross2d")
 
 ##############
 # pplay
@@ -123,6 +126,13 @@ file(GLOB PPLAY_SRC
         src/media/*.c*
     )
 
+# The network client, embedded host and interactive Filer workflows are excluded
+# from release builds unless P2Play is explicitly enabled.
+if (NOT OPTION_P2PLAY)
+    list(FILTER PPLAY_SRC EXCLUDE REGEX "src/net/p2play.*\\.cpp$")
+    list(FILTER PPLAY_SRC EXCLUDE REGEX "src/filer/p2play_dialog.*\\.cpp$")
+endif ()
+
 # includes
 set(PPLAY_INC
         src
@@ -150,6 +160,12 @@ set(PPLAY_CFLAGS
         #-DM_PI=3.14159265358979323846
         #-DM_SQRT2=1.41421356237309504880
     )
+if (OPTION_P2PLAY)
+    list(APPEND PPLAY_CFLAGS -D__P2PLAY__)
+endif ()
+if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    list(APPEND PPLAY_CFLAGS -Wall -Wextra -Wpedantic)
+endif ()
 
 # ldflags
 set(PPLAY_LDFLAGS
@@ -168,8 +184,10 @@ set(PPLAY_LDFLAGS
 if (PLATFORM_SWITCH)
     list(APPEND PPLAY_SRC
             ${CMAKE_CURRENT_SOURCE_DIR}/src/switch/crashlog.cpp
-            ${P2PLAY_EMBEDDED_SOURCE_DIR}/compat/switch/switch_compat.c
         )
+    if (OPTION_P2PLAY)
+        list(APPEND PPLAY_SRC ${P2PLAY_EMBEDDED_SOURCE_DIR}/compat/switch/switch_compat.c)
+    endif ()
     #####################
     # SWITCH PLATORM
     #####################
@@ -286,22 +304,24 @@ endif ()
 #####################
 # Embedded P2Play core: static library only (p2playd is never built into pPlay).
 #####################
-if (P2PLAY_EMBEDDED_SOURCE_DIR STREQUAL "")
-    message(FATAL_ERROR "Prepare the pinned P2Play core first: ci/prepare-p2play-embedded.sh")
-endif ()
-if (NOT EXISTS "${P2PLAY_EMBEDDED_SOURCE_DIR}/src/core/p2play.h")
-    message(FATAL_ERROR "P2PLAY_EMBEDDED_SOURCE_DIR does not contain the P2Play core")
-endif ()
-if (NOT EXISTS "${P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR}/boost/version.hpp")
-    message(FATAL_ERROR "P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR must point to patched Boost headers")
-endif ()
-set(BOOST_INCLUDE_DIR "${P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR}" CACHE PATH "" FORCE)
-set(P2P_EMBEDDED_ONLY ON CACHE BOOL "Build only p2play_core for embedding in another application" FORCE)
-add_subdirectory("${P2PLAY_EMBEDDED_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/p2play-core" EXCLUDE_FROM_ALL)
+if (OPTION_P2PLAY)
+    if (P2PLAY_EMBEDDED_SOURCE_DIR STREQUAL "")
+        message(FATAL_ERROR "OPTION_P2PLAY=ON requires ci/prepare-p2play-embedded.sh")
+    endif ()
+    if (NOT EXISTS "${P2PLAY_EMBEDDED_SOURCE_DIR}/src/core/p2play.h")
+        message(FATAL_ERROR "P2PLAY_EMBEDDED_SOURCE_DIR does not contain the P2Play core")
+    endif ()
+    if (NOT EXISTS "${P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR}/boost/version.hpp")
+        message(FATAL_ERROR "P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR must point to patched Boost headers")
+    endif ()
+    set(BOOST_INCLUDE_DIR "${P2PLAY_EMBEDDED_BOOST_INCLUDE_DIR}" CACHE PATH "" FORCE)
+    set(P2P_EMBEDDED_ONLY ON CACHE BOOL "Build only p2play_core for embedding in another application" FORCE)
+    add_subdirectory("${P2PLAY_EMBEDDED_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/p2play-core" EXCLUDE_FROM_ALL)
 
-if (PLATFORM_SWITCH)
-    # The Switch executable is a PIE; its embedded static libraries must be PIC.
-    set_target_properties(p2play_core torrent-rasterbar PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    if (PLATFORM_SWITCH)
+        # The Switch executable is a PIE; its embedded static libraries must be PIC.
+        set_target_properties(p2play_core torrent-rasterbar PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    endif ()
 endif ()
 
 #####################
@@ -343,7 +363,9 @@ if (PLATFORM_ANDROID)
     target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "LINKER:-z,max-page-size=16384")
 endif ()
 target_link_libraries(${CMAKE_PROJECT_NAME} cross2d ${PPLAY_LDFLAGS} ${PLATFORM_LIBS})
-target_link_libraries(${CMAKE_PROJECT_NAME} p2play_core)
+if (OPTION_P2PLAY)
+    target_link_libraries(${CMAKE_PROJECT_NAME} p2play_core)
+endif ()
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE 
     APP_VERSION="${APP_VERSION}"
     APP_VERSION_FULL="${APP_VERSION_FULL}"
@@ -392,7 +414,7 @@ if (TARGET smb2)
 endif ()
 if (PLATFORM_PS5)
     set(PLATFORM_PS5 OFF)
-    include(libcross2d/cmake/targets.cmake)
+    include("${LIBCROSS2D_SOURCE_DIR}/cmake/targets.cmake")
     unset(PLATFORM_PS5)
     set(PS5_LIB_DIR "${PS5_PAYLOAD_SDK}/target/user/homebrew/lib")
     file(GLOB PS5_GALLIUM "${PS5_LIB_DIR}/libgallium-*.so")
@@ -413,12 +435,12 @@ if (PLATFORM_PS5)
             COMMAND ${CMAKE_COMMAND} -E make_directory ${PS5_RELEASE}
             COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}${CMAKE_EXECUTABLE_SUFFIX} ${PS5_RELEASE}/
             COMMAND ${CMAKE_COMMAND} -E copy ${PS5_MESA_LIBS} ${PS5_RELEASE}/
-            COMMAND ${CMAKE_COMMAND} -D SRC=${CMAKE_CURRENT_BINARY_DIR}/data_datadir -D DST=${PS5_RELEASE} -P ${CMAKE_CURRENT_SOURCE_DIR}/libcross2d/cmake/copy_custom.cmake
-            COMMAND ${CMAKE_COMMAND} -D SRC=${CMAKE_CURRENT_BINARY_DIR}/data_romfs -D DST=${PS5_RELEASE} -P ${CMAKE_CURRENT_SOURCE_DIR}/libcross2d/cmake/copy_custom.cmake
+            COMMAND ${CMAKE_COMMAND} -D SRC=${CMAKE_CURRENT_BINARY_DIR}/data_datadir -D DST=${PS5_RELEASE} -P ${LIBCROSS2D_SOURCE_DIR}/cmake/copy_custom.cmake
+            COMMAND ${CMAKE_COMMAND} -D SRC=${CMAKE_CURRENT_BINARY_DIR}/data_romfs -D DST=${PS5_RELEASE} -P ${LIBCROSS2D_SOURCE_DIR}/cmake/copy_custom.cmake
             COMMAND cd ${CMAKE_BINARY_DIR}/release && ${ZIP} -r ../${PROJECT_NAME}-${VERSION_MAJOR}.${VERSION_MINOR}_${TARGET_PLATFORM}.zip ${PROJECT_NAME}
     )
 else ()
-    include(libcross2d/cmake/targets.cmake)
+    include("${LIBCROSS2D_SOURCE_DIR}/cmake/targets.cmake")
 endif ()
 
 if (PLATFORM_ANDROID)

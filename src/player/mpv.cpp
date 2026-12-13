@@ -45,7 +45,7 @@ static void moveShaderCache(const std::string &configPath, const std::string &ca
 }
 #endif
 
-static void *get_proc_address_mpv(void *unused, const char *name) {
+static void *get_proc_address_mpv(void *, const char *name) {
     return SDL_GL_GetProcAddress(name);
 }
 
@@ -89,6 +89,10 @@ Mpv::Mpv(const std::string &configPath, bool initRender) {
 
     mpv_set_option_string(handle, "audio-normalize-downmix", "yes");
     mpv_set_option_string(handle, "cache-pause", "yes");
+    // The default wait is only one second; wait for a useful reserve before resuming.
+    mpv_set_option_string(handle, "cache-pause-wait", "5");
+    // Apply the same reserve after opening a stream and after seeks.
+    mpv_set_option_string(handle, "cache-pause-initial", "yes");
     mpv_set_option_string(handle, "cache-secs", std::to_string(CACHE_SECS_ALL).c_str());
     mpv_set_option_string(handle, "stream-lavf-o", "reconnect_on_network_error=1");
 #if defined(__PS4__) || defined(__PS5__)
@@ -317,22 +321,14 @@ void Mpv::setQualityPreset(int preset) {
 }
 
 void Mpv::setSubPos(double pos) {
-    pos = std::round(pos * 10) / 10;
-    if (!isAvailable() || pos == lastSubPos) {
+    // MPV's sub-pos is a floating-point percentage. Keep the fractional
+    // percentage so a one-pixel change remains distinct even on 4K output.
+    if (!isAvailable() || std::fabs(pos - lastSubPos) < 1e-7) {
         return;
     }
-    if (!subPosInt && mpv_set_property(handle, "sub-pos", MPV_FORMAT_DOUBLE, &pos) == MPV_ERROR_PROPERTY_FORMAT) {
-        subPosInt = true;
+    if (mpv_set_property(handle, "sub-pos", MPV_FORMAT_DOUBLE, &pos) >= 0) {
+        lastSubPos = pos;
     }
-    if (subPosInt) {
-        int64_t value = std::lround(pos);
-        if (value == std::lround(lastSubPos)) {
-            lastSubPos = pos;
-            return;
-        }
-        mpv_set_property(handle, "sub-pos", MPV_FORMAT_INT64, &value);
-    }
-    lastSubPos = pos;
 }
 
 void Mpv::setSubFontSize(int size) {

@@ -1,5 +1,6 @@
 #ifdef __PS4__
 #include <stdio.h>
+#include <stdint.h>
 #include <stdarg.h>
 #include <unistd.h>
 #include <signal.h>
@@ -58,10 +59,10 @@ static void backtrace(const char *reason) {
         sceKernelVirtualQuery(frames[i].pc, 0, &info, sizeof info);
 
         snprintf(temp, sizeof temp, "<118>[Crashlog]:   #%02d %32s: 0x%lx\n", i + 1, info.name,
-                 frames[i].pc - info.unk01 - 1);
+                 (unsigned long) ((uintptr_t) frames[i].pc - (uintptr_t) info.unk01 - 1u));
         strncat(buf, temp, MAX_MESSAGE_SIZE);
 
-        snprintf(temp, sizeof temp, "0x%lx ", frames[i].pc - info.unk01 - 1);
+        snprintf(temp, sizeof temp, "0x%lx ", (unsigned long) ((uintptr_t) frames[i].pc - (uintptr_t) info.unk01 - 1u));
         strncat(addr2line, temp, sizeof addr2line - 1);
     }
 

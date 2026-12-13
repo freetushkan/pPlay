@@ -75,6 +75,8 @@ private:
     void onPointerBack() override;
 
     void returnToParent();
+    void scheduleConfigSave();
+    void flushConfigSave(bool force = false);
 
     bool onOptionSlider(MenuItem *item, float part) override;
     std::string onOptionSliderPreview(MenuItem *item, float part) override;
@@ -111,6 +113,8 @@ private:
     std::string value_unit;
     std::string key;
     std::string zeroLabel;
+    bool pendingConfigSave = false;
+    c2d::C2DClock pendingConfigSaveClock;
     Menu *returnMenu = nullptr;
     bool searching = false;
 };

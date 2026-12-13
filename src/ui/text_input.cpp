@@ -117,6 +117,7 @@ void TextInput::hideSuggestions() {
 void TextInput::setFocused(bool active) {
     if (focused == active) return;
     focused = active;
+    pplay::InputMap::setTextInputNavigation(focused);
     if (!focused) {
         historyActive = false;
         suggestionOffset = 0;
@@ -128,6 +129,12 @@ void TextInput::setFocused(bool active) {
     // Sony IME is opened explicitly from the selected field; SDL text input
     // cannot prefill its native dialog.
     if (!focused) pplay::InputMap::setInlineTextInput(false);
+#elif defined(__SWITCH__)
+    // Switch's libnx keyboard is a blocking system dialog. Do not route it
+    // through SDL_StartTextInput: SDL's inline path leaves the system keyboard
+    // detached from this field and lets controller/touch events leak to Dialog.
+    if (focused) requestKeyboard();
+    else pplay::InputMap::setInlineTextInput(false);
 #else
     pplay::InputMap::setInlineTextInput(focused);
 #endif
@@ -140,7 +147,25 @@ void TextInput::setFocused(bool active) {
 
 bool TextInput::requestKeyboard() {
     if (!focused) return false;
-#if defined(__PS4__) || defined(__PS5__)
+#if defined(__SWITCH__)
+    // Use libnx's modal swkbd rather than SDL's inline text-input overlay.
+    // The blocking dialog owns Back, controller and touchscreen input until it
+    // closes, so none of those events should reach the pPlay dialog afterwards.
+    pplay::InputMap::setInlineTextInput(false);
+    std::string edited = value;
+    if (pplay::Keyboard::edit(placeholder, edited, false)) {
+        // setText accepts an empty result: clearing the entire native field is valid.
+        setText(edited);
+    }
+    if (main != nullptr && main->getInput() != nullptr) main->getInput()->clear();
+    pplay::InputMap::takePending();
+    pplay::InputMap::takeMissed();
+    pplay::InputMap::takeTextInputEvents();
+    // A touch that opened swkbd must not be re-used as a tap in the dialog
+    // when the blocking system keyboard returns to the application.
+    pplay::InputMap::consumePointerUntilRelease();
+    return true;
+#elif defined(__PS4__) || defined(__PS5__)
     std::string edited = value;
     if (pplay::Keyboard::edit(placeholder, edited, false)) {
         // setText accepts an empty result: clearing the entire native field is valid.
@@ -167,7 +192,7 @@ void TextInput::rebuildSuggestionViews() {
     if (main == nullptr || suggestions.empty()) return;
 
     const Vector2f scale = main->getScaling();
-    const float dividerHeight = std::max(1.0f, std::round(scale.y));
+    const float dividerHeight = std::max(1.0f, static_cast<float>(std::round(scale.y)));
     const unsigned int fontSize = main->getFontSize(Main::FontSize::Small);
     const size_t viewCount = std::min(maxVisibleSuggestions, suggestions.size());
     suggestionViews.reserve(viewCount);
@@ -243,7 +268,7 @@ void TextInput::updateSuggestionSelection() {
     const float padding = main != nullptr
         ? std::max(10.0f * main->getScaling().x, 5.0f) : 5.0f;
     const float dividerHeight = main != nullptr
-        ? std::max(1.0f, std::round(main->getScaling().y)) : 1.0f;
+        ? std::max(1.0f, static_cast<float>(std::round(main->getScaling().y))) : 1.0f;
     const unsigned int fontSize = main != nullptr
         ? main->getFontSize(Main::FontSize::Small) : 12;
     for (size_t row = 0; row < suggestionViews.size(); ++row) {

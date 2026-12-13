@@ -16,7 +16,9 @@
 #include "i18n.h"
 #include "saved.h"
 #include "playlists.h"
+#ifdef __P2PLAY__
 #include "p2play.h"
+#endif
 #include "net_http.h"
 #include "format_rate.h"
 
@@ -180,10 +182,6 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
         item.opens = true;
     }
     // the settings: wider, the values on the right
-    for (auto &category: categories) {
-        for (auto &item: category.second) {
-        }
-    }
     const Vector2f menuScale = main->getMenuScaling();
     wide = {-420 * menuScale.x, rect.top, 420 * menuScale.x, rect.height};
 
@@ -277,8 +275,9 @@ MenuMain::MenuMain(Main *main, const c2d::FloatRect &rect, const std::vector<Men
                makeIntItems({{"Off", 0}, {"On", 1}}), Submenu::ValueType::Integer);
     addSubmenu("Styled subtitles", "ASS subtitles: their own look, or the plain one", OPT_SUB_ASS_PLAIN,
                makeIntItems({{"As made", 0}, {"Plain", 1}}), Submenu::ValueType::Integer);
-    addSubmenu("Subtitle position", "Subtitle position", OPT_SUB_POSITION,
-               makeIntItems({{"Top", 1}, {"Bottom", 0}}), Submenu::ValueType::Integer);
+    addSubmenu("Subtitle position", "Subtitle position", OPT_SUB_POSITION, makeAdjustItems(),
+               Submenu::ValueType::Integer, Submenu::MenuType::Adjust, 0.0f, 2160.0f, 10.0f, "px");
+    getMenuMainOptionsSubmenu("Subtitle position")->setZeroLabel("Bottom");
     addSubmenu("Subtitle size", "Subtitle size", OPT_SUB_FONT_SIZE, makeAdjustItems(), Submenu::ValueType::Integer,
                Submenu::MenuType::Adjust, 20.0f, 120.0f, 2.0f);
     auto subtitleColors = makeAccentColorItems();
@@ -419,6 +418,10 @@ void MenuMain::addSubmenu(const std::string &name, const std::string &title, con
 }
 
 void MenuMain::addNetworkMenus(int i, bool showEngineSettings, bool showUserManagement) {
+#ifndef __P2PLAY__
+    (void) showEngineSettings;
+    (void) showUserManagement;
+#endif
     using Pos = MenuItem::Position;
     const bool createSubmenus = i > networkMenus;
     if (createSubmenus) networkMenus = i;
@@ -427,14 +430,26 @@ void MenuMain::addNetworkMenus(int i, bool showEngineSettings, bool showUserMana
     parents[name] = "Networks";
     std::vector<MenuItem> items;
     for (const char *suffix: {" type", " instance", " name", " url", " user", " password", " owner password", " token",
-                              " port", " loopback", " timeout", " tls", " sync", " smb", " search", " users", " share", " up", " down", " delete"}) {
+                              " port", " loopback", " timeout", " tls", " sync", " buffer", " smb", " search", " users", " share", " up", " down", " delete"}) {
 #ifndef __SMB2__
         if (std::string(suffix) == " smb") continue;
+#endif
+#ifndef __P2PLAY__
+        if (std::string(suffix) == " instance" || std::string(suffix) == " owner password" ||
+            std::string(suffix) == " port" || std::string(suffix) == " loopback" ||
+            std::string(suffix) == " users") continue;
 #endif
         items.emplace_back(name + suffix, "", Pos::Top);
         parents[name + suffix] = name;
     }
 
+    for (auto &item: items) {
+        if (item.name == name + " share") {
+            item.line = true;
+            item.label = pplay::tr("Share network");
+        }
+    }
+#ifdef __P2PLAY__
     // Server engine settings belong only to P2Play endpoints. Rebuild this list
     // when the network type changes so the entries appear/disappear immediately.
     const auto networkType = pplay::Io::parseNetworkType(
@@ -461,9 +476,11 @@ void MenuMain::addNetworkMenus(int i, bool showEngineSettings, bool showUserMana
             parents[entry.name] = name;
         }
     }
+#endif
 
     if (createSubmenus) {
         addSubmenu(name, name, "", items, Submenu::ValueType::String);
+#ifdef __P2PLAY__
         addSubmenu(name + " users", "Users", "", {});
         parents[name + " users"] = name;
         addSubmenu(name + " server cache", "Server cache", "", {});
@@ -473,6 +490,7 @@ void MenuMain::addNetworkMenus(int i, bool showEngineSettings, bool showUserMana
         addSubmenu(name + " server MediaMesh", "MediaMesh discovery", "", {});
         for (const char *section : {"server cache", "server storage", "server bittorrent", "server covers", "server MediaMesh"})
             parents[name + " " + section] = name;
+#endif
 
         // the servers found (DLNA, TorrServer, Samba): one picked sets the url
         addSubmenu(name + " search", name + " search", PPLAYConfig::networkOption(i), {}, Submenu::ValueType::String);
@@ -484,8 +502,9 @@ void MenuMain::addNetworkMenus(int i, bool showEngineSettings, bool showUserMana
         addText(name + " url", PPLAYConfig::networkOption(i));
         addText(name + " user", PPLAYConfig::networkUserOption(i));
         addText(name + " password", PPLAYConfig::networkPasswordOption(i));
-        addText(name + " owner password", PPLAYConfig::networkOwnerPasswordOption(i));
         addText(name + " token", PPLAYConfig::networkTokenOption(i));
+#ifdef __P2PLAY__
+        addText(name + " owner password", PPLAYConfig::networkOwnerPasswordOption(i));
         addText(name + " port", PPLAYConfig::networkPortOption(i));
         addSubmenu(name + " loopback", "Local access only", PPLAYConfig::networkLoopbackOption(i),
                    makeIntItems({{"On", 1}, {"Off", 0}}), Submenu::ValueType::Integer);
@@ -497,6 +516,7 @@ void MenuMain::addNetworkMenus(int i, bool showEngineSettings, bool showUserMana
         }
         addSubmenu(name + " instance", "Instance", PPLAYConfig::networkInstanceOption(i), instanceItems,
                    Submenu::ValueType::String);
+#endif
         std::vector<MenuItem> typeItems;
         for (auto &typeName: pplay::Io::networkTypeNames()) {
             MenuItem typeItem(typeName, "", Pos::Top);
@@ -576,11 +596,14 @@ void MenuMain::updateNetworks(bool force) {
 
 void MenuMain::showNetwork(int index, const std::string &select) {
     if (index < 1 || index > main->getConfig()->getNetworkCount()) return;
-    auto *config = main->getConfig();
-    const auto type = pplay::Io::parseNetworkType(config->getOption(PPLAYConfig::networkTypeOption(index))->getString());
-    const bool p2play = type == pplay::Io::NetworkType::P2Play || type == pplay::Io::NetworkType::P2PlayEmbedded;
     bool showEngineSettings = false;
     bool showUserManagement = false;
+#ifdef __P2PLAY__
+    auto *config = main->getConfig();
+    const auto type = pplay::Io::parseNetworkType(
+        config->getOption(PPLAYConfig::networkTypeOption(index))->getString());
+    const bool p2play = type == pplay::Io::NetworkType::P2Play ||
+                        type == pplay::Io::NetworkType::P2PlayEmbedded;
     if (p2play) {
         const std::string context = config->getOption(PPLAYConfig::networkOption(index))->getString();
         const int timeout = config->getOption(PPLAYConfig::networkTimeoutOption(index))->getInteger();
@@ -607,6 +630,8 @@ void MenuMain::showNetwork(int index, const std::string &select) {
             }
         }
     }
+#endif
+
     addNetworkMenus(index, showEngineSettings, showUserManagement);
     MenuMainOptionsSubmenu *submenu = getMenuMainOptionsSubmenu(networkKey(index));
     if (submenu == nullptr) return;
@@ -615,6 +640,7 @@ void MenuMain::showNetwork(int index, const std::string &select) {
     if (!select.empty()) submenu->select(select);
 }
 
+#ifdef __P2PLAY__
 void MenuMain::showNetworkEngineSettings(int index, const std::string &section, Menu *returnMenu) {
     if (index < 1 || index > main->getConfig()->getNetworkCount()) return;
     auto *config = main->getConfig();
@@ -624,10 +650,13 @@ void MenuMain::showNetworkEngineSettings(int index, const std::string &section, 
     const int timeout = config->getOption(PPLAYConfig::networkTimeoutOption(index))->getInteger();
     if (pplay::Io::get()->isEmbeddedNetwork(context)) {
         pplay::Io::get()->setCurrentNetwork(index);
+#ifdef __P2PLAY__
+
         if (!pplay::Io::get()->waitUntilEmbeddedReady(timeout)) {
             main->getStatus()->show("Error", pplay::tr("Embedded P2Play did not become ready; check the owner password."));
             return;
         }
+#endif
     }
     pplay::P2Play::EngineSettings settings;
     std::string error;
@@ -734,6 +763,9 @@ void MenuMain::showNetworkEngineSettings(int index, const std::string &section, 
     submenu->setVisibility(Visibility::Visible, true);
 }
 
+#endif
+
+#ifdef __P2PLAY__
 bool MenuMain::importNetworkLink(const std::string &url) {
     const std::string prefix = "pplay://network";
     if (url.compare(0, prefix.size(), prefix) != 0 ||
@@ -815,7 +847,9 @@ bool MenuMain::importNetworkLink(const std::string &url) {
     main->getStatus()->show("Info", pplay::tr("Network imported"));
     return true;
 }
+#endif
 
+#ifdef __P2PLAY__
 void MenuMain::showNetworkUsers(int index, const std::string &select) {
     if (index < 1 || index > main->getConfig()->getNetworkCount()) return;
     const auto type = pplay::Io::parseNetworkType(
@@ -826,10 +860,13 @@ void MenuMain::showNetworkUsers(int index, const std::string &select) {
     const int timeout = main->getConfig()->getOption(PPLAYConfig::networkTimeoutOption(index))->getInteger();
     if (pplay::Io::get()->isEmbeddedNetwork(configuredUrl)) {
         pplay::Io::get()->setCurrentNetwork(index);
+#ifdef __P2PLAY__
+
         if (!pplay::Io::get()->waitUntilEmbeddedReady(timeout)) {
             main->getStatus()->show("Error", pplay::tr("Embedded P2Play did not become ready; check the owner password."));
             return;
         }
+#endif
     }
     std::vector<pplay::P2Play::ServerUser> users;
     int actorRank = 0;
@@ -935,6 +972,8 @@ void MenuMain::showNetworkUserDetails(int index, const std::string &userId) {
     detail->setVisibility(Visibility::Visible, true);
 }
 
+#endif
+
 void MenuMain::updateNetworkLabels() {
     for (int i = 1; i <= main->getConfig()->getNetworkCount(); i++) {
         const std::string key = networkKey(i);
@@ -987,6 +1026,8 @@ void MenuMain::updateNetworkLabels() {
                     button->item.label = pplay::tr("Certificate check");
                 } else if (button->item.name == key + " sync") {
                     button->item.label = pplay::tr("Synchronization");
+                } else if (button->item.name == key + " buffer") {
+                    button->item.label = pplay::tr("MPV buffer");
                 } else if (button->item.name == key + " smb") {
                     button->item.label = pplay::tr("SMB buffer");
                 } else if (button->item.name == key + " up") {
@@ -1208,8 +1249,15 @@ void MenuMain::setVisibility(c2d::Visibility visibility, bool tweenPlay) {
 }
 
 bool MenuMain::onInput(c2d::Input::Player *players) {
-    // the arrows change values only (none here): A opens, B goes back
-    if (players[0].buttons & Input::B) {
+    const unsigned int keys = players[0].buttons;
+    // Only the root Main menu uses horizontal navigation as a close action.
+    // Its child option menus keep their own Left/Right value/focus behavior.
+    if (keys & (Input::Left | Input::Right)) {
+        setVisibility(Visibility::Hidden, true);
+        return true;
+    }
+    // A opens, B goes back.
+    if (keys & Input::B) {
         setVisibility(Visibility::Hidden, true);
         return true;
     }

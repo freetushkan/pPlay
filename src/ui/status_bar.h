@@ -43,8 +43,10 @@ private:
     float offlineWidth = 0;
     float chipLeft = 0;
     float safeLeft = 0, safeRight = 0;
+#if defined(__SWITCH__) || defined(__ANDROID__)
     bool batteryShown = false;
     bool batteryLayoutInitialized = false;
+#endif
 
     void applyAlpha();
     void updateBatteryLayout();

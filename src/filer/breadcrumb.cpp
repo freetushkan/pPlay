@@ -9,6 +9,7 @@
 
 #include "main.h"
 #include "breadcrumb.h"
+#include "breadcrumb_focus.h"
 #include "pointer_transform.h"
 #include "encodings.h"
 #include "i18n.h"
@@ -21,7 +22,9 @@
 #include "torrserve.h"
 #include "io.h"
 #include "net_http.h"
+#ifdef __P2PLAY__
 #include "p2play.h"
+#endif
 #include "menu_main.h"
 
 using namespace c2d;
@@ -53,6 +56,7 @@ namespace {
         return base + part;
     }
 
+#ifdef __P2PLAY__
     std::string catalogListKeyFromPath(const std::string &path) {
         for (const std::string marker : {"/.p2play/list/", "/.p2play/disabled/"}) {
             const size_t found = path.find(marker);
@@ -67,6 +71,7 @@ namespace {
         }
         return {};
     }
+#endif
 }
 
 std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const {
@@ -151,6 +156,7 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
         rest = path;
     }
 
+#ifdef __P2PLAY__
     if (best > 0 && pplay::Io::get() != nullptr &&
         (pplay::Io::get()->getNetworkType(path) == pplay::Io::NetworkType::P2Play ||
          pplay::Io::get()->getNetworkType(path) == pplay::Io::NetworkType::P2PlayEmbedded)) {
@@ -250,6 +256,7 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
         }
         return parts;
     }
+#endif
 
     parts.push_back({rootLabel, rootPath});
     while (!rest.empty() && rest.front() == '/') {
@@ -272,7 +279,7 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
 
 Breadcrumb::Breadcrumb(Main *m, const FloatRect &rect) : Rectangle(rect), main(m) {
     const float sc = main->getScaling().y;
-    last = new RoundRect({16, std::round(26 * sc)});
+    last = new RoundRect({16, static_cast<float>(std::round(26 * sc))});
     last->setOrigin(Origin::Left);
     Breadcrumb::add(last);
 
@@ -305,6 +312,9 @@ Breadcrumb::Breadcrumb(Main *m, const FloatRect &rect) : Rectangle(rect), main(m
         Breadcrumb::add(arrow);
         arrows.push_back(arrow);
     }
+
+    createBorder(focusBorder);
+    createBorder(menuBorder);
 }
 
 void Breadcrumb::setWidth(float width) {
@@ -319,9 +329,11 @@ void Breadcrumb::setWidth(float width) {
 
 void Breadcrumb::onUpdate() {
     Rectangle::onUpdate();
+#ifdef __P2PLAY__
     if (catalogListKey.empty()) return;
     const std::string name = pplay::P2Play::cachedCatalogListName(current, catalogListKey);
     if (!name.empty() && name != catalogListLabel) setPath(current, true);
+#endif
 }
 
 void Breadcrumb::setPath(const std::string &path, bool force) {
@@ -330,9 +342,14 @@ void Breadcrumb::setPath(const std::string &path, bool force) {
         return;
     }
     current = path;
+#ifdef __P2PLAY__
     catalogListKey = catalogListKeyFromPath(path);
     catalogListLabel = catalogListKey.empty()
         ? std::string() : pplay::P2Play::cachedCatalogListName(path, catalogListKey);
+#else
+    catalogListKey.clear();
+    catalogListLabel.clear();
+#endif
     menuShown = showMenu;
     menuButton->setVisibility(menuShown ? Visibility::Visible : Visibility::Hidden);
 
@@ -425,6 +442,9 @@ void Breadcrumb::setPath(const std::string &path, bool force) {
         }
     }
     last->setVisibility(shown.empty() ? Visibility::Hidden : Visibility::Visible);
+    if (focused) focusIndex = pplay::BreadcrumbFocus::initialIndex(
+        focusableCount(), focusOrigin == FocusOrigin::Details);
+    updateFocusBorders();
 }
 
 bool Breadcrumb::isMenuButtonAt(const Vector2f &position) const {
@@ -460,4 +480,139 @@ bool Breadcrumb::pathAt(const Vector2f &position, std::string *target) const {
         }
     }
     return false;
+}
+
+
+int Breadcrumb::focusableCount() const {
+    const int crumbs = static_cast<int>(std::count_if(
+        visibleTargets.begin(), visibleTargets.end(),
+        [](const std::string &target) { return !target.empty(); }));
+    return crumbs + (menuShown ? 1 : 0);
+}
+
+bool Breadcrumb::setFocused(bool value, FocusOrigin origin) {
+    if (!value) {
+        focused = false;
+        focusIndex = -1;
+        updateFocusBorders();
+        return false;
+    }
+
+    const int count = focusableCount();
+    if (count <= 0) {
+        focused = false;
+        focusIndex = -1;
+        updateFocusBorders();
+        return false;
+    }
+    focused = true;
+    focusOrigin = origin;
+    focusIndex = pplay::BreadcrumbFocus::initialIndex(
+        count, focusOrigin == FocusOrigin::Details);
+    updateFocusBorders();
+    return true;
+}
+
+void Breadcrumb::setFocusIndex(int index) {
+    if (!focused) return;
+    focusIndex = std::max(0, std::min(focusableCount() - 1, index));
+    updateFocusBorders();
+}
+
+void Breadcrumb::moveFocus(int direction) {
+    if (!focused) return;
+    focusIndex = pplay::BreadcrumbFocus::move(focusIndex, focusableCount(), direction);
+    updateFocusBorders();
+}
+
+bool Breadcrumb::isMenuFocused() const {
+    return focused && pplay::BreadcrumbFocus::isMenu(focusIndex, menuShown);
+}
+
+bool Breadcrumb::focusedPath(std::string *target) const {
+    if (!focused || target == nullptr) return false;
+    const int index = pplay::BreadcrumbFocus::crumbIndex(focusIndex, menuShown);
+    if (index < 0 || index >= static_cast<int>(visibleTargets.size())
+        || visibleTargets[index].empty()) {
+        return false;
+    }
+    *target = visibleTargets[index];
+    return true;
+}
+
+void Breadcrumb::createBorder(RoundRect *&border) {
+    const float thickness = std::max(1.0f, static_cast<float>(std::round(2.0f * main->getScaling().y)));
+    border = new RoundRect({1.0f, 1.0f}, -1.0f, thickness);
+    border->setOrigin(Origin::TopLeft);
+    border->setVisibility(Visibility::Hidden, false);
+    Breadcrumb::add(border);
+}
+
+void Breadcrumb::setBorder(RoundRect *border, const FloatRect &rect,
+                           const Color &color, bool visible, float inset) {
+    if (border == nullptr) return;
+    if (!visible || rect.width <= 1.0f || rect.height <= 1.0f) {
+        border->setVisibility(Visibility::Hidden, false);
+        return;
+    }
+
+    const float left = rect.left + inset;
+    const float top = rect.top + inset;
+    const float width = std::max(1.0f, rect.width - inset * 2.0f);
+    const float height = std::max(1.0f, rect.height - inset * 2.0f);
+    border->setSize(width, height);
+    border->setPosition(left, top);
+    border->setFillColor(color);
+    border->setVisibility(Visibility::Visible, false);
+}
+
+void Breadcrumb::updateFocusBorders() {
+    focusBorder->setVisibility(Visibility::Hidden, false);
+    menuBorder->setVisibility(Visibility::Hidden, false);
+
+    // Breadcrumb frames are focus indicators, not permanent decoration.
+    if (!focused || focusIndex < 0) return;
+
+    if (isMenuFocused()) {
+        const FloatRect menuRect = {menuButton->getPosition().x, menuButton->getPosition().y,
+                                    menuButton->getSize().x, menuButton->getSize().y};
+        setBorder(menuBorder, menuRect, Color(255, 255, 255, 255),
+                  menuButton->isVisible(), 0.0f);
+        return;
+    }
+
+    const int index = pplay::BreadcrumbFocus::crumbIndex(focusIndex, menuShown);
+    if (index < 0 || index >= static_cast<int>(names.size())
+        || index >= static_cast<int>(visibleTargets.size())
+        || visibleTargets[index].empty() || !names[index]->isVisible()) {
+        return;
+    }
+
+    int currentIndex = -1;
+    for (size_t i = 0; i < visibleTargets.size(); ++i) {
+        if (!visibleTargets[i].empty()) currentIndex = static_cast<int>(i);
+    }
+    if (last->isVisible() && index == currentIndex) {
+        const FloatRect currentRect = {
+            last->getPosition().x,
+            last->getPosition().y - last->getSize().y / 2.0f,
+            last->getSize().x,
+            last->getSize().y
+        };
+        setBorder(focusBorder, currentRect, COLOR_ACCENT, true, 0.0f);
+    } else {
+        const FloatRect textBounds = names[index]->getLocalBounds();
+        const Vector2f position = names[index]->getPosition();
+        const float padX = 4.0f * main->getScaling().y;
+        // Match the current-directory pill's frame height and vertical center.
+        // Text glyph bounds vary by label/font metrics and otherwise make the
+        // intermediate crumb frame visibly shorter and lower than its neighbors.
+        const FloatRect focusRect = {
+            position.x + textBounds.left - padX,
+            last->getPosition().y - last->getSize().y / 2.0f,
+            textBounds.width + padX * 2.0f,
+            last->getSize().y
+        };
+        setBorder(focusBorder, focusRect, COLOR_ACCENT, true, 0.0f);
+    }
 }

@@ -4,6 +4,7 @@
 
 #include "open_file_dialog.h"
 
+#include "file_picker_path.h"
 #include "io.h"
 #include "main.h"
 #include "paths.h"
@@ -12,17 +13,6 @@
 using namespace c2d;
 
 namespace {
-    std::string pickerNormalizeDirectory(const std::string &path) {
-        std::string normalized = pplay::Paths::normalizePath(path);
-        if (normalized.empty()) return "/";
-        const size_t scheme = normalized.find("://");
-        const size_t volume = normalized.find(":/");
-        const size_t rootLength = scheme != std::string::npos ? scheme + 3
-                                  : volume != std::string::npos ? volume + 2 : 1;
-        while (normalized.size() > rootLength && normalized.back() == '/') normalized.pop_back();
-        return normalized;
-    }
-
     bool pickerMatchesExtension(const std::string &name,
                                  const std::vector<std::string> &extensions) {
         if (extensions.empty()) return true;
@@ -60,11 +50,12 @@ namespace {
 OpenFileDialog::OpenFileDialog(Main *owner, const FloatRect &rect) : Dialog(owner, rect) {}
 
 void OpenFileDialog::open(const std::string &directory, const std::vector<std::string> &fileExtensions,
-                          Handler callback) {
+                          Handler callback, FileFilter filePredicate) {
     extensions = fileExtensions;
     handler = std::move(callback);
+    includeFile = std::move(filePredicate);
     setDismissible(true);
-    currentPath = pickerNormalizeDirectory(directory);
+    currentPath = pplay::FilePickerPath::normalizeDirectory(directory);
     if (currentPath.empty()) currentPath = "/";
 
     auto *io = pplay::Io::get();
@@ -72,15 +63,15 @@ void OpenFileDialog::open(const std::string &directory, const std::vector<std::s
         browseRoot = io->getNetworkRoot(currentPath);
         if (browseRoot.empty()) browseRoot = currentPath;
     } else {
-        browseRoot = "/";
+        browseRoot = pplay::FilePickerPath::rootDirectory(currentPath);
     }
-    browseRoot = pickerNormalizeDirectory(browseRoot);
+    browseRoot = pplay::FilePickerPath::normalizeDirectory(browseRoot);
     navigate(currentPath);
 }
 
 void OpenFileDialog::navigate(const std::string &directory) {
     auto *io = pplay::Io::get();
-    currentPath = pickerNormalizeDirectory(directory);
+    currentPath = pplay::FilePickerPath::normalizeDirectory(directory);
     std::vector<DialogItem> items;
 
     if (io == nullptr) {
@@ -107,16 +98,14 @@ void OpenFileDialog::navigate(const std::string &directory) {
             items.push_back(std::move(status));
         }
 
-        if (currentPath != browseRoot) {
-            const std::string parent = pickerNormalizeDirectory(currentPath + "/..");
-            if (parent != currentPath) {
-                DialogItem up;
-                up.name = "open-directory";
-                up.label = "..";
-                up.payload = parent;
-                up.id = static_cast<int>(items.size()) + 1;
-                items.push_back(std::move(up));
-            }
+        const std::string parent = pplay::FilePickerPath::parentDirectory(currentPath);
+        if (parent != currentPath && pplay::FilePickerPath::isWithinRoot(parent, browseRoot)) {
+            DialogItem up;
+            up.name = "open-directory";
+            up.label = "..";
+            up.payload = parent;
+            up.id = static_cast<int>(items.size()) + 1;
+            items.push_back(std::move(up));
         }
 
         size_t visibleFiles = 0;
@@ -124,7 +113,10 @@ void OpenFileDialog::navigate(const std::string &directory) {
             if (file.type != Io::Type::Directory && file.type != Io::Type::File) continue;
             // Keep virtual directories navigable, but never expose service/action
             // entries as selectable files in an extension-restricted picker.
-            if (file.type == Io::Type::File && !pickerMatchesExtension(file.name, extensions)) continue;
+            if (file.type == Io::Type::File) {
+                if (!pickerMatchesExtension(file.name, extensions)) continue;
+                if (includeFile && !includeFile(file.path)) continue;
+            }
             ++visibleFiles;
             DialogItem item;
             item.name = file.type == Io::Type::Directory ? "open-directory" : "open-file";

@@ -18,8 +18,9 @@
 #define MENU_VIDEO_TYPE_VISUALIZER 8
 // the value line of the speed / brightness menus
 #define MENU_ADJUST_VALUE 100
-// "Add file..." item of the audio / subtitles menus
+// "Add file..." and external audio binding reset items
 #define MENU_TRACK_ADD (-100)
+#define MENU_TRACK_RESET (-101)
 
 class MenuVideoSubmenu : public Menu {
 
@@ -31,6 +32,7 @@ public:
     bool onInput(c2d::Input::Player *players) override;
 
     void setSelection(int streamId);
+    void setCloseOnSelection(bool enabled) { closeOnSelection = enabled; }
 
     void setVisibility(c2d::Visibility visibility, bool tweenPlay = true) override;
 
@@ -53,6 +55,7 @@ private:
 
     // the playing icon shows the pause
     bool shownPaused = false;
+    bool closeOnSelection = false;
 };
 
 #endif //PPLAY_MENU_VIDEO_SUBMENU_H

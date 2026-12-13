@@ -24,8 +24,14 @@ namespace pplay::Platform {
     // the interface size asked to the renderer
     c2d::Vector2f resolution(PPLAYConfig *config);
 
-    // Automatic Android interface scale from the display's logical density.
-    float interfaceScale();
+    struct InterfaceScales {
+        float main = 1.0f;
+        float osd = 1.0f;
+        float menu = 1.0f;
+    };
+
+    // Independent Android scale factors derived from the display density.
+    InterfaceScales interfaceScales();
 
     // Default visibility for Android key hints: visible on TV/non-touch devices.
     bool showAndroidKeyHintsByDefault();

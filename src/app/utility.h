@@ -81,6 +81,7 @@ namespace pplay {
         };
 
         static std::string md5hash(const std::string &input);
+        static std::string sha256hash(const std::string &input);
 
         static int hexValue(char c);
 

@@ -24,10 +24,13 @@ namespace pplay {
         };
 
         const std::vector<std::string> &audioExtensions();
+        const std::vector<std::string> &videoExtensions();
+        const std::vector<std::string> &audioTrackExtensions();
 
         const std::vector<std::string> &subtitleExtensions();
 
         bool isAudio(const std::string &name);
+        bool isVideo(const std::string &name);
 
         bool isSubtitle(const std::string &name);
 

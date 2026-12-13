@@ -11,7 +11,9 @@
 #include "saved.h"
 #include "playlists.h"
 #include "torrserve.h"
+#ifdef __P2PLAY__
 #include "p2play.h"
+#endif
 
 #define EMPTY_NAME "<Empty>"
 
@@ -62,7 +64,7 @@ static bool compare(const MediaFile &a, const MediaFile &b) {
     return Utility::toLower(aa) < Utility::toLower(bb);
 }
 
-bool Filer::getDir(const std::string &p) {
+bool Filer::getDir(const std::string &p, bool showWaitOverlay) {
     if (p.empty()) {
         mutex->lock();
         files.clear();
@@ -79,11 +81,13 @@ bool Filer::getDir(const std::string &p) {
     }
     pplay::Utility::log(pplay::Utility::LogLevel::Info, "Filer::getDir path=" + p);
 
+#ifdef __P2PLAY__
     const auto requestedNetwork = pplay::Io::get()->getNetworkType(p);
     const bool p2playNetwork = requestedNetwork == pplay::Io::NetworkType::P2Play ||
                                requestedNetwork == pplay::Io::NetworkType::P2PlayEmbedded;
-    // Embedded startup also blocks in waitUntilEmbeddedReady(). Present the
-    // existing modal before entering that wait, just as for synchronous catalog reads.
+    // Embedded startup may block in waitUntilEmbeddedReady(). Startup restoration
+    // explicitly passes false so the renderer can show its first frame; ordinary
+    // navigation and module switches keep the modal for slow P2Play catalog reads.
     const bool waitForEmbeddedStartup = p2playNetwork && pplay::Io::get() != nullptr &&
         pplay::Io::get()->isEmbeddedNetwork(p) && !pplay::Io::get()->embeddedReady();
     const bool waitForP2PlayCatalog = waitForEmbeddedStartup || (p2playNetwork &&
@@ -91,11 +95,12 @@ bool Filer::getDir(const std::string &p) {
          pplay::P2Play::isTorrentBrowsePath(p) ||
          pplay::P2Play::isTagBrowsePath(p) ||
          pplay::P2Play::isTagBrowsePath(path)));
-    if (waitForP2PlayCatalog) {
+    if (showWaitOverlay && waitForP2PlayCatalog) {
         // Draw before acquiring the Filer mutex: the catalog request below is synchronous
         // and must not prevent the overlay's first frame from being presented.
         main->showWaitOverlay(pplay::tr("Wait"));
     }
+#endif
 
     mutex->lock();
     files.clear();
@@ -144,16 +149,20 @@ bool Filer::getDir(const std::string &p) {
             cover = file.path;
         }
         std::string action;
-        bool wanted = file.type != Io::Type::File || playlist || all ||
-                      pplay::P2Play::libraryAction(file.path, &action);
+        bool wanted = file.type != Io::Type::File || playlist || all;
+#ifdef __P2PLAY__
+        wanted = wanted || pplay::P2Play::libraryAction(file.path, &action);
+#endif
         for (auto &e: ext) {
             wanted = wanted || Utility::endsWith(file.name, e, false);
         }
         if (wanted) {
             MediaFile media(file, MediaInfo(file));
+#ifdef __P2PLAY__
             if (pplay::P2Play::isHistoryPath(path)) {
                 media.label = pplay::P2Play::historyLabel(file.path);
             }
+#endif
             files.emplace_back(std::move(media));
         }
     }
@@ -162,10 +171,13 @@ bool Filer::getDir(const std::string &p) {
     folderCovers[path] = cover.empty() || smb ? "" : "dir:" + cover;
     details->setFolderCover(folderCovers[path]);
 
+    bool p2playOrder = false;
+#ifdef __P2PLAY__
     const auto network = pplay::Io::get()->getNetworkType(path);
-    const bool p2playOrder = (network == pplay::Io::NetworkType::P2Play ||
-                             network == pplay::Io::NetworkType::P2PlayEmbedded) &&
-                            pplay::P2Play::keepsDirectoryOrder(path);
+    p2playOrder = (network == pplay::Io::NetworkType::P2Play ||
+                   network == pplay::Io::NetworkType::P2PlayEmbedded) &&
+                  pplay::P2Play::keepsDirectoryOrder(path);
+#endif
 
     // all the torrent files: by index, a name met twice with its directory
     if (pplay::TorrServe::isAllFiles(path)) {
@@ -179,19 +191,25 @@ bool Filer::getDir(const std::string &p) {
                 file.label = file.name + " (" + (dir.empty() ? "/" : dir) + ")";
             }
         }
+#ifdef __P2PLAY__
     } else if (!playlist && !p2playOrder && !pplay::P2Play::isSearchResultsPath(path) &&
                !pplay::P2Play::isHistoryPath(path)) {
+#else
+    } else if (!playlist && !p2playOrder) {
+#endif
         std::sort(files.begin(), files.end(), compare);
         // a torrent root: its all files first
         std::stable_partition(files.begin(), files.end(),
                               [](const MediaFile &f) { return pplay::TorrServe::isAllFiles(f.path); });
     }
+#ifdef __P2PLAY__
     if (!p2playOrder) {
         std::stable_partition(files.begin(), files.end(), [](const MediaFile &f) {
             std::string action;
             return pplay::P2Play::isSearchPromptPath(f.path) || pplay::P2Play::libraryAction(f.path, &action);
         });
     }
+#endif
 
     files.erase(std::remove_if(files.begin(), files.end(),
                                [](const MediaFile &f) { return f.name == ".." || f.name == "."; }),
@@ -215,12 +233,16 @@ bool Filer::getDir(const std::string &p) {
     top = 0;
     scrollOffset = 0;
     setSelection(0);
+#ifdef __P2PLAY__
     // The P2Play list name may have been populated by the directory worker.
     // Force a breadcrumb rebuild because the path itself did not change.
     crumbs->setPath(path, true);
-    if (waitForP2PlayCatalog) {
+    if (showWaitOverlay && waitForP2PlayCatalog) {
         main->hideWaitOverlay();
     }
+#else
+    crumbs->setPath(path, true);
+#endif
 
     return true;
 }
@@ -276,10 +298,12 @@ void Filer::enter(int index) {
 
     const std::string previousPath = path;
     if (!file.path.empty() && file.name != "..") {
+#ifdef __P2PLAY__
         if (file.type == Io::Type::Directory) {
             // Capture the server-provided row label before getDir() rebuilds breadcrumbs.
             pplay::P2Play::rememberCatalogListNameFromPath(file.path, file.name);
         }
+#endif
         success = getDir(file.path);
     } else if (path == "/") {
         success = getDir(path + file.name);
@@ -314,10 +338,14 @@ void Filer::exit() {
         if (isTopLevel(p)) {
             return;
         }
+        std::string parent;
+#ifdef __P2PLAY__
         const auto network = pplay::Io::get()->getNetworkType(p);
-        const auto parent = (network == pplay::Io::NetworkType::P2Play ||
-                             network == pplay::Io::NetworkType::P2PlayEmbedded)
-                                ? pplay::P2Play::parentDirectory(p) : std::string();
+        if (network == pplay::Io::NetworkType::P2Play ||
+            network == pplay::Io::NetworkType::P2PlayEmbedded) {
+            parent = pplay::P2Play::parentDirectory(p);
+        }
+#endif
         if (!parent.empty()) {
             p = parent;
         } else {
