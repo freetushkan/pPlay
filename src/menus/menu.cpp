@@ -116,6 +116,7 @@ bool Menu::pointerOverVisibleMenu(const Vector2f &position) {
 }
 
 bool Menu::scrollWheelAt(const Vector2f &position, int vertical, int horizontal) {
+    (void) horizontal;
     if (vertical == 0 || topButtonCount() <= visibleSlots()) return false;
     const auto pointer = pplay::PointerTransform::fromParent(position).child(*this);
     if (!pointer.contains(*this)) return false;

@@ -13,8 +13,10 @@ if [[ "${OPTION_P2PLAY:-OFF}" == "ON" ]]; then
 fi
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/format_rate.cpp -o "$TMP/format-rate"
 "$TMP/format-rate"
-g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/details_directory_type.cpp -o "$TMP/details-directory-type"
-"$TMP/details-directory-type"
+if [[ "${OPTION_P2PLAY:-OFF}" == "ON" ]]; then
+    g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/details_directory_type.cpp -o "$TMP/details-directory-type"
+    "$TMP/details-directory-type"
+fi
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/input_text_mapping.cpp -o "$TMP/input-text-mapping"
 "$TMP/input-text-mapping"
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/app tests/text_editing.cpp -o "$TMP/text-editing"

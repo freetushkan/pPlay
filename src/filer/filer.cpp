@@ -392,6 +392,7 @@ void Filer::setSelection(int index) {
 }
 
 bool Filer::scrollWheelAt(const Vector2f &position, int vertical, int horizontal) {
+    (void) horizontal;
     if (!isVisible() || vertical == 0 || main->getMenuMain()->isMenuVisible() ||
         main->getPlayer()->isFullscreen()) return false;
     const auto pointer = pplay::PointerTransform::fromParent(position).child(*this);
