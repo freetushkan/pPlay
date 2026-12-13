@@ -110,6 +110,7 @@ void Player::updatePlaybackStats() {
     statsRequestClock.restart();
     statsRequestClockStarted = true;
     statsDone.store(false);
+#if defined(__cpp_exceptions)
     try {
         statsWorker = new pplay::Worker(playbackStatsThread, this);
     } catch (const std::exception &exception) {
@@ -117,6 +118,9 @@ void Player::updatePlaybackStats() {
         pplay::Utility::log(pplay::Utility::LogLevel::Error,
                             "Player: could not start OSD stats request: " + std::string(exception.what()));
     }
+#else
+    statsWorker = new pplay::Worker(playbackStatsThread, this);
+#endif
 }
 
 void Player::updateBufferingStatus() {
