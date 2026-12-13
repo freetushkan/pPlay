@@ -1316,6 +1316,34 @@ namespace pplay::TorrServe {
         if (stats == nullptr || error == nullptr) return false;
         *stats = PlaybackStats{};
         error->clear();
+
+        if (!isSilo(path)) {
+            // MatriX can return one torrent's live status by hash. Do not refresh and
+            // parse the server-wide torrent list just to update two OSD values.
+            std::string hash;
+            int index = -1;
+            if (!fileLink(path, hash, index)) {
+                *error = "TorrServer MatriX file link is not available";
+                return false;
+            }
+            nlohmann::json request = {{"action", "get"}, {"hash", hash}};
+            pplay::Http::Response answer =
+                pplay::Http::postJson(apiRoot(path) + "torrents", request.dump(), std::max(1, timeout));
+            if (!answer.ok()) {
+                *error = answer.error.empty()
+                    ? "TorrServer MatriX status HTTP " + std::to_string(answer.status)
+                    : answer.error;
+                return false;
+            }
+            nlohmann::json status = nlohmann::json::parse(answer.body, nullptr, false);
+            if (!pplay::parseTorrServePlaybackStats(status, stats)) {
+                *error = "TorrServer MatriX returned no playback status";
+                return false;
+            }
+            return true;
+        }
+
+        // TS Silo exposes status in its torrents response; keep its existing path.
         bool ok = false;
         fetchTorrents(apiRoot(path), std::max(1, timeout), &ok, true);
         if (!ok) {

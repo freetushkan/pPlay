@@ -792,6 +792,8 @@ jobs:
           /tmp/pplay-file-picker-path
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net tests/playback_stats_polling.cpp -o /tmp/pplay-playback-stats-polling
           /tmp/pplay-playback-stats-polling
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/net -Isrc/filer/Browser tests/torrserve_playback_stats.cpp -o /tmp/pplay-torrserve-playback-stats
+          /tmp/pplay-torrserve-playback-stats
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/playback_watchdog.cpp -o /tmp/pplay-playback-watchdog
           /tmp/pplay-playback-watchdog
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Isrc/player tests/subtitle_position.cpp -o /tmp/pplay-subtitle-position
