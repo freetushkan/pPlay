@@ -22,7 +22,9 @@
 #include "torrserve.h"
 #include "io.h"
 #include "net_http.h"
+#ifdef __P2PLAY__
 #include "p2play.h"
+#endif
 #include "menu_main.h"
 
 using namespace c2d;
@@ -54,6 +56,7 @@ namespace {
         return base + part;
     }
 
+#ifdef __P2PLAY__
     std::string catalogListKeyFromPath(const std::string &path) {
         for (const std::string marker : {"/.p2play/list/", "/.p2play/disabled/"}) {
             const size_t found = path.find(marker);
@@ -68,6 +71,7 @@ namespace {
         }
         return {};
     }
+#endif
 }
 
 std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const {
@@ -152,6 +156,7 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
         rest = path;
     }
 
+#ifdef __P2PLAY__
     if (best > 0 && pplay::Io::get() != nullptr &&
         (pplay::Io::get()->getNetworkType(path) == pplay::Io::NetworkType::P2Play ||
          pplay::Io::get()->getNetworkType(path) == pplay::Io::NetworkType::P2PlayEmbedded)) {
@@ -251,6 +256,7 @@ std::vector<Breadcrumb::Entry> Breadcrumb::split(const std::string &path) const 
         }
         return parts;
     }
+#endif
 
     parts.push_back({rootLabel, rootPath});
     while (!rest.empty() && rest.front() == '/') {
@@ -323,9 +329,11 @@ void Breadcrumb::setWidth(float width) {
 
 void Breadcrumb::onUpdate() {
     Rectangle::onUpdate();
+#ifdef __P2PLAY__
     if (catalogListKey.empty()) return;
     const std::string name = pplay::P2Play::cachedCatalogListName(current, catalogListKey);
     if (!name.empty() && name != catalogListLabel) setPath(current, true);
+#endif
 }
 
 void Breadcrumb::setPath(const std::string &path, bool force) {
@@ -334,9 +342,14 @@ void Breadcrumb::setPath(const std::string &path, bool force) {
         return;
     }
     current = path;
+#ifdef __P2PLAY__
     catalogListKey = catalogListKeyFromPath(path);
     catalogListLabel = catalogListKey.empty()
         ? std::string() : pplay::P2Play::cachedCatalogListName(path, catalogListKey);
+#else
+    catalogListKey.clear();
+    catalogListLabel.clear();
+#endif
     menuShown = showMenu;
     menuButton->setVisibility(menuShown ? Visibility::Visible : Visibility::Hidden);
 

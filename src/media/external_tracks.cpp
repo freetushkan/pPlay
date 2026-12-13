@@ -12,7 +12,9 @@
 #include "io.h"
 #include "paths.h"
 #include "torrserve.h"
+#ifdef __P2PLAY__
 #include "p2play.h"
+#endif
 #include "saved.h"
 #include "utility.h"
 
@@ -222,9 +224,11 @@ namespace pplay::ExternalTracks {
             int depth;
         };
         std::string videoDirectory = Paths::extractDirPath(videoPath);
+#ifdef __P2PLAY__
         if (io != nullptr && io->getDeviceType(videoPath) == Io::DeviceType::P2Play) {
             videoDirectory = P2Play::directoryForRestore(videoPath);
         }
+#endif
         if (videoDirectory.empty()) return tracks;
         std::deque<Dir> dirs = {{videoDirectory, "", 0}};
         int listings = 0;
@@ -343,10 +347,12 @@ namespace pplay::ExternalTracks {
         }
         std::string dir = Paths::extractDirPath(path);
         std::string videoDir = Paths::extractDirPath(videoPath);
+#ifdef __P2PLAY__
         auto *io = Io::get();
         if (io != nullptr && io->getDeviceType(videoPath) == Io::DeviceType::P2Play) {
             videoDir = P2Play::directoryForRestore(videoPath);
         }
+#endif
         if (dir == videoDir) {
             track.title = baseName(name);
         } else {

@@ -752,6 +752,8 @@ void DetailsView::applyCatalogDetails(const pplay::P2Play::CatalogDetails &catal
     layout();
 }
 
+#endif
+
 void DetailsView::onPointerDown(const Vector2f &position) {
     pointerDown = true;
     pointerDragging = false;
@@ -787,10 +789,7 @@ DetailsView::Action DetailsView::onPointerUp(const Vector2f &) {
 void DetailsView::setPanelRect(const FloatRect &rect) {
     setPosition(rect.left, rect.top);
     setSize(rect.width, rect.height);
-    layout();
 }
-
-#endif
 
 void DetailsView::setFocused(bool value) {
     if (focused == value) {
