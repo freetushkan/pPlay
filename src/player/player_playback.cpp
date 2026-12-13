@@ -134,7 +134,7 @@ void Player::updatePlaybackStats() {
             delete statsWorker;
             statsWorker = nullptr;
             statsDone.store(true);
-            pplay::Utility::log(pplay::Utility::LogLevel::Warning,
+            pplay::Utility::log(pplay::Utility::LogLevel::Error,
                                 "Player: skipping OSD stats sample; worker thread unavailable");
         }
 #if defined(__cpp_exceptions)
